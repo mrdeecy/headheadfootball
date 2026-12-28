@@ -1,0 +1,170 @@
+/// The scoreboard, big words over the match, and the pieces menus are made of.
+namespace thfc
+
+pub const GOLD: u32 = 0xFFD23E
+pub const NAVY: u32 = 0x2A2B6E
+pub const CORAL: u32 = 0xFF5A4A
+
+/// Grows past full size and settles: 0 at `t` 0, 1 from about half a second on.
+pub fn pop_in(t: f32) -> f32 {
+    if t <= 0.0 { return 0.0 }
+    1.0 - std.f32.exp(-t * 9.0) * std.f32.cos(t * 17.0)
+}
+
+/// A slab with a dark outline and a darker lower lip, like a chunky button.
+pub fn Pen.block(mut p: Pen, x: f32, y: f32, w: f32, h: f32, r: f32, rgb: u32) {
+    p.panel(x, y + 7.0, w, h, r)
+    p.fill(darker(rgb, 0.45))
+    p.stroke(INK, 7.0)
+    p.panel(x, y, w, h, r)
+    p.fill(rgb)
+    p.stroke(INK, 5.0)
+    p.panel(x + 9.0, y + 6.0, w - 18.0, h * 0.34, r * 0.6)
+    p.glaze(WHITE, 0.17)
+}
+
+/// A see-through dark card that words can be read on.
+pub fn Pen.card(mut p: Pen, x: f32, y: f32, w: f32, h: f32) {
+    p.panel(x, y, w, h, 28.0)
+    p.glaze(0x1D1440, 0.80)
+    p.trace(WHITE, 0.16, 3.0)
+}
+
+/// A keyboard key.
+pub fn Pen.keycap(mut p: Pen, x: f32, y: f32, w: f32, words: str) {
+    p.panel(x - w * 0.5, y - 19.0, w, 44.0, 9.0)
+    p.fill(0xB9BCD8)
+    p.stroke(INK, 5.0)
+    p.panel(x - w * 0.5, y - 22.0, w, 39.0, 9.0)
+    p.fill(WHITE)
+    p.stroke(INK, 3.6)
+    match words {
+        "LEFT" => p.arrow(x, y - 2.0, 9.0, -1.0, 0.0, INK),
+        "RIGHT" => p.arrow(x, y - 2.0, 9.0, 1.0, 0.0, INK),
+        "UP" => p.arrow(x, y - 2.0, 9.0, 0.0, -1.0, INK),
+        _ => p.text(words, x, y + 5.0, cut(15.0, 2.4, .Middle), INK),
+    }
+}
+
+/// A solid arrowhead pointing along (dx, dy).
+pub fn Pen.arrow(mut p: Pen, x: f32, y: f32, r: f32, dx: f32, dy: f32, rgb: u32) {
+    p.begin()
+    p.at(x + dx * r, y + dy * r)
+    p.line(x - dx * r * 0.7 - dy * r, y - dy * r * 0.7 + dx * r)
+    p.line(x - dx * r * 0.7 + dy * r, y - dy * r * 0.7 - dx * r)
+    p.close()
+    p.fill(rgb)
+    p.stroke(rgb, r * 0.4)
+}
+
+fn clock_words(clock: f32) -> str {
+    let s = std.f32.ceil(clock).to_u32()
+    let tens = s % 60 / 10
+    "${s / 60}:${tens}${s % 10}"
+}
+
+fn snap(v: f32) -> f32 { std.f32.round(v * 5.0) / 5.0 }
+
+/// Moves in small steps, which nobody sees at this size, so the stored picture lasts longer.
+fn steady(f: Face) -> Face {
+    Face {
+        smile: snap(f.smile), open: snap(f.open), eye: snap(f.eye), brow: snap(f.brow),
+        look_x: snap(f.look_x), look_y: snap(f.look_y), glee: snap(f.glee), sway_x: 0.0, sway_y: 0.0,
+    }
+}
+
+/// Two portraits, two scores and the clock along the top.
+pub fn draw_scoreboard(mut p: Pen, m: Match, names: [str; 2], who: [u32; 2], kits: [Kit; 2], faces: [Face; 2], bump: [f32; 2], drop: f32) {
+    p.save()
+    p.shift(800.0, 20.0 - 170.0 * (1.0 - drop))
+    for i in 0..2 {
+        let s: f32 = if i == 0 { -1.0 } else { 1.0 }
+        // Name plate, in the colour of the shirt.
+        let x0: f32 = if i == 0 { -430.0 } else { 80.0 }
+        let plate = p.keep(KEEP_PLATE + i.to_u32(), x0 - 10.0, 0.0, 370.0, 96.0)
+        p.block(x0, 12.0, 350.0, 62.0, 18.0, kits[i].shirt)
+        let ink: u32 = if bright(kits[i].shirt) { INK } else { WHITE }
+        p.text(names[i], s * 262.0, 54.0, cut(20.0, 2.7, .Middle), ink)
+        // Score.
+        let k = 1.0 + bump[i] * 0.5
+        p.save()
+        p.shift(s * 122.0, 43.0)
+        p.zoom(k, k)
+        p.sign("${m.score[i]}", 0.0, 19.0, cut(38.0, 2.6, .Middle), mix(WHITE, GOLD, bump[i]))
+        p.restore()
+        p.kept(plate)
+        // Portrait.
+        let portrait = p.keep(KEEP_FACE + i.to_u32(), s * 418.0 - 85.0, -20.0, 170.0, 130.0)
+        p.save()
+        p.shift(s * 418.0, 48.0)
+        p.oval(0.0, 0.0, 48.0, 48.0)
+        p.fill(lighter(kits[i].trim, 0.35))
+        p.stroke(INK, 6.0)
+        p.zoom(-s * 0.62, 0.62)
+        draw_head(mut p, who[i], steady(faces[i]))
+        p.restore()
+        p.kept(portrait)
+    }
+    let late = m.clock <= 10.0 && !m.golden
+    let tick = m.clock - std.f32.floor(m.clock)
+    let big: f32 = if late && m.phase == Phase.Play { 1.0 + 0.13 * tick * tick } else { 1.0 }
+    p.shift(0.0, 45.0)
+    p.zoom(big, big)
+    let clock = p.keep(KEEP_CLOCK, -90.0, -52.0, 180.0, 112.0)
+    p.block(-78.0, -42.0, 156.0, 82.0, 22.0, if m.golden { 0xE8A512 } else if late { CORAL } else { NAVY })
+    if m.golden {
+        p.text("GOLDEN", 0.0, -5.0, cut(18.0, 2.8, .Middle), WHITE)
+        p.text("GOAL", 0.0, 24.0, cut(18.0, 2.8, .Middle), WHITE)
+    } else {
+        p.text(clock_words(m.clock), 0.0, 16.0, cut(33.0, 2.6, .Middle), WHITE)
+    }
+    p.kept(clock)
+    p.restore()
+}
+
+pub fn bright(rgb: u32) -> bool {
+    let r = (rgb / 65536).to_f32()
+    let g = (rgb / 256 % 256).to_f32()
+    let b = (rgb % 256).to_f32()
+    r * 0.3 + g * 0.59 + b * 0.11 > 168.0
+}
+
+/// A word whose letters drop in one after another and then bob.
+pub fn draw_shout(mut p: Pen, words: str, x: f32, y: f32, size: f32, t: f32, rgb: u32, calm: bool) {
+    let type_ = cut(size, 3.0, .Left)
+    let k = size / 12.0
+    let left = x - text_width(words, type_) * 0.5
+    for i in 0..words.len() {
+        let one = one_letter(words.byte(i))
+        let wide = text_width(one, type_)
+        let own = t - i.to_f32() * 0.05
+        let size_now = if calm { std.f32.clamp(own * 6.0, 0.0, 1.0) } else { pop_in(own) }
+        if size_now > 0.01 {
+            let bob = if calm { 0.0 } else { std.f32.sin(t * 7.0 - i.to_f32() * 0.7) * size * 0.05 }
+            p.save()
+            p.shift(left + wide * 0.5, y - size * 0.5 + bob)
+            p.zoom(size_now, size_now)
+            if !calm { p.turn((1.0 - size_now) * 0.6 + std.f32.sin(t * 5.0 + i.to_f32()) * 0.03) }
+            let part_ = p.keep(KEEP_LETTER + i.to_u32() * 256 + words.byte(i).to_u32(), -wide * 0.5 - size * 0.3, -size * 0.85, wide + size * 0.6, size * 1.8)
+            p.sign(one, 0.0, size * 0.5, cut(size, 3.0, .Middle), rgb)
+            p.kept(part_)
+            p.restore()
+        }
+        left += wide + 1.5 * k
+    }
+}
+
+fn one_letter(c: u8) -> str {
+    let all = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?:-+/'"
+    for i in 0..all.len() {
+        if all.byte(i) == c { return "${all[i..i + 1]}" }
+    }
+    " "
+}
+
+/// Darkens the whole picture.
+pub fn Pen.shade(mut p: Pen, a: f32) {
+    p.begin()
+    p.rect(-10.0, -10.0, VIEW_W + 20.0, VIEW_H + 20.0)
+    p.glaze(0x1B1240, a)
+}

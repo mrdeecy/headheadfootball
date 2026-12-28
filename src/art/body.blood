@@ -1,0 +1,220 @@
+/// Bodies: limbs, shirts, shorts and boots around a posed rig.
+namespace thfc
+
+/// A bendy limb with a dark edge.
+fn limb(mut p: Pen, x0: f32, y0: f32, bx: f32, by: f32, x1: f32, y1: f32, w: f32, rgb: u32) {
+    p.begin()
+    p.at(x0, y0)
+    p.quad(bx, by, x1, y1)
+    p.stroke(INK, w + 7.0)
+    p.stroke(rgb, w - 1.0)
+}
+
+/// Where a limb of a given length bends, on the side `way`.
+fn elbow(x0: f32, y0: f32, x1: f32, y1: f32, length: f32, way: f32) -> (f32, f32) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let d = std.f32.max(std.f32.hypot(dx, dy), 1.0)
+    let slack = std.f32.sqrt(std.f32.max(length * length - d * d, 0.0))
+    ((x0 + x1) * 0.5 - dy / d * slack * way, (y0 + y1) * 0.5 + dx / d * slack * way)
+}
+
+fn leg(mut p: Pen, hx: f32, hy: f32, fx: f32, fy: f32, turn: f32, kit: Kit, skin: u32, far: bool) {
+    let shade: f32 = if far { 0.22 } else { 0.0 }
+    let (s, c) = std.f32.sin_cos(turn)
+    // The ankle sits at the back of the boot.
+    let ax = fx - 5.0 * c + 7.0 * s
+    let ay = fy - 7.0 * c - 5.0 * s
+    let (kx, ky) = elbow(hx, hy, ax, ay, 38.0, -1.0)
+    limb(mut p, hx, hy, kx, ky, ax, ay, 14.0, darker(skin, shade))
+    // The sock covers the lower part.
+    let mx = std.f32.lerp(kx, ax, 0.55)
+    let my = std.f32.lerp(ky, ay, 0.55)
+    p.begin()
+    p.at(mx, my)
+    p.line(ax, ay)
+    p.stroke(darker(kit.trim, shade), 13.0)
+    // The boot.
+    p.save()
+    p.shift(fx, fy)
+    p.turn(turn)
+    p.begin()
+    p.at(-15.0, -7.0)
+    p.quad(-13.0, -13.0, -4.0, -12.0)
+    p.quad(4.0, -11.0, 10.0, -6.0)
+    p.quad(21.0, -4.0, 21.0, 4.0)
+    p.quad(21.0, 8.0, 15.0, 8.0)
+    p.line(-12.0, 8.0)
+    p.quad(-17.0, 8.0, -15.0, -7.0)
+    p.close()
+    p.fill(darker(kit.boots, shade))
+    p.stroke(INK, 4.6)
+    p.begin()
+    p.at(-13.0, 5.5)
+    p.line(18.0, 5.5)
+    p.stroke(if far { 0xB8B4C8 } else { WHITE }, 3.6)
+    p.begin()
+    p.at(2.0, -7.0)
+    p.line(6.0, -2.0)
+    p.at(7.0, -5.0)
+    p.line(11.0, 0.0)
+    p.trace(WHITE, 0.8, 2.4)
+    p.restore()
+}
+
+fn arm(mut p: Pen, sx: f32, sy: f32, hx: f32, hy: f32, kit: Kit, skin: u32, far: bool) {
+    let shade: f32 = if far { 0.22 } else { 0.0 }
+    let (ex, ey) = elbow(sx, sy, hx, hy, 46.0, if hx < sx { 1.0 } else { -1.0 })
+    limb(mut p, sx, sy, ex, ey, hx, hy, 12.0, darker(skin, shade))
+    // The sleeve.
+    p.begin()
+    p.at(sx, sy)
+    p.line(std.f32.lerp(sx, ex, 0.62), std.f32.lerp(sy, ey, 0.62))
+    p.stroke(INK, 22.0)
+    p.stroke(darker(if kit.pattern == Pattern.Hoops { kit.trim } else { kit.shirt }, shade), 14.5)
+    p.oval(hx, hy, 9.5, 9.0)
+    p.fill(darker(skin, shade))
+    p.stroke(INK, 4.4)
+    p.dot(hx + 6.0, hy - 5.0, 3.0, darker(skin, shade))
+}
+
+fn shirt_path(mut p: Pen) {
+    p.begin()
+    p.at(-22.0, 5.0)
+    p.quad(-27.0, -20.0, -25.0, -38.0)
+    p.quad(-10.0, -48.0, 0.0, -48.0)
+    p.quad(12.0, -48.0, 26.0, -38.0)
+    p.quad(27.0, -18.0, 22.0, 5.0)
+    p.quad(0.0, 10.0, -22.0, 5.0)
+    p.close()
+}
+
+fn shirt(mut p: Pen, kit: Kit) {
+    shirt_path(mut p)
+    p.fill(kit.shirt)
+    p.save()
+    p.clip()
+    match kit.pattern {
+        .Sash => {
+            p.begin()
+            p.at(-34.0, -40.0)
+            p.line(30.0, 8.0)
+            p.stroke(kit.trim, 12.0)
+        }
+        .Plain => {
+            // A knitted zigzag.
+            p.begin()
+            p.at(-32.0, -14.0)
+            for i in 0..9 { p.line(-26.0 + i.to_f32() * 7.0, if i % 2 == 0 { -21.0 } else { -13.0 }) }
+            p.stroke(kit.trim, 4.5)
+        }
+        .Hoops => {
+            for i in 0..3 {
+                p.begin()
+                p.at(-32.0, -32.0 + i.to_f32() * 15.0)
+                p.quad(0.0, -27.0 + i.to_f32() * 15.0, 32.0, -32.0 + i.to_f32() * 15.0)
+                p.stroke(kit.trim, 7.0)
+            }
+        }
+        .Split => p.box(2.0, -60.0, 40.0, 80.0, kit.trim),
+        .Panel => {
+            p.box(-6.0, -60.0, 20.0, 80.0, kit.trim)
+            p.box(-12.0, -60.0, 3.0, 80.0, kit.trim)
+            p.box(17.0, -60.0, 3.0, 80.0, kit.trim)
+        }
+        .Bolt => {
+            p.begin()
+            p.at(8.0, -44.0)
+            p.line(-10.0, -18.0)
+            p.line(0.0, -18.0)
+            p.line(-6.0, 4.0)
+            p.line(16.0, -24.0)
+            p.line(5.0, -24.0)
+            p.line(16.0, -44.0)
+            p.close()
+            p.fill(kit.trim)
+        }
+    }
+    // Shade under the chin and down the back.
+    p.oval(0.0, -50.0, 40.0, 20.0)
+    p.glaze(0x24103A, 0.24)
+    p.begin()
+    p.rect(-34.0, -60.0, 15.0, 80.0)
+    p.glaze(0x24103A, 0.16)
+    p.restore()
+    shirt_path(mut p)
+    p.stroke(INK, 5.0)
+}
+
+/// Draws a player at the origin of their own space, facing right.
+pub fn draw_player(mut p: Pen, who: u32, kit: Kit, r: Rig, player: Player) {
+    let skin = star(who).skin
+    let a = r.at
+    let hx = a[J_HIP_X]
+    let hy = a[J_HIP_Y]
+    let lean = std.f32.clamp(a[J_LEAN], -0.6, 0.6)
+    let tall = std.f32.clamp(a[J_SQUASH], 0.7, 1.35)
+    let wide = 1.0 / std.f32.sqrt(tall)
+    let (s, c) = std.f32.sin_cos(lean)
+    // The kicking foot is exactly where the simulation has it.
+    let nx = a[J_NEAR_X]
+    let ny = a[J_NEAR_Y]
+    let turn = a[J_NEAR_TURN]
+    if player.kick_t >= 0.0 {
+        let (fx, fy) = player.foot()
+        let k = 1.0 - std.f32.smoothstep(KICK_END, KICK_REST, player.kick_t)
+        let into = std.f32.min(player.kick_t / 0.03, 1.0) * k
+        nx = std.f32.lerp(nx, (fx - player.x) * player.face, into)
+        ny = std.f32.lerp(ny, std.f32.min(fy - player.y, -8.0), into)
+        turn = std.f32.lerp(turn, -player.leg_angle() * 0.8, into)
+    }
+    let up = 34.0 * tall
+    let shoulder_x = hx + s * up
+    let shoulder_y = hy - c * up
+
+    arm(mut p, shoulder_x + 17.0, shoulder_y + 2.0, a[J_OTHER_X] + hx, a[J_OTHER_Y], kit, skin, true)
+    leg(mut p, hx + 9.0, hy + 6.0, a[J_FAR_X], a[J_FAR_Y], a[J_FAR_TURN], kit, skin, true)
+
+    p.save()
+    p.shift(hx, hy)
+    p.turn(lean)
+    p.zoom(wide, tall)
+    // Shorts.
+    p.begin()
+    p.at(-21.0, -4.0)
+    p.line(-24.0, 14.0)
+    p.quad(-12.0, 19.0, -1.0, 15.0)
+    p.quad(12.0, 19.0, 24.0, 14.0)
+    p.line(21.0, -4.0)
+    p.close()
+    p.fill(kit.shorts)
+    p.stroke(INK, 5.0)
+    p.restore()
+
+    leg(mut p, hx - 9.0, hy + 6.0, nx, ny, turn, kit, skin, false)
+
+    p.save()
+    p.shift(hx, hy)
+    p.turn(lean)
+    p.zoom(wide, tall)
+    // The near leg of the shorts goes over the thigh.
+    p.begin()
+    p.at(-21.0, -2.0)
+    p.line(-24.0, 13.0)
+    p.quad(-12.0, 18.0, 1.0, 14.0)
+    p.line(2.0, -2.0)
+    p.close()
+    p.fill(kit.shorts)
+    p.stroke(INK, 4.6)
+    shirt(mut p, kit)
+    p.restore()
+
+    p.save()
+    p.shift(hx + a[J_HEAD_X] + s * 82.0, hy + (a[J_HEAD_Y] + 40.0) * (0.5 + 0.5 * tall))
+    p.turn(a[J_HEAD_TILT] + lean * 0.35)
+    p.zoom(1.0 + (wide - 1.0) * 0.5, 1.0 + (tall - 1.0) * 0.5)
+    draw_head(mut p, who, r.face())
+    p.restore()
+
+    arm(mut p, shoulder_x - 16.0, shoulder_y + 4.0, a[J_HAND_X] + hx, a[J_HAND_Y], kit, skin, false)
+}

@@ -1,0 +1,235 @@
+/// The ball: flight, spin, bounces, and what happens when a player meets it.
+namespace thfc
+
+@repr(C)
+@derive(Copy)
+pub struct Ball {
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub px: f32
+    pub py: f32
+    /// Radians, and radians a second. Positive rolls to the right.
+    pub angle: f32
+    pub spin: f32
+    /// Where it was when it last got away from somewhere, and how long ago.
+    pub rest_x: f32
+    pub rest_y: f32
+    pub rest_t: f32
+    /// Seconds it has been trapped between two players pressed together.
+    pub trapped_t: f32
+}
+
+const BALL_GRAVITY: f32 = 1500.0
+const DRAG: f32 = 0.13
+const CURVE: f32 = 0.014
+const TOP_SPEED: f32 = 1850.0
+const SUBSTEPS: u64 = 3
+const SHOT: f32 = 1330.0
+
+pub fn Ball.new(x: f32, y: f32) -> Ball {
+    Ball { x, y, vx: 0.0, vy: 0.0, px: x, py: y, angle: 0.0, spin: 0.0, rest_x: x, rest_y: y, rest_t: 0.0, trapped_t: 0.0 }
+}
+
+pub fn Ball.speed(ball: Ball) -> f32 { std.f32.hypot(ball.vx, ball.vy) }
+
+/// The height of the crossbar's centre line at a distance from the wall.
+pub fn bar_y(from_wall: f32) -> f32 { GROUND - GOAL_H - BAR_RISE * (1.0 - from_wall / GOAL_DEPTH) }
+
+/// More than half the ball over the line and under the bar: 0 is the left goal, 1 the right.
+/// A defender against the back of the net leaves no room for all of it, so asking for the whole
+/// ball would let players hold it on the line for ever.
+pub fn Ball.in_goal(ball: Ball) -> Option<u32> {
+    if ball.y < bar_y(GOAL_DEPTH) { return .None }
+    if ball.x < GOAL_DEPTH { return .Some(0) }
+    if ball.x > VIEW_W - GOAL_DEPTH { return .Some(1) }
+    .None
+}
+
+/// Held between two players who are pressed together, under their heads, where it cannot get out.
+pub fn Ball.trapped(ball: Ball, a: Player, b: Player) -> bool {
+    let low = ball.y > a.y - HEAD_UP && ball.y > b.y - HEAD_UP
+    let between = (ball.x - a.x) * (ball.x - b.x) < 0.0
+    low && between && (a.x - b.x).abs() < 2.0 * HEAD_R + BALL_R * 0.5
+}
+
+/// One step of flight, in smaller slices so that nothing is ever skipped over.
+pub fn Ball.fly(mut ball: Ball, mut a: Player, mut b: Player, mut ev: Events) {
+    ball.px = ball.x
+    ball.py = ball.y
+    let dt = STEP / SUBSTEPS.to_f32()
+    let keep = 1.0 - DRAG * dt
+    for _ in 0..SUBSTEPS {
+        let ax = -CURVE * ball.spin * ball.vy
+        let ay = BALL_GRAVITY + CURVE * ball.spin * ball.vx
+        ball.vx = (ball.vx + ax * dt) * keep
+        ball.vy = (ball.vy + ay * dt) * keep
+        ball.spin *= 1.0 - 0.35 * dt
+        ball.cap()
+        ball.x += ball.vx * dt
+        ball.y += ball.vy * dt
+        ball.angle = std.f32.rem_euclid(ball.angle + ball.spin * dt, std.f32.TAU)
+        let na = ball.meet(mut a, 0, mut ev)
+        let nb = ball.meet(mut b, 1, mut ev)
+        if na * nb < -0.2 {
+            // Pinched between two players: it squirts out of the top.
+            ball.vy = std.f32.min(ball.vy, -720.0)
+            ball.y -= 4.0
+        }
+        ball.meet_bar(mut ev)
+        ball.meet_walls(mut ev)
+    }
+}
+
+fn Ball.cap(mut ball: Ball) {
+    let v = ball.speed()
+    if v > TOP_SPEED {
+        ball.vx *= TOP_SPEED / v
+        ball.vy *= TOP_SPEED / v
+    }
+    ball.spin = std.f32.clamp(ball.spin, -34.0, 34.0)
+}
+
+fn Ball.meet_walls(mut ball: Ball, mut ev: Events) {
+    let floor = GROUND - BALL_R
+    if ball.y > floor {
+        ball.y = floor
+        let hit = ball.vy
+        if hit > 0.0 {
+            if hit > 170.0 { ev.add(.Bounce, 2, ball.x, GROUND, hit / 1200.0) }
+            ball.vy = if hit > 70.0 { -hit * 0.72 } else { 0.0 }
+            // Grip turns spin into speed and speed into spin.
+            let slip = ball.vx - ball.spin * BALL_R
+            let grip = std.f32.min(0.25, 0.02 + hit / 2400.0)
+            ball.vx -= slip * grip
+            ball.spin += slip * grip * 1.9 / BALL_R
+        }
+        ball.vx *= 1.0 - 0.0016
+    }
+    if ball.y < CEILING + BALL_R {
+        ball.y = CEILING + BALL_R
+        ball.vy = ball.vy.abs() * 0.5
+    }
+    let netted = ball.y > bar_y(GOAL_DEPTH)
+    let edge: f32 = if netted { NET_X + BALL_R } else { BALL_R }
+    let bounce: f32 = if netted { 0.12 } else { 0.74 }
+    if ball.x < edge || ball.x > VIEW_W - edge {
+        let into = ball.vx.abs()
+        let left = ball.x < edge
+        ball.x = if left { edge } else { VIEW_W - edge }
+        ball.vx = if left { into * bounce } else { -into * bounce }
+        if netted {
+            ball.vy *= 0.6
+            ball.spin *= 0.4
+            if into > 60.0 { ev.add(.Net, if left { 0 } else { 1 }, ball.x, ball.y, into / 1100.0) }
+        } else {
+            ball.spin *= -0.4
+            if into > 120.0 { ev.add(.Wall, 2, ball.x, ball.y, into / 1300.0) }
+        }
+    }
+}
+
+fn Ball.meet_bar(mut ball: Ball, mut ev: Events) {
+    let left = ball.x < MIDDLE
+    let near = if left { ball.x } else { VIEW_W - ball.x }
+    if near > GOAL_DEPTH + BALL_R + BAR_R { return }
+    let along = std.f32.clamp(near, 0.0, GOAL_DEPTH)
+    let bx = if left { along } else { VIEW_W - along }
+    let dx = ball.x - bx
+    let dy = ball.y - bar_y(along)
+    let d = std.f32.hypot(dx, dy)
+    let reach = BALL_R + BAR_R
+    if d >= reach { return }
+    let nx: f32 = if d > 0.001 { dx / d } else { 0.0 }
+    let ny: f32 = if d > 0.001 { dy / d } else { -1.0 }
+    ball.x += nx * (reach - d)
+    ball.y += ny * (reach - d)
+    let into = ball.vx * nx + ball.vy * ny
+    if into < 0.0 {
+        ball.vx -= 1.68 * into * nx
+        ball.vy -= 1.68 * into * ny
+        ball.spin *= 0.6
+        if into < -150.0 { ev.add(.Post, if left { 0 } else { 1 }, bx, bar_y(along), -into / 1300.0) }
+    }
+    // The bar slopes, but help a ball that has nearly stopped on it.
+    if ny < -0.7 && ball.vx.abs() < 90.0 { ball.vx += if left { 3.0 } else { -3.0 } }
+}
+
+/// Foot, then head, then body. Returns the sideways direction the player pushed the ball.
+fn Ball.meet(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f32 {
+    if p.striking() && !p.kick_spent { ball.meet_foot(mut p, who, mut ev) }
+    let head = ball.meet_head(mut p, who, mut ev)
+    let body = ball.meet_body(mut p)
+    if head != 0.0 { head } else { body }
+}
+
+fn Ball.meet_foot(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) {
+    let (fx, fy) = p.foot()
+    let ahead = (ball.x - p.x) * p.face
+    let d = std.f32.hypot(ball.x - fx, ball.y - fy)
+    if d > BALL_R + FOOT_R + 14.0 || ahead < -12.0 { return }
+    p.kick_spent = true
+    let u = std.f32.clamp(p.swing(), 0.0, 1.0)
+    // The sweet spot is the middle of the swing.
+    let clean = 1.0 - (u - 0.45).abs() * 1.1
+    // Early contact drives the ball low, late contact lifts it.
+    let loft = std.f32.lerp(0.30, 0.98, u)
+    let high = std.f32.clamp((p.y - BALL_R - ball.y) / 120.0, 0.0, 1.0)
+    loft -= high * 0.42
+    if held(p.last, if p.face > 0.0 { BTN_RIGHT } else { BTN_LEFT }) { loft -= 0.12 }
+    if held(p.last, if p.face > 0.0 { BTN_LEFT } else { BTN_RIGHT }) { loft += 0.26 }
+    let force = SHOT * p.stats.power * (0.72 + 0.4 * clean)
+    let (s, c) = std.f32.sin_cos(loft)
+    ball.vx = p.face * c * force + ball.vx * 0.12 + p.vx * 0.25
+    ball.vy = -s * force + std.f32.min(ball.vy, 0.0) * 0.15
+    ball.spin = p.face * (6.0 - loft * 20.0)
+    ball.cap()
+    ev.add(.Kick, who, ball.x, ball.y, 0.35 + 0.65 * clean)
+}
+
+fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f32 {
+    let dx = ball.x - p.x
+    let dy = ball.y - (p.y - HEAD_UP)
+    let d = std.f32.hypot(dx, dy)
+    let reach = BALL_R + HEAD_R
+    if d >= reach { return 0.0 }
+    let nx: f32 = if d > 0.001 { dx / d } else { 0.0 }
+    let ny: f32 = if d > 0.001 { dy / d } else { -1.0 }
+    ball.x += nx * (reach - d)
+    ball.y += ny * (reach - d)
+    let into = (ball.vx - p.vx) * nx + (ball.vy - p.vy) * ny
+    if into < 0.0 {
+        ball.vx -= 1.55 * into * nx
+        ball.vy -= 1.55 * into * ny
+        ball.spin = ball.spin * 0.5 + nx * 5.0
+        if into < -140.0 && p.head_rest <= 0.0 {
+            p.head_rest = 0.16
+            // Meeting it in the air on the way forward is a proper header.
+            let drive = if p.grounded { 0.25 } else { 1.0 }
+            let forward = std.f32.clamp(nx * p.face + 0.45, 0.0, 1.0)
+            ball.vx += p.face * 330.0 * drive * forward
+            ball.vy -= 120.0 * drive * std.f32.clamp(-ny, 0.0, 1.0)
+            ev.add(.Header, who, p.x + nx * HEAD_R, p.y - HEAD_UP + ny * HEAD_R, -into / 1300.0 + 0.25 * drive)
+        }
+    }
+    // It never settles on top of a head.
+    if ny < -0.3 && ball.vy > p.vy - 230.0 && into > -140.0 { ball.vy = p.vy - 230.0 }
+    ball.cap()
+    nx
+}
+
+fn Ball.meet_body(mut ball: Ball, mut p: Player) -> f32 {
+    let dx = ball.x - p.x
+    let dy = ball.y - (p.y - BODY_UP)
+    let reach = BALL_R + BODY_R
+    let d = std.f32.hypot(dx, dy)
+    if d >= reach { return 0.0 }
+    let side: f32 = if dx == 0.0 { p.face } else { std.f32.signum(dx) }
+    // Always pushed out sideways, so a player landing on the ball never drives it into the ground.
+    let need = std.f32.sqrt(reach * reach - dy * dy) - dx.abs()
+    ball.x += side * std.f32.min(need, 7.0)
+    let away = (ball.vx - p.vx) * side
+    if away < 0.0 { ball.vx = p.vx + side * std.f32.max(-away * 0.35, 40.0) }
+    side
+}

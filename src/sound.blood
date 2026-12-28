@@ -1,0 +1,284 @@
+/// Every sound in the game, synthesised at load time. Nothing is sampled or downloaded.
+namespace thfc
+
+/// The page asks for sounds by their position in this list.
+@derive(Copy, Eq, Show)
+pub enum Sound {
+    Music
+    Crowd
+    KickSoft
+    KickHard
+    Header
+    Bounce
+    Post
+    Whistle
+    FullTime
+    Cheer
+    Gasp
+    Jump
+    Land
+    MenuMove
+    MenuPick
+    Count
+    Go
+    Net
+    Bump
+}
+
+pub const SOUND_COUNT: u32 = 19
+
+pub fn sound_from(id: u32) -> Sound {
+    match id {
+        0 => .Music, 1 => .Crowd, 2 => .KickSoft, 3 => .KickHard, 4 => .Header, 5 => .Bounce,
+        6 => .Post, 7 => .Whistle, 8 => .FullTime, 9 => .Cheer, 10 => .Gasp, 11 => .Jump,
+        12 => .Land, 13 => .MenuMove, 14 => .MenuPick, 15 => .Count, 16 => .Go, 17 => .Net,
+        _ => .Bump,
+    }
+}
+
+const BPM: f64 = 116.0
+const MUSIC_BARS: u32 = 16
+
+pub fn sound_ms(s: Sound) -> f64 {
+    match s {
+        .Music => MUSIC_BARS.to_f64() * 4.0 * 60000.0 / BPM,
+        .Crowd => 8000.0,
+        .KickSoft => 220.0,
+        .KickHard => 420.0,
+        .Header => 200.0,
+        .Bounce => 180.0,
+        .Post => 900.0,
+        .Whistle => 520.0,
+        .FullTime => 1900.0,
+        .Cheer => 3600.0,
+        .Gasp => 1500.0,
+        .Jump => 200.0,
+        .Land => 160.0,
+        .MenuMove => 90.0,
+        .MenuPick => 320.0,
+        .Count => 260.0,
+        .Go => 620.0,
+        .Net => 600.0,
+        .Bump => 180.0,
+    }
+}
+
+pub fn sound_frames(s: Sound) -> u64 { audio.ns_to_frame(audio.ms_to_ns(sound_ms(s)), audio.SR) }
+
+fn at(ms: f64) -> u64 { audio.ms_to_ns(ms) }
+
+fn add(mut tr: audio.sfx.Track, i: u64, l: f32, r: f32) {
+    let k = i * 2
+    if k + 1 < tr.samples.len() {
+        tr.samples[k] = tr.samples[k] + l
+        tr.samples[k + 1] = tr.samples[k + 1] + r
+    }
+}
+
+/// A pea whistle: two close tones, a fast warble from the pea, and breath noise.
+fn whistle(mut tr: audio.sfx.Track, start_ms: f64, dur_ms: f64, gain: f32) {
+    let sr = audio.SR_F32
+    let first = audio.ns_to_frame(at(start_ms), audio.SR)
+    let n = audio.ns_to_frame(at(dur_ms), audio.SR)
+    let a: f32 = 0.0
+    let b: f32 = 0.0
+    let breath: f32 = 0.0
+    for i in 0..n {
+        let t = i.to_f32() / sr
+        let left = (n - i).to_f32() / sr
+        let env = std.f32.min(1.0, t / 0.012) * std.f32.min(1.0, left / 0.05)
+        let pea = std.f32.sin(t * 31.0 * std.f32.TAU)
+        a = std.f32.rem_euclid(a + (2350.0 + 70.0 * pea) / sr, 1.0)
+        b = std.f32.rem_euclid(b + (2790.0 + 90.0 * pea) / sr, 1.0)
+        breath += (tr.white_noise().to_f32() - breath) * 0.45
+        let tone = std.f32.sin(a * std.f32.TAU) * 0.6 + std.f32.sin(b * std.f32.TAU) * 0.4
+        let s = (tone * (0.78 + 0.22 * pea) + breath * 0.18) * env * gain
+        add(mut tr, first + i, s, s * 0.94)
+    }
+}
+
+/// How loud a crowd is over its sound, from 0 to 1.
+fn crowd_env(s: Sound, u: f32) -> f32 {
+    match s {
+        .Cheer => std.f32.smoothstep(0.0, 0.07, u) * (1.0 - std.f32.smoothstep(0.35, 1.0, u)),
+        .Gasp => std.f32.smoothstep(0.0, 0.16, u) * (1.0 - std.f32.smoothstep(0.3, 1.0, u)),
+        _ => 1.0,
+    }
+}
+
+/// Many voices: each a buzzy tone that drifts in pitch, over filtered noise. The bed loops, so its
+/// voices all repeat a whole number of times and its noise is cross-faded over the seam.
+fn crowd(mut tr: audio.sfx.Track, s: Sound, voices: u64, voice_gain: f32, noise_gain: f32) {
+    let sr = audio.SR_F32
+    let n = tr.frames()
+    let dur = n.to_f32() / sr
+    let looped = s == Sound.Crowd
+    let rng = std.rand.seeded(0x5EED + voices)
+    for _ in 0..voices {
+        let base = rng.range_f32(170.0, 430.0)
+        let wobble = std.f32.round(rng.range_f32(0.4, 1.7) * dur) / dur
+        let depth = rng.range_f32(0.01, 0.05)
+        let shift = rng.range_f32(0.0, std.f32.TAU)
+        let swell = std.f32.round(rng.range_f32(0.2, 0.9) * dur) / dur
+        let pan = rng.range_f32(0.15, 0.85)
+        let g = voice_gain * rng.range_f32(0.5, 1.0)
+        let whole = std.f32.round(base * dur) / dur
+        let bend: f32 = if s == Sound.Gasp { -0.32 } else if s == Sound.Cheer { 0.22 } else { 0.0 }
+        for i in 0..n {
+            let t = i.to_f32() / sr
+            let u = t / dur
+            let env = crowd_env(s, u)
+            if env > 0.001 {
+                let sway = std.f32.sin(t * wobble * std.f32.TAU + shift)
+                let swing = depth * sway / (wobble * 2.0)
+                let phase = std.f32.rem_euclid(whole * (t + bend * t * u * 0.5 + swing * 0.12), 1.0) * std.f32.TAU
+                let voice = std.f32.sin(phase) * 0.55 + std.f32.sin(phase * 2.0) * 0.32 + std.f32.sin(phase * 3.0) * 0.18
+                let life = 0.55 + 0.45 * std.f32.sin(t * swell * std.f32.TAU + shift * 3.0)
+                let v = voice * life * env * g
+                add(mut tr, i, v * (1.0 - pan), v * pan)
+            }
+        }
+    }
+    let fade: u64 = if looped { 24000 } else { 0 }
+    let low_l: f32 = 0.0
+    let low_r: f32 = 0.0
+    let high_l: f32 = 0.0
+    let high_r: f32 = 0.0
+    for i in 0..(n + fade) {
+        low_l += (tr.white_noise().to_f32() - low_l) * 0.16
+        low_r += (tr.white_noise().to_f32() - low_r) * 0.16
+        high_l += (low_l - high_l) * 0.03
+        high_r += (low_r - high_r) * 0.03
+        let u = i.to_f32() / n.to_f32()
+        let mix: f32 = if !looped {
+            crowd_env(s, u)
+        } else if i < fade {
+            std.f32.sqrt(i.to_f32() / fade.to_f32())
+        } else if i >= n {
+            std.f32.sqrt(1.0 - (i - n).to_f32() / fade.to_f32())
+        } else {
+            1.0
+        }
+        add(mut tr, i % n, (low_l - high_l) * mix * noise_gain, (low_r - high_r) * mix * noise_gain)
+    }
+}
+
+/// Off-beat guitar stabs for the chord on scale degree `root`.
+fn stab(mut sc: audio.Score, bar: u32, root: u32) {
+    let (a, b, c) = match root {
+        1 => ("..1...1...1...1.", "..3...3...3...3.", "..5...5...5...5."),
+        4 => ("..4...4...4...4.", "..6...6...6...6.", "..8...8...8...8."),
+        5 => ("..5...5...5...5.", "..7...7...7...7.", "..9...9...9...9."),
+        _ => ("..6...6...6...6.", "..8...8...8...8.", "..3...3...3...3."),
+    }
+    let vels = "..7...5...7...6."
+    sc.string_plucks(bar, bar, a, vels, 3, 0.55, 0.2, 0.62)
+    sc.string_plucks(bar, bar, b, vels, 3, 0.55, 0.2, 0.62)
+    sc.string_plucks(bar, bar, c, vels, 3, 0.55, 0.2, 0.62)
+    let line = match root {
+        1 => "1~..5~..1~1.5~..",
+        4 => "4~..1~..4~4.1~..",
+        5 => "5~..2~..5~5.7~..",
+        _ => "6~..3~..6~6.3~..",
+    }
+    sc.bass(audio.Rack.warm_analog_sub(), bar, bar, line, "8...6...8.5.6...", 2, 0.0)
+}
+
+/// The theme: 16 bars, written for this game.
+fn music() -> audio.Buffer {
+    let groove = audio.Groove { grid: audio.BeatGrid.new(BPM), swing_pct: 56.0, humanize_ms: 3.0, seed: 77 }
+    let sc = audio.Score.new(groove, audio.Key.major(7), at(sound_ms(.Music)))
+    let kit = audio.Rack.braun_kit()
+    sc.drums(kit, .Kick, 1, 16, "x.....x.x.......", "9.....6.8.......")
+    sc.drums(kit, .Clap, 1, 16, "....x.......x...", "....7.......7...")
+    sc.drums(kit, .ClosedHat, 1, 16, "x.x.x.x.x.x.x.x.", "5.3.5.3.5.3.5.4.")
+    sc.drums(kit, .Rim, 9, 16, "...x..x....x..x.", "...4..5....4..5.")
+    let chords: [u32; 16] = [1, 5, 6, 4, 1, 5, 4, 5, 6, 4, 1, 5, 6, 4, 5, 5]
+    for i in 0..16 { stab(mut sc, i.to_u32() + 1, chords[i]) }
+    let tune: [str; 8] = [
+        "5~3.5~6~5~3~1...", "2~2.4~2~2~~~5~..", "3~3.5~6~8~6~5...", "6~5.4~6~5~~~....",
+        "5~3.5~6~5~3~1...", "2~2.3~4~5~4~2...", "4~6.8~6~5~4~3~2~", "2~4.3~2~2~~~5~..",
+    ]
+    for i in 0..8 { sc.chip(.Triangle, .Duty50, i.to_u32() + 1, i.to_u32() + 1, tune[i], "", 4) }
+    let answer: [str; 8] = [
+        "6.8.3.8.6.8.3.8.", "4.6.8.6.4.6.8.6.", "5.3.1.3.5.3.1.3.", "5.7.9.7.5.7.9.7.",
+        "6.8.3.8.6.8.3.8.", "4.6.8.6.4.6.8.6.", "5.7.9.7.5.7.9.7.", "9.7.5.7.9~~~....",
+    ]
+    for i in 0..8 { sc.string_plucks(i.to_u32() + 9, i.to_u32() + 9, answer[i], "6.4.6.4.6.4.6.4.", 4, 0.3, 0.3, 0.7) }
+    sc.master_target(-18.0, -2.0)
+    sc.bounce_loop(audio.KitBank.empty(), audio.LoopSpec.bars(groove.grid, MUSIC_BARS, 1))
+}
+
+/// Interleaved stereo at 48 kHz.
+pub fn render_sound(s: Sound) -> audio.Buffer {
+    if s == Sound.Music { return music() }
+    let tr = audio.sfx.Track.new(at(sound_ms(s)), audio.SR)
+    match s {
+        .Music => {}
+        .Crowd => {
+            crowd(mut tr, s, 26, 0.016, 0.42)
+            return tr.to_buffer()
+        }
+        .Cheer => crowd(mut tr, s, 44, 0.05, 1.25),
+        .Gasp => crowd(mut tr, s, 30, 0.05, 0.8),
+        .KickSoft => {
+            tr.tap(0, 190.0, 0.35, 130.0, 0.5, 0.0, 0.75)
+            tr.brush(0, 40.0, 1800.0, 0.0, 0.25)
+        }
+        .KickHard => {
+            tr.tap(0, 165.0, 0.25, 260.0, 0.9, 0.0, 1.0)
+            tr.tap(at(4.0), 420.0, 0.3, 70.0, 0.6, 0.0, 0.5)
+            tr.sweep(at(10.0), 300.0, 2600.0, 500.0, 0.8, 0.0, 0.0, 0.5)
+        }
+        .Header => {
+            tr.tap(0, 330.0, 0.45, 110.0, 0.35, 0.0, 0.8)
+            tr.tap(at(12.0), 520.0, 0.6, 60.0, 0.0, 0.0, 0.3)
+        }
+        .Bounce => tr.tap(0, 240.0, 0.5, 120.0, 0.18, 0.0, 0.7),
+        .Post => {
+            tr.strike(0, .Metal, 640.0, 850.0, 0.75, 0.0, 0.7)
+            tr.tap(0, 300.0, 0.4, 80.0, 0.6, 0.0, 0.5)
+        }
+        .Whistle => whistle(mut tr, 0.0, 480.0, 0.5),
+        .FullTime => {
+            whistle(mut tr, 0.0, 300.0, 0.5)
+            whistle(mut tr, 400.0, 300.0, 0.5)
+            whistle(mut tr, 800.0, 1000.0, 0.55)
+        }
+        .Jump => tr.glide_tone(0, 170.0, 260.0, 620.0, 0.0, 0.0, 0.32),
+        .Land => {
+            tr.tap(0, 130.0, 0.5, 90.0, 0.2, 0.0, 0.5)
+            tr.brush(0, 110.0, 900.0, 0.0, 0.4)
+        }
+        .MenuMove => tr.tap(0, 760.0, 0.8, 70.0, 0.2, 0.0, 0.4),
+        .MenuPick => {
+            tr.chime(0, 784.0, 180.0, 0.3, 0.0, 0.35)
+            tr.chime(at(70.0), 1174.7, 240.0, 0.3, 0.0, 0.4)
+        }
+        .Count => tr.chime(0, 587.3, 240.0, 0.5, 0.0, 0.5),
+        .Go => {
+            tr.chime(0, 1174.7, 600.0, 0.5, -0.2, 0.5)
+            tr.chime(0, 880.0, 600.0, 0.4, 0.2, 0.4)
+        }
+        .Net => {
+            tr.sweep(0, 420.0, 5200.0, 1300.0, 0.7, -0.2, 0.2, 0.8)
+            tr.brush(at(30.0), 300.0, 3000.0, 0.0, 0.45)
+        }
+        .Bump => tr.tap(0, 150.0, 0.6, 120.0, 0.25, 0.0, 0.6),
+    }
+    if s == Sound.Cheer || s == Sound.Gasp || s == Sound.Whistle || s == Sound.FullTime {
+        tr.add_early_reflections(0.18)
+    }
+    limit(mut tr.samples)
+    tr.to_buffer()
+}
+
+/// Scales a sound down when its loudest sample would clip.
+fn limit(mut xs: Vec<f32>) {
+    let peak: f32 = 0.0
+    for i in 0..xs.len() { peak = std.f32.max(peak, xs[i].abs()) }
+    if peak > 0.89 {
+        let g = 0.89 / peak
+        for i in 0..xs.len() { xs[i] = xs[i] * g }
+    }
+}

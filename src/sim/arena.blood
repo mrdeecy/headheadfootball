@@ -1,0 +1,42 @@
+/// The pitch, in world units. The view is 1600 by 900 with y pointing down.
+namespace thfc
+
+pub const VIEW_W: f32 = 1600.0
+pub const VIEW_H: f32 = 900.0
+pub const GROUND: f32 = 770.0
+pub const CEILING: f32 = -60.0
+pub const MIDDLE: f32 = 800.0
+
+/// Distance from the side wall to the goal line.
+pub const GOAL_DEPTH: f32 = 118.0
+/// Height of the crossbar's front end above the ground.
+pub const GOAL_H: f32 = 290.0
+/// The crossbar rises towards the wall, so a ball on top of the goal rolls off it.
+pub const BAR_RISE: f32 = 16.0
+pub const BAR_R: f32 = 9.0
+pub const NET_X: f32 = 12.0
+
+pub const BALL_R: f32 = 30.0
+pub const HEAD_R: f32 = 56.0
+/// Height of the head's centre above the feet.
+pub const HEAD_UP: f32 = 124.0
+pub const BODY_R: f32 = 32.0
+pub const BODY_UP: f32 = 42.0
+pub const HIP_UP: f32 = 40.0
+pub const FOOT_R: f32 = 20.0
+
+/// The match always advances in steps of this many seconds.
+pub const STEP: f32 = 1.0 / 120.0
+
+/// Button bits, for one player.
+pub const BTN_LEFT: u32 = 1
+pub const BTN_RIGHT: u32 = 2
+pub const BTN_JUMP: u32 = 4
+pub const BTN_KICK: u32 = 8
+
+pub fn held(bits: u32, b: u32) -> bool { bits & b != 0 }
+
+/// Moves `v` towards `to` by at most `by`.
+pub fn approach(v: f32, to: f32, by: f32) -> f32 {
+    if v < to { std.f32.min(v + by, to) } else { std.f32.max(v - by, to) }
+}

@@ -1,0 +1,359 @@
+/// Turns what a player is doing into a pose. Every joint is a spring, so poses flow into each other
+/// and overshoot a little instead of snapping.
+namespace thfc
+
+// Joints, in the player's own space: origin at the feet, facing right, y down.
+pub const J_HIP_X: u64 = 0
+pub const J_HIP_Y: u64 = 1
+pub const J_LEAN: u64 = 2
+pub const J_SQUASH: u64 = 3
+pub const J_HEAD_X: u64 = 4
+pub const J_HEAD_Y: u64 = 5
+pub const J_HEAD_TILT: u64 = 6
+pub const J_NEAR_X: u64 = 7
+pub const J_NEAR_Y: u64 = 8
+pub const J_NEAR_TURN: u64 = 9
+pub const J_FAR_X: u64 = 10
+pub const J_FAR_Y: u64 = 11
+pub const J_FAR_TURN: u64 = 12
+pub const J_HAND_X: u64 = 13
+pub const J_HAND_Y: u64 = 14
+pub const J_OTHER_X: u64 = 15
+pub const J_OTHER_Y: u64 = 16
+pub const J_SMILE: u64 = 17
+pub const J_OPEN: u64 = 18
+pub const J_BROW: u64 = 19
+pub const J_LOOK_X: u64 = 20
+pub const J_LOOK_Y: u64 = 21
+pub const J_HAIR_X: u64 = 22
+pub const J_HAIR_Y: u64 = 23
+pub const J_EYE: u64 = 24
+pub const JOINTS: u64 = 25
+
+@repr(u32)
+@derive(Copy, Eq, Show)
+pub enum Mood {
+    /// Playing on.
+    Game
+    Joy
+    Gloom
+    /// Standing about in a menu.
+    Show
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Rig {
+    pub at: [f32; 25]
+    pub vel: [f32; 25]
+    /// How far through a stride, in turns.
+    pub stride: f32
+    pub time: f32
+    pub mood: Mood
+    pub mood_t: f32
+    /// Seconds until the next blink; below zero while blinking.
+    pub blink: f32
+    /// A knock from landing or being hit, fading out.
+    pub jolt: f32
+    pub last_vx: f32
+    pub last_vy: f32
+    pub glee: f32
+    /// Which celebration to do.
+    pub dance: u32
+}
+
+fn standing() -> [f32; 25] {
+    let a: [f32; 25] = [0.0; 25]
+    a[J_HIP_Y] = -40.0
+    a[J_SQUASH] = 1.0
+    a[J_HEAD_Y] = -124.0
+    a[J_NEAR_X] = -13.0
+    a[J_NEAR_Y] = -8.0
+    a[J_FAR_X] = 14.0
+    a[J_FAR_Y] = -8.0
+    a[J_HAND_X] = -30.0
+    a[J_HAND_Y] = -40.0
+    a[J_OTHER_X] = 34.0
+    a[J_OTHER_Y] = -42.0
+    a[J_SMILE] = 0.45
+    a[J_EYE] = 1.0
+    a[J_LOOK_X] = 0.4
+    a
+}
+
+pub fn Rig.new(seed: u32) -> Rig {
+    Rig {
+        at: standing(), vel: [0.0; 25], stride: 0.0, time: seed.to_f32() * 0.37, mood: .Game, mood_t: 0.0,
+        blink: 1.0 + seed.to_f32() * 0.7, jolt: 0.0, last_vx: 0.0, last_vy: 0.0, glee: 0.0, dance: seed,
+    }
+}
+
+pub fn Rig.feel(mut r: Rig, mood: Mood, dance: u32) {
+    if r.mood != mood {
+        r.mood = mood
+        r.mood_t = 0.0
+        r.dance = dance
+    }
+}
+
+/// How quickly each joint settles, and how much it bounces.
+fn joint_spring(j: u64) -> motion.Spring {
+    match j {
+        2 => motion.Spring { duration: 0.22, bounce: 0.18 },
+        3 => motion.Spring { duration: 0.28, bounce: 0.42 },
+        x if x >= 4 && x <= 6 => motion.Spring { duration: 0.30, bounce: 0.38 },
+        x if x >= 7 && x <= 12 => motion.Spring { duration: 0.10, bounce: 0.0 },
+        x if x >= 13 && x <= 16 => motion.Spring { duration: 0.17, bounce: 0.25 },
+        x if x >= 22 && x <= 23 => motion.Spring { duration: 0.42, bounce: 0.55 },
+        x if x >= 20 && x <= 21 => motion.Spring { duration: 0.12, bounce: 0.0 },
+        24 => motion.Spring { duration: 0.06, bounce: 0.0 },
+        _ => motion.Spring { duration: 0.16, bounce: 0.1 },
+    }
+}
+
+/// Moves the pose on by `dt` seconds. `look_x` and `look_y` are where the ball is from the eyes.
+pub fn Rig.advance(mut r: Rig, p: Player, look_x: f32, look_y: f32, dt: f32) {
+    if dt <= 0.0 { return }
+    r.time += dt
+    r.mood_t += dt
+    let t = r.time
+    let vx = p.vx * p.face
+    let pace = std.f32.min(vx.abs() / 440.0, 1.0)
+    let to = standing()
+
+    // Look at the ball.
+    let far = std.f32.max(std.f32.hypot(look_x, look_y), 1.0)
+    to[J_LOOK_X] = std.f32.clamp(look_x * p.face / far * 1.05, -1.0, 1.0)
+    to[J_LOOK_Y] = std.f32.clamp(look_y / far, -1.0, 1.0)
+    to[J_HEAD_TILT] = std.f32.clamp(look_y / far, -1.0, 0.6) * 0.13
+
+    // Breathing.
+    let breath = std.f32.sin(t * 3.1)
+    to[J_HIP_Y] += breath * 1.1
+    to[J_HEAD_Y] += breath * 2.2
+    to[J_HAND_Y] += breath * 2.0
+    to[J_OTHER_Y] += std.f32.sin(t * 3.1 + 0.5) * 2.0
+
+    if p.grounded {
+        r.stride = std.f32.rem_euclid(r.stride + vx * dt / 205.0, 1.0)
+        if pace > 0.06 { r.run_pose(mut to, vx, pace) }
+    } else {
+        r.air_pose(mut to, p)
+    }
+    if p.kick_t >= 0.0 { kick_pose(mut to, p) }
+
+    match r.mood {
+        .Game => {}
+        .Joy => r.joy_pose(mut to),
+        .Gloom => r.gloom_pose(mut to),
+        .Show => {
+            let sway = std.f32.sin(t * 2.2)
+            to[J_LEAN] += sway * 0.05
+            to[J_HEAD_TILT] += std.f32.sin(t * 2.2 - 0.7) * 0.06
+            to[J_HAND_X] -= sway * 3.0
+            to[J_SMILE] = 0.9
+        }
+    }
+
+    // The big head lags behind every change of speed, and hair lags behind the head.
+    let ax = (p.vx - r.last_vx) * p.face
+    let ay = p.vy - r.last_vy
+    r.last_vx = p.vx
+    r.last_vy = p.vy
+    r.vel[J_HEAD_X] -= std.f32.clamp(ax * 0.32, -160.0, 160.0)
+    r.vel[J_HEAD_TILT] -= std.f32.clamp(ax * 0.0042, -2.4, 2.4)
+    r.vel[J_HEAD_Y] -= std.f32.clamp(ay * 0.10, -110.0, 110.0)
+    r.vel[J_HAIR_X] -= std.f32.clamp(ax * 0.5, -260.0, 260.0)
+    r.vel[J_HAIR_Y] -= std.f32.clamp(ay * 0.22, -240.0, 240.0)
+    to[J_HAIR_X] -= std.f32.clamp(vx * 0.022, -12.0, 12.0)
+    to[J_HAIR_Y] -= std.f32.clamp(p.vy * 0.011, -12.0, 12.0)
+
+    r.blink -= dt
+    if r.blink < -0.11 { r.blink = 1.6 + 2.2 * std.f32.rem_euclid(t * 7.31, 1.0) }
+    if r.blink < 0.0 { to[J_EYE] = 0.0 }
+    r.jolt = std.f32.max(r.jolt - dt * 3.0, 0.0)
+    if r.jolt > 0.5 { to[J_EYE] = std.f32.min(to[J_EYE], 0.35) }
+
+    for j in 0..JOINTS {
+        let v = motion.Value { x: r.at[j], v: r.vel[j], to: to[j] }
+        let _ = motion.advance(mut v, joint_spring(j), dt, 0.0001)
+        r.at[j] = v.x
+        r.vel[j] = v.v
+    }
+    let gleeful = r.mood == Mood.Joy && std.f32.rem_euclid(r.mood_t, 1.6) > 0.35
+    r.glee = approach(r.glee, if gleeful { 1.0 } else { 0.0 }, dt * 7.0)
+}
+
+/// One foot of the stride: along the ground for half of it, then lifted forward.
+fn step_foot(turn: f32, reach: f32, lift: f32) -> (f32, f32, f32) {
+    let u = std.f32.rem_euclid(turn, 1.0)
+    if u < 0.5 {
+        let k = u * 2.0
+        (std.f32.lerp(reach, -reach, k), -8.0, std.f32.smoothstep(0.7, 1.0, k) * 0.5)
+    } else {
+        let k = (u - 0.5) * 2.0
+        let arch = std.f32.sin(k * std.f32.PI)
+        (std.f32.lerp(-reach, reach, std.f32.smoothstep(0.0, 1.0, k)), -8.0 - arch * lift, 0.7 * (1.0 - k) - 0.35 * k)
+    }
+}
+
+fn Rig.run_pose(r: Rig, mut to: [f32; 25], vx: f32, pace: f32) {
+    let reach = 34.0 * pace
+    let (ax, ay, ar) = step_foot(r.stride, reach, 22.0 * pace)
+    let (bx, by, br) = step_foot(r.stride + 0.5, reach, 22.0 * pace)
+    to[J_NEAR_X] = ax - 3.0
+    to[J_NEAR_Y] = ay
+    to[J_NEAR_TURN] = ar * pace
+    to[J_FAR_X] = bx + 3.0
+    to[J_FAR_Y] = by
+    to[J_FAR_TURN] = br * pace
+    let forward = std.f32.signum(vx)
+    let beat = std.f32.sin(r.stride * std.f32.TAU * 2.0)
+    to[J_LEAN] = 0.20 * pace * forward
+    to[J_HIP_Y] += beat * 3.6 * pace
+    to[J_HEAD_Y] += std.f32.sin(r.stride * std.f32.TAU * 2.0 - 0.9) * 5.0 * pace
+    to[J_HEAD_X] = 7.0 * pace * forward
+    to[J_HEAD_TILT] += 0.05 * pace * forward
+    let swing = std.f32.cos(r.stride * std.f32.TAU)
+    to[J_HAND_X] = -6.0 - swing * 34.0 * pace
+    to[J_HAND_Y] = -50.0 - swing.abs() * 9.0 * pace
+    to[J_OTHER_X] = 14.0 + swing * 32.0 * pace
+    to[J_OTHER_Y] = -50.0 - swing.abs() * 9.0 * pace
+    to[J_SMILE] = 0.35
+}
+
+fn Rig.air_pose(r: Rig, mut to: [f32; 25], p: Player) {
+    // 1 going up, -1 coming down.
+    let up = std.f32.clamp(-p.vy / 700.0, -1.0, 1.0)
+    let rise = std.f32.max(up, 0.0)
+    let drop = std.f32.max(-up, 0.0)
+    to[J_SQUASH] = 1.0 + 0.13 * up.abs()
+    to[J_NEAR_X] = -17.0 - rise * 6.0
+    to[J_NEAR_Y] = -10.0 - (1.0 - up.abs()) * 16.0 + rise * 4.0
+    to[J_NEAR_TURN] = 0.75 * rise + 0.1
+    to[J_FAR_X] = 16.0 + drop * 4.0
+    to[J_FAR_Y] = -22.0 - (1.0 - up.abs()) * 8.0 + drop * 12.0
+    to[J_FAR_TURN] = 0.3 * rise - 0.25 * drop
+    to[J_HAND_X] = -44.0
+    to[J_HAND_Y] = -58.0 + rise * 22.0 - drop * 26.0
+    to[J_OTHER_X] = 46.0
+    to[J_OTHER_Y] = -60.0 + rise * 20.0 - drop * 24.0
+    to[J_BROW] = 0.5
+    to[J_OPEN] = 0.25 * rise
+    to[J_LEAN] = 0.06 * up
+}
+
+fn kick_pose(mut to: [f32; 25], p: Player) {
+    let u = p.swing()
+    let wind = std.f32.clamp(p.kick_t / KICK_SWING, 0.0, 1.0)
+    let fade = 1.0 - std.f32.smoothstep(KICK_END, KICK_REST, p.kick_t)
+    let through = std.f32.smoothstep(0.0, 0.7, u)
+    to[J_LEAN] = (0.16 * wind * (1.0 - through) - 0.34 * through) * fade
+    to[J_HAND_X] = std.f32.lerp(20.0, -50.0, through)
+    to[J_HAND_Y] = -62.0
+    to[J_OTHER_X] = std.f32.lerp(-10.0, 50.0, through)
+    to[J_OTHER_Y] = -66.0
+    to[J_HEAD_X] = std.f32.lerp(8.0, -7.0, through) * fade
+    to[J_BROW] = -0.9
+    to[J_OPEN] = 0.35 * through * fade
+    to[J_SMILE] = 0.1
+    if p.grounded {
+        to[J_FAR_X] = -6.0
+        to[J_FAR_Y] = -8.0
+        to[J_FAR_TURN] = 0.0
+    }
+}
+
+fn Rig.joy_pose(r: Rig, mut to: [f32; 25]) {
+    let t = r.mood_t
+    to[J_SMILE] = 1.0
+    to[J_OPEN] = 0.85
+    to[J_BROW] = 0.9
+    match r.dance % 3 {
+        0 => {
+            // Bouncing with both fists in the air.
+            let hop = std.f32.sin(t * 11.0)
+            let up = std.f32.max(hop, 0.0)
+            to[J_HIP_Y] -= up * 26.0
+            to[J_HEAD_Y] -= up * 28.0
+            to[J_NEAR_Y] -= up * 24.0
+            to[J_FAR_Y] -= up * 24.0
+            to[J_SQUASH] = 1.0 + hop * 0.09
+            to[J_HAND_X] = -74.0 + hop * 5.0
+            to[J_HAND_Y] = -138.0 - hop * 16.0
+            to[J_OTHER_X] = 78.0 - hop * 5.0
+            to[J_OTHER_Y] = -138.0 - hop * 16.0
+        }
+        1 => {
+            // A side to side shimmy with a rolling pointing arm.
+            let s = std.f32.sin(t * 8.0)
+            to[J_LEAN] = s * 0.20
+            to[J_HIP_X] = s * 9.0
+            to[J_HEAD_X] = -s * 8.0
+            to[J_HEAD_TILT] = s * 0.18
+            to[J_HAND_X] = -48.0 + s * 10.0
+            to[J_HAND_Y] = -92.0 - s * 52.0
+            to[J_OTHER_X] = 52.0 + s * 10.0
+            to[J_OTHER_Y] = -92.0 + s * 52.0
+            to[J_NEAR_Y] -= std.f32.max(s, 0.0) * 14.0
+            to[J_FAR_Y] -= std.f32.max(-s, 0.0) * 14.0
+        }
+        _ => {
+            // Aeroplane arms, tilting.
+            let s = std.f32.sin(t * 5.0)
+            to[J_LEAN] = s * 0.24
+            to[J_HEAD_TILT] = s * 0.12
+            to[J_HAND_X] = -66.0
+            to[J_HAND_Y] = -74.0 - s * 30.0
+            to[J_OTHER_X] = 68.0
+            to[J_OTHER_Y] = -74.0 + s * 30.0
+            let patter = std.f32.sin(t * 20.0)
+            to[J_NEAR_Y] -= std.f32.max(patter, 0.0) * 12.0
+            to[J_FAR_Y] -= std.f32.max(-patter, 0.0) * 12.0
+        }
+    }
+}
+
+fn Rig.gloom_pose(r: Rig, mut to: [f32; 25]) {
+    let shake = std.f32.sin(r.mood_t * 6.0) * std.f32.max(0.0, 1.0 - r.mood_t * 0.5)
+    to[J_SMILE] = -0.95
+    to[J_BROW] = 0.35
+    to[J_OPEN] = 0.0
+    to[J_LEAN] = 0.17
+    to[J_HEAD_X] = 11.0 + shake * 6.0
+    to[J_HEAD_Y] = -110.0
+    to[J_HEAD_TILT] = 0.24
+    to[J_LOOK_X] = 0.2
+    to[J_LOOK_Y] = 0.85
+    to[J_SQUASH] = 0.94
+    to[J_HAND_X] = -12.0
+    to[J_HAND_Y] = -24.0
+    to[J_OTHER_X] = 26.0
+    to[J_OTHER_Y] = -24.0
+    to[J_EYE] = 0.7
+}
+
+/// A knock: landing squashes the body, a ball on the head snaps it back.
+pub fn Rig.land(mut r: Rig, force: f32) {
+    r.vel[J_SQUASH] -= 5.5 * force
+    r.vel[J_HEAD_Y] += 260.0 * force
+    r.vel[J_HAIR_Y] += 320.0 * force
+}
+
+pub fn Rig.knock(mut r: Rig, dx: f32, dy: f32, force: f32) {
+    r.vel[J_HEAD_X] += dx * 330.0 * force
+    r.vel[J_HEAD_Y] += dy * 330.0 * force
+    r.vel[J_HEAD_TILT] += dx * 7.0 * force
+    r.vel[J_HAIR_X] += dx * 420.0 * force
+    r.vel[J_HAIR_Y] += dy * 360.0 * force
+    r.jolt = 0.5 + 0.35 * force
+}
+
+pub fn Rig.face(r: Rig) -> Face {
+    let a = r.at
+    Face {
+        smile: a[J_SMILE], open: std.f32.clamp(a[J_OPEN], 0.0, 1.0), eye: std.f32.clamp(a[J_EYE], 0.0, 1.2),
+        brow: a[J_BROW], look_x: std.f32.clamp(a[J_LOOK_X], -1.0, 1.0), look_y: std.f32.clamp(a[J_LOOK_Y], -1.0, 1.0),
+        glee: r.glee, sway_x: std.f32.clamp(a[J_HAIR_X], -20.0, 20.0), sway_y: std.f32.clamp(a[J_HAIR_Y], -20.0, 20.0),
+    }
+}

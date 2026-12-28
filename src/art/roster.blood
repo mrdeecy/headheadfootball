@@ -1,0 +1,82 @@
+/// The six players. All of them are invented for this game.
+namespace thfc
+
+pub const CAST: u32 = 6
+
+@derive(Copy, Eq)
+pub enum Pattern { Sash, Plain, Hoops, Split, Panel, Bolt }
+
+@derive(Copy)
+pub struct Kit {
+    pub shirt: u32
+    pub trim: u32
+    pub shorts: u32
+    pub boots: u32
+    pub pattern: Pattern
+}
+
+pub struct Star {
+    pub name: str
+    pub line: str
+    pub skin: u32
+    pub hair: u32
+    pub kit: Kit
+    /// Worn on the right when the usual shirt looks too much like the opponent's.
+    pub spare: Kit
+    pub stats: Stats
+}
+
+pub fn star(who: u32) -> Star {
+    match who {
+        0 => Star {
+            name: "RUSTY", line: "ALWAYS IN A HURRY", skin: 0xFFCFA3, hair: 0xF2701D,
+            kit: Kit { shirt: 0x15A8A0, trim: 0xFFF4DC, shorts: 0x0E6E76, boots: 0xFFC82E, pattern: .Sash },
+            spare: Kit { shirt: 0xF25C4A, trim: 0xFFF4DC, shorts: 0x8E2A3C, boots: 0xFFFFFF, pattern: .Sash },
+            stats: Stats { speed: 1.05, jump: 0.99, power: 0.97 },
+        },
+        1 => Star {
+            name: "NANA BOO", line: "KNITS, NAPS, NUTMEGS", skin: 0xF7CBAE, hair: 0xDCE1F0,
+            kit: Kit { shirt: 0x9A6BE0, trim: 0xFFE27A, shorts: 0x5B3BA0, boots: 0xF25C8A, pattern: .Plain },
+            spare: Kit { shirt: 0x4FB868, trim: 0xFFF4DC, shorts: 0x23694A, boots: 0xFFC82E, pattern: .Plain },
+            stats: Stats { speed: 0.96, jump: 0.98, power: 1.08 },
+        },
+        2 => Star {
+            name: "BRINE", line: "SHOTS LIKE CANNONS", skin: 0xEDAF7C, hair: 0x8A4A22,
+            kit: Kit { shirt: 0xF4F7FF, trim: 0x2456A8, shorts: 0x1B3C7A, boots: 0xE8483F, pattern: .Hoops },
+            spare: Kit { shirt: 0xFFC82E, trim: 0x3B2A20, shorts: 0x3B2A20, boots: 0xFFFFFF, pattern: .Hoops },
+            stats: Stats { speed: 0.95, jump: 0.97, power: 1.10 },
+        },
+        3 => Star {
+            name: "ZUZU", line: "BLINK AND SHE SCORED", skin: 0x9C5D38, hair: 0x35202C,
+            kit: Kit { shirt: 0xF03E8C, trim: 0xFFD23E, shorts: 0xA81F66, boots: 0x37D3E6, pattern: .Split },
+            spare: Kit { shirt: 0x2D8CF0, trim: 0xFFF4DC, shorts: 0x1A4F9C, boots: 0xFFD23E, pattern: .Split },
+            stats: Stats { speed: 1.07, jump: 1.01, power: 0.94 },
+        },
+        4 => Star {
+            name: "DR FIZZ", line: "FOOTBALL IS A SCIENCE", skin: 0xFFDDBA, hair: 0x6CCB4A,
+            kit: Kit { shirt: 0xEAF6EF, trim: 0x53B948, shorts: 0x3E7F56, boots: 0x7B55D8, pattern: .Panel },
+            spare: Kit { shirt: 0x3C4660, trim: 0x9BE564, shorts: 0x242B40, boots: 0xFFC82E, pattern: .Panel },
+            stats: Stats { speed: 0.98, jump: 1.04, power: 1.01 },
+        },
+        _ => Star {
+            name: "MO HAWK", line: "JUMPS OVER BUSES", skin: 0xC98452, hair: 0xFF3FA0,
+            kit: Kit { shirt: 0x34304A, trim: 0xFF3FA0, shorts: 0x1F1C30, boots: 0xB6FF3C, pattern: .Bolt },
+            spare: Kit { shirt: 0xF58A1F, trim: 0x34304A, shorts: 0x34304A, boots: 0xFFFFFF, pattern: .Bolt },
+            stats: Stats { speed: 0.99, jump: 1.06, power: 0.97 },
+        },
+    }
+}
+
+/// What the player on the right wears: the spare kit when the two shirts would look alike.
+pub fn visiting_kit(home: u32, away: u32) -> Kit {
+    let a = star(home).kit.shirt
+    let who = star(away)
+    let b = who.kit.shirt
+    let apart: f32 = 0.0
+    for i in 0..3 {
+        let shift = i.to_u32() * 8
+        let d = ((a >> shift) & 255).to_f32() - ((b >> shift) & 255).to_f32()
+        apart += d * d
+    }
+    if apart < 8100.0 { who.spare } else { who.kit }
+}

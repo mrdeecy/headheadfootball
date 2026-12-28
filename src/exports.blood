@@ -1,0 +1,118 @@
+/// The only functions the page can call.
+namespace thfc
+
+@export("thfc_sound_count")
+pub fn thfc_sound_count() -> u32 { SOUND_COUNT }
+
+@export("thfc_sound_frames")
+pub fn thfc_sound_frames(id: u32) -> u32 { sound_frames(sound_from(id)).to_u32() }
+
+/// Writes a sound as interleaved stereo and returns how many frames it wrote.
+@export("thfc_sound_render")
+pub fn thfc_sound_render(id: u32, mut out: [f32]) -> u32 {
+    let b = render_sound(sound_from(id))
+    let n = std.num.min(b.samples.len(), out.len)
+    for i in 0..n { out[i] = b.samples[i] }
+    (n / 2).to_u32()
+}
+
+/// Plays a whole match between two computer players, for tuning. Writes the left score, the right
+/// score, seconds of play, kicks, headers, posts, times the ball had to be freed, and the share of
+/// the time the ball spent in the left half.
+@export("thfc_rehearse")
+pub fn thfc_rehearse(seed: u32, a: u32, b: u32, mut out: [f32]) -> u32 {
+    let m = Match.new(seed.to_u64(), EVEN, EVEN)
+    let ba = Brain.new(level_from(a), seed.to_u64() * 3 + 1)
+    let bb = Brain.new(level_from(b), seed.to_u64() * 5 + 2)
+    let tally: [f32; 8] = [0.0; 8]
+    let steps: u32 = 0
+    let left: u32 = 0
+    while m.phase != Phase.Over && steps < 72000 {
+        m.step(ba.think(m, 0), bb.think(m, 1))
+        for i in 0..m.events.count.to_u64() {
+            match m.events.list[i].what {
+                .Kick => { tally[3] += 1.0 }
+                .Header => { tally[4] += 1.0 }
+                .Post => { tally[5] += 1.0 }
+                .Pop => { tally[6] += 1.0 }
+                _ => {}
+            }
+        }
+        m.events.clear()
+        if m.ball.x < MIDDLE { left += 1 }
+        steps += 1
+    }
+    tally[0] = m.score[0].to_f32()
+    tally[1] = m.score[1].to_f32()
+    tally[2] = steps.to_f32() * STEP
+    tally[7] = left.to_f32() / steps.to_f32()
+    for i in 0..std.num.min(out.len, 8) { out[i] = tally[i] }
+    steps
+}
+
+pub fn level_from(n: u32) -> Level {
+    match n { 0 => .Easy, 1 => .Normal, _ => .Hard }
+}
+
+/// The build's root. The exports are roots of their own.
+pub fn root() -> u32 { 0 }
+
+fn pour(p: Pen, mut out: [f32]) -> u32 {
+    let n = std.num.min(p.out.len(), out.len)
+    for i in 0..n { out[i] = p.out[i] }
+    n.to_u32()
+}
+
+@export("thfc_gallery")
+pub fn thfc_gallery(sheet: u32, t: f32, mut out: [f32]) -> u32 {
+    let p = Pen.new()
+    draw_gallery(mut p, sheet, t)
+    pour(p, mut out)
+}
+
+@export("thfc_game_size")
+pub fn thfc_game_size() -> u32 { std.mem.size_of<Game>().to_u32() }
+
+@export("thfc_game_new")
+pub fn thfc_game_new(mut g: Game, seed: u32, prefs: u32) { g = Game.new(seed, prefs) }
+
+/// Runs one frame and writes its drawing commands. Returns how many numbers it wrote.
+/// `mouse` holds x, y, whether it moved and whether it was pressed.
+@export("thfc_frame")
+pub fn thfc_frame(mut g: Game, dt: f32, held1: u32, held2: u32, taps: u32, mouse: [f32], mut out: [f32]) -> u32 {
+    let p = Pen.new()
+    let input = Input { held: [held1, held2], taps, x: mouse[0], y: mouse[1], moved: mouse[2] > 0.5, click: mouse[3] > 0.5 }
+    g.frame(mut p, dt, input)
+    pour(p, mut out)
+}
+
+/// The preferences and whether a match is on; see `Game.state`.
+@export("thfc_state")
+pub fn thfc_state(g: Game) -> u32 { g.state() }
+
+/// Hands over the sounds to start: the music and crowd levels, then id, gain, pan and rate for each.
+@export("thfc_cues")
+pub fn thfc_cues(mut g: Game, mut out: [f32]) -> u32 {
+    let (music, crowd) = g.levels()
+    out[0] = music
+    out[1] = crowd
+    let n: u64 = 2
+    for i in 0..g.cue_count.to_u64() {
+        let c = g.cues[i]
+        out[n] = c.id.to_f32()
+        out[n + 1] = c.gain
+        out[n + 2] = c.pan
+        out[n + 3] = c.rate
+        n += 4
+    }
+    g.cue_count = 0
+    n.to_u32()
+}
+
+/// Draws one still layer; `id` is the stadium times seven plus the layer.
+@export("thfc_layer")
+pub fn thfc_layer(id: u32, mut out: [f32]) -> u32 {
+    let p = Pen.new()
+    draw_layer(mut p, id / LAYERS, id % LAYERS)
+    pour(p, mut out)
+}

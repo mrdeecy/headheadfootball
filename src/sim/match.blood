@@ -1,0 +1,195 @@
+/// The rules: kick-offs, goals, the clock and golden goal.
+namespace thfc
+
+@repr(u32)
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    /// Players wait while the count runs down.
+    Ready
+    Play
+    /// The ball is in and somebody is celebrating.
+    Goal
+    Over
+}
+
+pub const MATCH_SECONDS: f32 = 60.0
+const FIRST_COUNT: f32 = 3.0
+const NEXT_COUNT: f32 = 1.3
+const GOAL_SECONDS: f32 = 2.7
+const DROP_Y: f32 = 300.0
+/// A ball that has gone nowhere for this long is thrown back up.
+const STUCK_SECONDS: f32 = 3.5
+/// Two players may squeeze the ball between them for this long before they bounce apart.
+const TRAPPED_SECONDS: f32 = 0.45
+const KNOCK_BACK: f32 = 700.0
+const KNOCK_UP: f32 = 260.0
+
+@repr(C)
+@derive(Copy)
+pub struct Match {
+    pub phase: Phase
+    /// Seconds since the phase began, or left in the count for `Ready`.
+    pub t: f32
+    pub clock: f32
+    pub golden: bool
+    /// Who scored last: 0 or 1, or 2 for nobody yet.
+    pub scorer: u32
+    pub score: [u32; 2]
+    pub ball: Ball
+    pub players: [Player; 2]
+    pub rng: u64
+    pub events: Events
+}
+
+fn start_x(who: u32) -> f32 { if who == 0 { 430.0 } else { VIEW_W - 430.0 } }
+
+pub fn Match.new(seed: u64, a: Stats, b: Stats) -> Match {
+    Match {
+        phase: .Ready, t: FIRST_COUNT, clock: MATCH_SECONDS, golden: false, scorer: 2, score: [0, 0],
+        ball: Ball.new(MIDDLE, DROP_Y),
+        players: [Player.new(start_x(0), 1.0, a), Player.new(start_x(1), -1.0, b)],
+        rng: seed, events: Events.none(),
+    }
+}
+
+fn Match.random(mut m: Match) -> f32 {
+    let r = std.rand.Rng { state: m.rng }
+    let v = r.unit_f32()
+    m.rng = r.state
+    v
+}
+
+fn Match.kick_off(mut m: Match, count: f32) {
+    m.phase = .Ready
+    m.t = count
+    m.ball = Ball.new(MIDDLE, DROP_Y)
+    for i in 0..2 {
+        let stats = m.players[i].stats
+        m.players[i] = Player.new(start_x(i.to_u32()), m.players[i].face, stats)
+    }
+}
+
+/// 0 or 1 for the side in front, 2 when level.
+pub fn Match.leader(m: Match) -> u32 {
+    if m.score[0] > m.score[1] { 0 } else if m.score[1] > m.score[0] { 1 } else { 2 }
+}
+
+/// Advances the match by one step with the buttons each player holds.
+pub fn Match.step(mut m: Match, a_bits: u32, b_bits: u32) {
+    m.t += if m.phase == Phase.Ready { -STEP } else { STEP }
+    let live = m.phase == Phase.Play
+    let a = if live { a_bits } else { 0 }
+    let b = if live { b_bits } else { 0 }
+    match m.phase {
+        .Ready => {
+            let before = std.f32.ceil(m.t + STEP)
+            let now = std.f32.ceil(m.t)
+            if m.t <= 0.0 {
+                m.phase = .Play
+                m.t = 0.0
+                m.ball.vx = (m.random() - 0.5) * 60.0
+                m.events.add(.Go, 2, MIDDLE, DROP_Y, 1.0)
+            } else if before != now {
+                m.events.add(.Count, 2, MIDDLE, DROP_Y, now / 3.0)
+            }
+        }
+        .Play => {
+            if !m.golden {
+                m.clock -= STEP
+                if m.clock <= 0.0 {
+                    m.clock = 0.0
+                    m.time_up()
+                    return
+                }
+            }
+        }
+        .Goal => {
+            if m.t >= GOAL_SECONDS {
+                if m.golden { m.finish() } else { m.kick_off(NEXT_COUNT) }
+                return
+            }
+        }
+        .Over => {}
+    }
+
+    let one = m.players[0]
+    let two = m.players[1]
+    one.advance(a, 0, mut m.events)
+    two.advance(b, 1, mut m.events)
+    part(mut one, mut two, mut m.events)
+    if m.phase != Phase.Ready { m.ball.fly(mut one, mut two, mut m.events) }
+    m.players = [one, two]
+    if m.phase == Phase.Play {
+        if m.ball.in_goal() is .Some(side) {
+            let who = 1 - side
+            m.score[who.to_u64()] += 1
+            m.scorer = who
+            m.phase = .Goal
+            m.t = 0.0
+            m.events.add(.Goal, who, m.ball.x, m.ball.y, 1.0)
+        } else {
+            m.break_apart()
+            m.free_ball()
+        }
+    }
+}
+
+fn Match.time_up(mut m: Match) {
+    if m.leader() == 2 {
+        m.golden = true
+        m.events.add(.Golden, 2, MIDDLE, DROP_Y, 1.0)
+        m.kick_off(2.0)
+    } else {
+        m.finish()
+    }
+}
+
+fn Match.finish(mut m: Match) {
+    m.phase = .Over
+    m.t = 0.0
+    m.events.add(.FullTime, m.leader(), MIDDLE, DROP_Y, 1.0)
+}
+
+/// Knocks both players back equally and sends a trapped ball up through the gap.
+fn Match.break_apart(mut m: Match) {
+    if !m.ball.trapped(m.players[0], m.players[1]) {
+        m.ball.trapped_t = 0.0
+        return
+    }
+    m.ball.trapped_t += STEP
+    if m.ball.trapped_t < TRAPPED_SECONDS { return }
+    m.ball.trapped_t = 0.0
+    let middle = (m.players[0].x + m.players[1].x) * 0.5
+    for i in 0..2 {
+        m.players[i].vx = if m.players[i].x < middle { -KNOCK_BACK } else { KNOCK_BACK }
+        m.players[i].vy = -KNOCK_UP
+        m.players[i].grounded = false
+        m.players[i].rising = false
+    }
+    m.ball.x = middle
+    // Off to one side by the toss of a coin, or it would come down on top of both heads.
+    let side: f32 = if m.random() < 0.5 { -1.0 } else { 1.0 }
+    m.ball.vx = side * (180.0 + 90.0 * m.random())
+    m.ball.vy = -1050.0
+    m.ball.spin = 0.0
+    m.events.add(.Bump, 2, middle, m.ball.y - BODY_UP, 0.6)
+    m.events.add(.Pop, 2, m.ball.x, m.ball.y, 0.7)
+}
+
+fn Match.free_ball(mut m: Match) {
+    let moved = std.f32.hypot(m.ball.x - m.ball.rest_x, m.ball.y - m.ball.rest_y)
+    if moved > 70.0 {
+        m.ball.rest_x = m.ball.x
+        m.ball.rest_y = m.ball.y
+        m.ball.rest_t = 0.0
+        return
+    }
+    m.ball.rest_t += STEP
+    if m.ball.rest_t > STUCK_SECONDS {
+        m.ball.rest_t = 0.0
+        m.ball.vy = -1050.0
+        let inward: f32 = if m.ball.x < MIDDLE { 1.0 } else { -1.0 }
+        m.ball.vx = inward * (120.0 + 200.0 * m.random())
+        m.events.add(.Pop, 2, m.ball.x, m.ball.y, 0.7)
+    }
+}

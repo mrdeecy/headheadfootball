@@ -1,0 +1,14 @@
+/// HeadHeadFootball: an original big-head football game. Blood decides everything; `web/host.js` only
+/// passes key presses in and puts the drawing list and sounds on screen and in the speakers.
+Package {
+    name: "thfc"
+    src: "src"
+    entry: "thfc.root"
+    deps: [
+        Dep { name: "motion", caps: [] }
+        Dep { name: "audio", caps: [.Fs] }
+        Dep { name: "audio.sfx", caps: [.Fs] }
+    ]
+    caps: [.Fs]
+    ffi: Ffi { symbols: ["thfc_*"] }
+}

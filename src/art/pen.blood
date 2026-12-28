@@ -1,0 +1,178 @@
+/// Records drawing commands as numbers. The page replays them on a canvas; it decides nothing.
+/// `web/host.js` holds the matching list of codes.
+namespace thfc
+
+pub struct Pen { pub out: Vec<f32> }
+
+/// Outlines are a dark plum, softer than black.
+pub const INK: u32 = 0x2B1A3F
+pub const WHITE: u32 = 0xFFFFFF
+
+/// Numbers for the parts given to `Pen.keep`. Each takes two, one for each side.
+pub const KEEP_PLATE: u32 = 0
+pub const KEEP_FACE: u32 = 2
+pub const KEEP_CLOCK: u32 = 4
+pub const KEEP_GOAL_BACK: u32 = 6
+pub const KEEP_GOAL_FRONT: u32 = 8
+pub const KEEP_CARD: u32 = 10
+pub const KEEP_CARD_TEXT: u32 = 12
+/// One picture for the text of the help screen.
+pub const KEEP_HELP: u32 = 14
+/// One for each button on a screen.
+pub const KEEP_BUTTON: u32 = 20
+/// One for each letter at each place in a word.
+pub const KEEP_LETTER: u32 = 1000
+
+pub fn Pen.new() -> Pen { Pen { out: Vec<f32>.with_capacity(60000) } }
+
+fn Pen.put(mut p: Pen, code: f32) { p.out.push(code) }
+fn Pen.put2(mut p: Pen, code: f32, a: f32, b: f32) {
+    p.out.push(code)
+    p.out.push(a)
+    p.out.push(b)
+}
+
+pub fn Pen.save(mut p: Pen) { p.put(1.0) }
+pub fn Pen.restore(mut p: Pen) { p.put(2.0) }
+pub fn Pen.shift(mut p: Pen, x: f32, y: f32) { p.put2(3.0, x, y) }
+pub fn Pen.turn(mut p: Pen, a: f32) {
+    p.put(4.0)
+    p.put(a)
+}
+pub fn Pen.zoom(mut p: Pen, x: f32, y: f32) { p.put2(5.0, x, y) }
+pub fn Pen.begin(mut p: Pen) { p.put(6.0) }
+pub fn Pen.at(mut p: Pen, x: f32, y: f32) { p.put2(7.0, x, y) }
+pub fn Pen.line(mut p: Pen, x: f32, y: f32) { p.put2(8.0, x, y) }
+pub fn Pen.quad(mut p: Pen, cx: f32, cy: f32, x: f32, y: f32) {
+    p.put2(9.0, cx, cy)
+    p.out.push(x)
+    p.out.push(y)
+}
+pub fn Pen.cubic(mut p: Pen, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+    p.put2(10.0, ax, ay)
+    p.out.push(bx)
+    p.out.push(by)
+    p.out.push(x)
+    p.out.push(y)
+}
+/// Adds part of an ellipse, clockwise from `a0` to `a1`.
+pub fn Pen.arc(mut p: Pen, x: f32, y: f32, rx: f32, ry: f32, tilt: f32, a0: f32, a1: f32) {
+    p.put2(11.0, x, y)
+    p.out.push(std.f32.max(rx, 0.0))
+    p.out.push(std.f32.max(ry, 0.0))
+    p.out.push(tilt)
+    p.out.push(a0)
+    p.out.push(a1)
+}
+pub fn Pen.close(mut p: Pen) { p.put(12.0) }
+
+fn Pen.ink(mut p: Pen, rgb: u32, a: f32) {
+    p.out.push(rgb.to_f32())
+    p.out.push(std.f32.clamp(a, 0.0, 1.0))
+}
+
+pub fn Pen.fill(mut p: Pen, rgb: u32) { p.glaze(rgb, 1.0) }
+/// Fills the current shape with a see-through colour.
+pub fn Pen.glaze(mut p: Pen, rgb: u32, a: f32) {
+    p.put(13.0)
+    p.ink(rgb, a)
+}
+pub fn Pen.stroke(mut p: Pen, rgb: u32, w: f32) { p.trace(rgb, 1.0, w) }
+pub fn Pen.trace(mut p: Pen, rgb: u32, a: f32, w: f32) {
+    p.put(14.0)
+    p.ink(rgb, a)
+    p.out.push(std.f32.max(w, 0.01))
+}
+/// Fills with a blend from one point to another.
+pub fn Pen.blend(mut p: Pen, x0: f32, y0: f32, x1: f32, y1: f32, c0: u32, a0: f32, c1: u32, a1: f32) {
+    p.put2(15.0, x0, y0)
+    p.out.push(x1)
+    p.out.push(y1)
+    p.ink(c0, a0)
+    p.ink(c1, a1)
+}
+/// Fills with a blend from a point outwards.
+pub fn Pen.glow(mut p: Pen, x: f32, y: f32, r0: f32, r1: f32, c0: u32, a0: f32, c1: u32, a1: f32) {
+    p.put2(16.0, x, y)
+    p.out.push(std.f32.max(r0, 0.0))
+    p.out.push(std.f32.max(r1, 0.01))
+    p.ink(c0, a0)
+    p.ink(c1, a1)
+}
+pub fn Pen.fade(mut p: Pen, a: f32) {
+    p.put(17.0)
+    p.put(std.f32.clamp(a, 0.0, 1.0))
+}
+/// Keeps later drawing inside the current shape until `restore`.
+pub fn Pen.clip(mut p: Pen) { p.put(18.0) }
+/// Draws a stored stadium layer.
+pub fn Pen.layer(mut p: Pen, id: u32, dx: f32, dy: f32) {
+    p.put2(19.0, id.to_f32(), dx)
+    p.put(dy)
+}
+/// Later drawing adds light instead of covering.
+pub fn Pen.shine(mut p: Pen, on: bool) {
+    p.put(20.0)
+    p.put(if on { 1.0 } else { 0.0 })
+}
+pub fn Pen.rect(mut p: Pen, x: f32, y: f32, w: f32, h: f32) {
+    p.put2(21.0, x, y)
+    p.out.push(w)
+    p.out.push(h)
+}
+pub fn Pen.slab(mut p: Pen, x: f32, y: f32, w: f32, h: f32, r: f32) {
+    p.put2(22.0, x, y)
+    p.out.push(w)
+    p.out.push(h)
+    p.out.push(r)
+}
+/// Starts a part that often looks the same for many frames, drawn inside the given box. The page
+/// stores a picture of it and reuses that for as long as the commands up to `kept` are unchanged.
+pub fn Pen.keep(mut p: Pen, id: u32, x: f32, y: f32, w: f32, h: f32) -> u64 {
+    p.put2(23.0, id.to_f32(), x)
+    p.put2(y, w, h)
+    p.put(0.0)
+    p.out.len()
+}
+/// Ends the part; `mark` is what `keep` returned.
+pub fn Pen.kept(mut p: Pen, mark: u64) { p.out[mark - 1] = (p.out.len() - mark).to_f32() }
+
+// Whole shapes.
+
+pub fn Pen.oval(mut p: Pen, x: f32, y: f32, rx: f32, ry: f32) {
+    p.begin()
+    p.arc(x, y, rx, ry, 0.0, 0.0, std.f32.TAU)
+}
+pub fn Pen.tilted(mut p: Pen, x: f32, y: f32, rx: f32, ry: f32, tilt: f32) {
+    p.begin()
+    p.arc(x, y, rx, ry, tilt, 0.0, std.f32.TAU)
+}
+pub fn Pen.dot(mut p: Pen, x: f32, y: f32, r: f32, rgb: u32) {
+    p.oval(x, y, r, r)
+    p.fill(rgb)
+}
+pub fn Pen.box(mut p: Pen, x: f32, y: f32, w: f32, h: f32, rgb: u32) {
+    p.begin()
+    p.rect(x, y, w, h)
+    p.fill(rgb)
+}
+pub fn Pen.panel(mut p: Pen, x: f32, y: f32, w: f32, h: f32, r: f32) {
+    p.begin()
+    p.slab(x, y, w, h, r)
+}
+
+/// Mixes two colours: 0 gives `a`, 1 gives `b`.
+pub fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let u = std.f32.clamp(t, 0.0, 1.0)
+    let out: u32 = 0
+    let place: u32 = 65536
+    while place > 0 {
+        let x = (a / place % 256).to_f32()
+        let y = (b / place % 256).to_f32()
+        out += std.f32.round(x + (y - x) * u).to_u32() * place
+        place = if place == 1 { 0 } else { place / 256 }
+    }
+    out
+}
+pub fn darker(c: u32, t: f32) -> u32 { mix(c, 0x24103A, t) }
+pub fn lighter(c: u32, t: f32) -> u32 { mix(c, 0xFFFBEA, t) }

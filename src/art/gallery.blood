@@ -1,0 +1,97 @@
+/// Sheets of artwork for checking by eye. The game never shows them.
+namespace thfc
+
+pub fn draw_gallery(mut p: Pen, sheet: u32, t: f32) {
+    p.box(0.0, 0.0, VIEW_W, VIEW_H, 0x8FD0F0)
+    match sheet {
+        1 => draw_poses(mut p),
+        2 => draw_stage_sheet(mut p, 0, t),
+        3 => draw_stage_sheet(mut p, 1, t),
+        4 => draw_stage_sheet(mut p, 2, t),
+        _ => {
+            for i in 0..6 {
+                let faces: [Face; 4] = [
+                    CALM,
+                    Face { smile: 1.0, open: 0.9, eye: 1.1, brow: 0.8, look_x: 0.8, look_y: -0.6, ..CALM },
+                    Face { smile: -0.9, open: 0.4, eye: 0.6, brow: -0.2, look_x: 0.0, look_y: 0.8, ..CALM },
+                    Face { smile: 1.0, open: 0.8, glee: 1.0, brow: 0.9, sway_x: -10.0, sway_y: 6.0, ..CALM },
+                ]
+                for k in 0..4 {
+                    p.save()
+                    p.shift(150.0 + i.to_f32() * 260.0, 170.0 + k.to_f32() * 205.0)
+                    p.zoom(1.05, 1.05)
+                    draw_head(mut p, i.to_u32(), faces[k])
+                    p.restore()
+                }
+                p.sign(star(i.to_u32()).name, 150.0 + i.to_f32() * 260.0, 50.0, cut(24.0, 2.8, .Middle), WHITE)
+            }
+        }
+    }
+}
+
+/// Each row is a player; each column is something they do.
+fn draw_poses(mut p: Pen) {
+    for i in 0..4 {
+        let who = i.to_u32() * 5 % 6
+        for k in 0..8 {
+            let r = Rig.new(k.to_u32())
+            let b = Player.new(0.0, 1.0, EVEN)
+            let mood: Mood = match k { 5 => .Joy, 6 => .Gloom, 7 => .Joy, _ => .Game }
+            r.feel(mood, if k == 7 { i.to_u32() % 2 + 1 } else { 0 })
+            for n in 0..40 {
+                if k == 1 { b.vx = 470.0 }
+                if k == 2 || k == 3 {
+                    b.y = GROUND - 90.0
+                    b.vy = if k == 2 { -700.0 } else { 600.0 }
+                    b.grounded = false
+                }
+                if k == 4 { b.kick_t = std.f32.clamp(n.to_f32() * 0.016 - 0.45, -1.0, 0.125) }
+                r.advance(b, 300.0, -40.0, 0.016)
+            }
+            p.save()
+            p.shift(120.0 + k.to_f32() * 195.0, 210.0 + i.to_f32() * 222.0)
+            p.oval(0.0, 0.0, 50.0, 8.0)
+            p.glaze(INK, 0.25)
+            p.shift(0.0, b.y - GROUND + if k == 2 || k == 3 { 60.0 } else { 0.0 })
+            b.y = 0.0
+            draw_player(mut p, who, star(who).kit, r, b)
+            p.restore()
+        }
+    }
+}
+
+fn draw_stage_sheet(mut p: Pen, stage: u32, t: f32) {
+    draw_layer(mut p, stage, LAYER_SKY)
+    draw_sky_life(mut p, stage, t)
+    draw_layer(mut p, stage, LAYER_BACK)
+    draw_layer(mut p, stage, if t > 0.0 { LAYER_CHEER } else { LAYER_FANS })
+    draw_layer(mut p, stage, LAYER_FANS + 1)
+    draw_layer(mut p, stage, LAYER_PITCH)
+    draw_goal_back(mut p, 0, 0.0, 600.0)
+    draw_goal_back(mut p, 1, 40.0, 640.0)
+    for i in 0..2 {
+        let who = (stage * 2 + i.to_u32()) % 6
+        let r = Rig.new(3)
+        let b = Player.new(0.0, 1.0, EVEN)
+        for _ in 0..30 { r.advance(b, 300.0, -100.0, 0.016) }
+        p.save()
+        p.shift(500.0 + i.to_f32() * 600.0, GROUND)
+        p.oval(0.0, 2.0, 52.0, 9.0)
+        p.glaze(0x1B1240, 0.3)
+        p.zoom(1.0 - i.to_f32() * 2.0, 1.0)
+        b.y = 0.0
+        draw_player(mut p, who, star(who).kit, r, b)
+        p.restore()
+    }
+    p.save()
+    p.shift(760.0, 600.0)
+    draw_ball(mut p, 0.4)
+    p.restore()
+    p.save()
+    p.shift(1548.0, 660.0)
+    draw_ball(mut p, 1.0)
+    p.restore()
+    draw_goal_front(mut p, 0, 0.0, 600.0)
+    draw_goal_front(mut p, 1, 40.0, 640.0)
+    draw_air_life(mut p, stage, t)
+}

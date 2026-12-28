@@ -1,0 +1,136 @@
+/// A rounded capital alphabet drawn with single strokes, so text looks the same on every computer.
+/// Each letter is a path on a grid 12 high: a command, then points as pairs of hex digits.
+namespace thfc
+
+@derive(Copy, Eq)
+pub enum Align { Left, Middle, Right }
+
+fn glyph(c: u8) -> (str, f32) {
+    match c {
+        'A' => ("M0cL40L8cM28L68", 8.0),
+        'B' => ("M06L46Q7673Q7040L00L0cL4cQ8c89Q8646", 8.0),
+        'C' => ("M82Q7040Q0006Q0c4cQ7c8a", 8.0),
+        'D' => ("M00L0cL3cQ8c86Q8030L00", 8.0),
+        'E' => ("M70L00L0cL7cM06L56", 7.0),
+        'F' => ("M70L00L0cM06L56", 7.0),
+        'G' => ("M82Q7040Q0006Q0c4cQ8c87L57", 8.0),
+        'H' => ("M00L0cM80L8cM06L86", 8.0),
+        'I' => ("M00L0c", 0.0),
+        'J' => ("M60L68Q6c3cQ0c09", 6.0),
+        'K' => ("M00L0cM80L07M35L8c", 8.0),
+        'L' => ("M00L0cL6c", 6.0),
+        'M' => ("M0cL00L58La0Lac", 10.0),
+        'N' => ("M0cL00L8cL80", 8.0),
+        'O' => ("M40Q8086Q8c4cQ0c06Q0040", 8.0),
+        'P' => ("M0cL00L40Q8084Q8747L07", 8.0),
+        'Q' => ("M40Q8086Q8c4cQ0c06Q0040M59L8c", 8.0),
+        'R' => ("M0cL00L40Q8084Q8747L07M47L8c", 8.0),
+        'S' => ("M72Q6040Q0003Q0646Q8689Q8c4cQ1c0a", 8.0),
+        'T' => ("M00L80M40L4c", 8.0),
+        'U' => ("M00L07Q0c4cQ8c87L80", 8.0),
+        'V' => ("M00L4cL80", 8.0),
+        'W' => ("M00L3cL64L9cLc0", 12.0),
+        'X' => ("M00L8cM80L0c", 8.0),
+        'Y' => ("M00L46L80M46L4c", 8.0),
+        'Z' => ("M00L80L0cL8c", 8.0),
+        '0' => ("M40Q8086Q8c4cQ0c06Q0040", 8.0),
+        '1' => ("M03L40L4c", 4.0),
+        '2' => ("M03Q0040Q8083Q850cL8c", 8.0),
+        '3' => ("M02Q1040Q7073Q7646Q8689Q8c4cQ1c0a", 8.0),
+        '4' => ("M6cL60L08L88", 8.0),
+        '5' => ("M70L10L05Q2444Q8488Q8c4cQ1c0a", 8.0),
+        '6' => ("M71Q6040Q0007Q0c4cQ8c88Q8545Q0508", 8.0),
+        '7' => ("M00L80L3c", 8.0),
+        '8' => ("M46Q0603Q0040Q8083Q8646Q8689Q8c4cQ0c09Q0646", 8.0),
+        '9' => ("M1bQ2c4cQ8c85Q8040Q0004Q0747Q8784", 8.0),
+        '.' => ("M0cL0c", 0.0),
+        ',' => ("M1bL0e", 1.0),
+        '!' => ("M00L07M0cL0c", 0.0),
+        '?' => ("M02Q1040Q8083Q8547L48M4cL4c", 8.0),
+        ':' => ("M04L04M0aL0a", 0.0),
+        '-' => ("M07L57", 5.0),
+        '+' => ("M06L66M33L39", 6.0),
+        '/' => ("M0cL60", 6.0),
+        '\'' => ("M00L02", 0.0),
+        _ => ("", 3.0),
+    }
+}
+
+fn hex(c: u8) -> f32 { if c >= 'a' { (c - 'a' + 10).to_f32() } else { (c - '0').to_f32() } }
+
+/// How to set some text. `size` is the height of the capitals and `weight` the stroke, in twelfths.
+@derive(Copy)
+pub struct Type {
+    pub size: f32
+    pub weight: f32
+    pub align: Align
+}
+
+pub fn cut(size: f32, weight: f32, align: Align) -> Type { Type { size, weight, align } }
+
+pub fn text_width(s: str, t: Type) -> f32 {
+    let wide: f32 = 0.0
+    for i in 0..s.len() {
+        let (_, w) = glyph(s.byte(i))
+        wide += w + t.weight + 1.5
+    }
+    (wide - 1.5) * t.size / 12.0
+}
+
+/// Lays the text out as the current path. `y` is the baseline.
+pub fn Pen.letters(mut p: Pen, s: str, x: f32, y: f32, t: Type) {
+    let k = t.size / 12.0
+    let wide = text_width(s, t)
+    let left = match t.align {
+        .Left => x,
+        .Middle => x - wide * 0.5,
+        .Right => x - wide,
+    }
+    left += t.weight * 0.5 * k
+    let top = y - t.size
+    p.begin()
+    for i in 0..s.len() {
+        let (path, w) = glyph(s.byte(i))
+        let n: u64 = 0
+        let px: f32 = 0.0
+        let py: f32 = 0.0
+        while n < path.len() {
+            let cmd = path.byte(n)
+            let ax = left + hex(path.byte(n + 1)) * k
+            let ay = top + hex(path.byte(n + 2)) * k
+            if cmd == 'M' {
+                p.at(ax, ay)
+                n += 3
+            } else if cmd == 'L' {
+                // A dot is a line to itself, which a canvas skips.
+                p.line(if ax == px && ay == py { ax + 0.01 } else { ax }, ay)
+                n += 3
+            } else {
+                let bx = left + hex(path.byte(n + 3)) * k
+                let by = top + hex(path.byte(n + 4)) * k
+                p.quad(ax, ay, bx, by)
+                ax = bx
+                ay = by
+                n += 5
+            }
+            px = ax
+            py = ay
+        }
+        left += (w + t.weight + 1.5) * k
+    }
+}
+
+pub fn Pen.text(mut p: Pen, s: str, x: f32, y: f32, t: Type, rgb: u32) {
+    p.letters(s, x, y, t)
+    p.stroke(rgb, t.weight * t.size / 12.0)
+}
+
+/// Text with a dark edge and a drop below it, for use over the pitch.
+pub fn Pen.sign(mut p: Pen, s: str, x: f32, y: f32, t: Type, rgb: u32) {
+    let k = t.size / 12.0
+    p.letters(s, x, y + 1.3 * k, t)
+    p.stroke(INK, (t.weight + 3.0) * k)
+    p.letters(s, x, y, t)
+    p.stroke(INK, (t.weight + 3.0) * k)
+    p.stroke(rgb, t.weight * k)
+}

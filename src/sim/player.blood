@@ -1,0 +1,210 @@
+/// How a player moves, jumps and kicks.
+namespace thfc
+
+/// Small differences between characters. 1.0 is average.
+@repr(C)
+@derive(Copy)
+pub struct Stats {
+    pub speed: f32
+    pub jump: f32
+    pub power: f32
+}
+
+pub const EVEN: Stats = Stats { speed: 1.0, jump: 1.0, power: 1.0 }
+
+@repr(C)
+@derive(Copy)
+pub struct Player {
+    /// The feet.
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    /// Where the feet were a step ago, for smooth drawing.
+    pub px: f32
+    pub py: f32
+    /// 1 attacks to the right, -1 to the left.
+    pub face: f32
+    pub grounded: bool
+    /// Seconds in which a late jump still counts.
+    pub grace: f32
+    /// Seconds for which an early press is remembered.
+    pub jump_wish: f32
+    pub kick_wish: f32
+    /// Rising with the button still held.
+    pub rising: bool
+    /// Seconds since the kick began, or below zero when not kicking.
+    pub kick_t: f32
+    /// This kick has already met the ball.
+    pub kick_spent: bool
+    /// Seconds before the head can hit the ball hard again.
+    pub head_rest: f32
+    pub last: u32
+    pub stats: Stats
+}
+
+const RUN: f32 = 470.0
+const GROUND_ACCEL: f32 = 4200.0
+const GROUND_BRAKE: f32 = 5200.0
+const AIR_ACCEL: f32 = 2700.0
+const JUMP: f32 = 1010.0
+const GRAVITY: f32 = 2700.0
+const CUT_GRAVITY: f32 = 5600.0
+const GRACE: f32 = 0.09
+const WISH: f32 = 0.12
+
+pub const KICK_SWING: f32 = 0.05
+pub const KICK_END: f32 = 0.18
+pub const KICK_REST: f32 = 0.32
+
+pub fn Player.new(x: f32, face: f32, stats: Stats) -> Player {
+    Player {
+        x, y: GROUND, vx: 0.0, vy: 0.0, px: x, py: GROUND, face, grounded: true, grace: 0.0,
+        jump_wish: 0.0, kick_wish: 0.0, rising: false, kick_t: -1.0, kick_spent: false,
+        head_rest: 0.0, last: 0, stats,
+    }
+}
+
+/// How far through its swing the foot is, from 0 to 1. Below zero while drawing back.
+pub fn Player.swing(p: Player) -> f32 { (p.kick_t - KICK_SWING) / (KICK_END - KICK_SWING) }
+
+/// The foot can meet the ball now.
+pub fn Player.striking(p: Player) -> bool { p.kick_t >= KICK_SWING && p.kick_t <= KICK_END }
+
+/// Angle of the kicking leg from straight down, positive towards the opponent.
+pub fn Player.leg_angle(p: Player) -> f32 {
+    if p.kick_t < 0.0 { return 0.0 }
+    if p.kick_t < KICK_SWING { return -0.95 * p.kick_t / KICK_SWING }
+    if p.kick_t <= KICK_END {
+        let u = p.swing()
+        return -0.95 + 2.55 * u * (2.0 - u)
+    }
+    1.6 * (1.0 - std.f32.smoothstep(KICK_END, KICK_REST, p.kick_t))
+}
+
+/// The centre of the kicking foot.
+pub fn Player.foot(p: Player) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(p.leg_angle())
+    (p.x + p.face * (6.0 + 60.0 * s), p.y - HIP_UP + 60.0 * c - FOOT_R * 0.5)
+}
+
+/// One step of movement. `bits` are the buttons held now.
+pub fn Player.advance(mut p: Player, bits: u32, who: u32, mut ev: Events) {
+    p.px = p.x
+    p.py = p.y
+    let fresh = bits & ~p.last
+    p.last = bits
+    p.jump_wish = if held(fresh, BTN_JUMP) { WISH } else { std.f32.max(p.jump_wish - STEP, 0.0) }
+    p.kick_wish = if held(fresh, BTN_KICK) { WISH } else { std.f32.max(p.kick_wish - STEP, 0.0) }
+    p.grace = if p.grounded { GRACE } else { std.f32.max(p.grace - STEP, 0.0) }
+    p.head_rest = std.f32.max(p.head_rest - STEP, 0.0)
+
+    let way: f32 = 0.0
+    if held(bits, BTN_LEFT) { way -= 1.0 }
+    if held(bits, BTN_RIGHT) { way += 1.0 }
+    let goal = way * RUN * p.stats.speed
+    let turning = way == 0.0 || way * p.vx < 0.0
+    let rate = if !p.grounded { AIR_ACCEL } else if turning { GROUND_BRAKE } else { GROUND_ACCEL }
+    p.vx = approach(p.vx, goal, rate * STEP)
+
+    if p.jump_wish > 0.0 && p.grace > 0.0 {
+        p.vy = -JUMP * p.stats.jump
+        p.grounded = false
+        p.rising = true
+        p.grace = 0.0
+        p.jump_wish = 0.0
+        ev.add(.Jump, who, p.x, p.y, 0.6)
+    }
+    if p.rising && (!held(bits, BTN_JUMP) || p.vy >= 0.0) { p.rising = false }
+
+    if p.kick_t >= 0.0 {
+        p.kick_t += STEP
+        if p.kick_t > KICK_REST { p.kick_t = -1.0 }
+    }
+    if p.kick_wish > 0.0 && (p.kick_t < 0.0 || p.kick_t > KICK_END + 0.06) {
+        p.kick_t = 0.0
+        p.kick_spent = false
+        p.kick_wish = 0.0
+        ev.add(.Swing, who, p.x, p.y - HIP_UP, 0.4)
+    }
+
+    if !p.grounded {
+        // Letting go early makes a shorter jump.
+        let g = if p.vy < 0.0 && !p.rising { CUT_GRAVITY } else { GRAVITY }
+        p.vy = std.f32.min(p.vy + g * STEP, 1500.0)
+    }
+    p.x += p.vx * STEP
+    p.y += p.vy * STEP
+    if p.y >= GROUND {
+        if !p.grounded { ev.add(.Land, who, p.x, GROUND, p.vy / 1100.0) }
+        p.y = GROUND
+        p.vy = 0.0
+        p.grounded = true
+    } else {
+        p.grounded = false
+    }
+    p.stay_inside()
+}
+
+/// Keeps a player on the pitch, below the crossbar and off the roof of the goal.
+pub fn Player.stay_inside(mut p: Player) {
+    let near: f32 = if p.x < MIDDLE { p.x } else { VIEW_W - p.x }
+    let inward: f32 = if p.x < MIDDLE { 1.0 } else { -1.0 }
+    let bar = GROUND - GOAL_H
+    let least: f32 = BODY_R + 6.0
+    if p.y < bar + 40.0 && near < GOAL_DEPTH + BODY_R {
+        near += std.f32.min(GOAL_DEPTH + BODY_R - near, 12.0)
+        if p.vx * inward < 0.0 { p.vx = 0.0 }
+    } else if near < GOAL_DEPTH + 20.0 && p.y - HEAD_UP - HEAD_R < bar + BAR_R && p.y > bar + 40.0 {
+        // The head meets the underside of the bar.
+        p.y = std.f32.min(bar + BAR_R + HEAD_UP + HEAD_R, GROUND)
+        p.vy = std.f32.max(p.vy, 60.0)
+        p.rising = false
+    }
+    if near < least {
+        near = least
+        if p.vx * inward < 0.0 { p.vx = 0.0 }
+    }
+    p.x = if inward > 0.0 { near } else { VIEW_W - near }
+}
+
+/// Stops two players from overlapping. Landing on a head springs you off it.
+pub fn part(mut a: Player, mut b: Player, mut ev: Events) {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let side: f32 = if dx > 0.0 || (dx == 0.0 && a.face > 0.0) { 1.0 } else { -1.0 }
+    let wide = dx.abs()
+    let tall = dy.abs()
+    if tall >= HEAD_UP + HEAD_R || wide >= HEAD_R * 2.0 { return }
+    // How close the centres may come at this difference in height.
+    let gap = if tall < HEAD_R {
+        2.0 * HEAD_R * std.f32.sqrt(1.0 - (tall / (2.0 * HEAD_R)) * (tall / (2.0 * HEAD_R))) - 8.0
+    } else {
+        HEAD_R + BODY_R
+    }
+    if wide >= gap { return }
+    let push = std.f32.min((gap - wide) * 0.5, 7.0)
+    a.x -= side * push
+    b.x += side * push
+    if tall > HEAD_R * 1.4 {
+        if dy > 0.0 { hop(mut a, b, mut ev) } else { hop(mut b, a, mut ev) }
+    } else {
+        let closing = (a.vx - b.vx) * side
+        if closing > 0.0 {
+            if closing > 420.0 { ev.add(.Bump, 2, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - HEAD_UP, closing / 1000.0) }
+            let mean = (a.vx + b.vx) * 0.5
+            a.vx = mean - side * closing * 0.12
+            b.vx = mean + side * closing * 0.12
+        }
+    }
+    a.stay_inside()
+    b.stay_inside()
+}
+
+fn hop(mut upper: Player, lower: Player, mut ev: Events) {
+    if upper.vy > lower.vy && upper.y < lower.y - HEAD_UP * 0.6 {
+        ev.add(.Bump, 2, upper.x, upper.y, 0.4)
+        upper.vy = std.f32.min(lower.vy, 0.0) - 420.0
+        upper.rising = false
+    }
+}

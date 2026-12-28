@@ -1,0 +1,91 @@
+/// The screens and the way a person moves between them.
+namespace thfc
+
+struct Desk {
+    g: Game
+    p: Pen
+}
+
+fn Desk.wait(mut d: Desk, seconds: f32) {
+    let left = seconds
+    while left > 0.0 {
+        d.p = Pen.new()
+        d.g.frame(mut d.p, 0.05, NO_INPUT)
+        left -= 0.05
+    }
+}
+
+fn Desk.press(mut d: Desk, tap: u32) {
+    d.p = Pen.new()
+    d.g.frame(mut d.p, 0.05, Input { taps: tap, ..NO_INPUT })
+}
+
+fn desk() -> Desk {
+    let d = Desk { g: Game.new(7, PREF_CALM), p: Pen.new() }
+    d.wait(0.3)
+    d
+}
+
+test "one player: title, setup, match, pause and back" {
+    let d = desk()
+    assert(d.g.screen == Screen.Title)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Setup && !d.g.two)
+    d.press(TAP_RIGHT)
+    assert(d.g.picks[0] == 1)
+    // Enter walks down the choices: you, rival, level, stadium, kick off.
+    for _ in 0..4 { d.press(TAP_OK) }
+    assert(d.g.screen == Screen.Setup && d.g.focus == 4)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Play && !d.g.demo && d.g.cast[0] == 1)
+    d.press(TAP_AWAY)
+    assert(d.g.screen == Screen.Pause)
+    let clock = d.g.m.clock
+    let count = d.g.m.t
+    d.wait(0.5)
+    assert(d.g.m.clock == clock && d.g.m.t == count)
+    d.press(TAP_BACK)
+    assert(d.g.screen == Screen.Play)
+}
+
+test "a finished match leads to the result and a rematch" {
+    let d = desk()
+    d.g.two = true
+    d.g.go(.Play)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Play)
+    d.g.m.phase = .Play
+    d.g.m.score = [2, 1]
+    d.g.m.clock = 0.02
+    d.wait(0.2)
+    assert(d.g.m.phase == Phase.Over)
+    d.wait(4.4)
+    assert(d.g.screen == Screen.Result)
+    // A late kick is ignored; a press after a moment is a choice.
+    d.press(TAP_OK)
+    d.wait(1.5)
+    assert(d.g.screen == Screen.Result && d.g.m.score[0] == 2)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Play && d.g.m.score[0] == 0 && d.g.two)
+}
+
+test "mute and motion are remembered in the state" {
+    let d = desk()
+    assert(d.g.state() == PREF_CALM)
+    d.press(TAP_MUTE)
+    assert(d.g.state() == PREF_CALM + PREF_MUTED)
+    let (music, crowd) = d.g.levels()
+    assert(music == 0.0 && crowd == 0.0)
+}
+
+test "shirts never clash" {
+    for a in 0..CAST {
+        for b in 0..CAST {
+            assert(visiting_kit(a, b).shirt != star(a).kit.shirt)
+        }
+    }
+    assert(visiting_kit(2, 4).shirt == star(4).spare.shirt)
+}

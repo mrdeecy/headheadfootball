@@ -1,0 +1,231 @@
+namespace thfc
+
+fn heard(ev: Events, what: Happen) -> bool {
+    for i in 0..ev.count.to_u64() {
+        if ev.list[i].what == what { return true }
+    }
+    false
+}
+
+fn playing(seed: u64) -> Match {
+    let m = Match.new(seed, EVEN, EVEN)
+    m.phase = .Play
+    m.t = 0.0
+    m
+}
+
+/// Buttons that change at random every few steps.
+fn mash(mut r: std.rand.Rng, old: u32) -> u32 {
+    if r.unit_f32() < 0.06 { r.below(16).to_u32() } else { old }
+}
+
+test "the ball stays on the pitch and out of the frame whatever is pressed" {
+    for seed in 1..5 {
+        let m = playing(seed)
+        let r = std.rand.seeded(seed * 77)
+        let a: u32 = 0
+        let b: u32 = 0
+        for _ in 0..6000 {
+            a = mash(mut r, a)
+            b = mash(mut r, b)
+            m.step(a, b)
+            m.events.clear()
+            let k = m.ball
+            assert std.f32.is_finite(k.x) && std.f32.is_finite(k.y)
+            assert k.x >= BALL_R - 0.1 && k.x <= VIEW_W - BALL_R + 0.1
+            assert k.y >= CEILING && k.y <= GROUND - BALL_R + 0.1
+            for i in 0..2 {
+                let p = m.players[i]
+                assert p.x >= BODY_R && p.x <= VIEW_W - BODY_R && p.y <= GROUND
+            }
+        }
+    }
+}
+
+test "a full speed shot never passes through the crossbar" {
+    let wrong: u32 = 0
+    let from_above: u32 = 0
+    for i in 0..40 {
+        let m = playing(1)
+        m.players[1].x = 500.0
+        m.ball = Ball.new(1300.0, 200.0 + i.to_f32() * 6.0)
+        // Straight at the middle of the bar.
+        let dx = VIEW_W - 60.0 - m.ball.x
+        let dy = bar_y(60.0) - m.ball.y
+        let d = std.f32.hypot(dx, dy)
+        m.ball.vx = dx / d * 1800.0
+        m.ball.vy = dy / d * 1800.0
+        let above = m.ball.y < bar_y(60.0) - 45.0
+        if above { from_above += 1 }
+        for _ in 0..40 {
+            m.step(0, 0)
+            if above && m.ball.x > VIEW_W - GOAL_DEPTH + BALL_R && m.ball.y >= bar_y(60.0) { wrong += 1 }
+        }
+    }
+    assert from_above > 5 && wrong == 0
+}
+
+test "a goal counts once and play restarts" {
+    let m = playing(3)
+    m.ball = Ball.new(1450.0, 700.0)
+    m.ball.vx = 1200.0
+    m.players[1].x = 700.0
+    let goals: u32 = 0
+    for _ in 0..240 {
+        m.step(0, 0)
+        if heard(m.events, .Goal) { goals += 1 }
+        m.events.clear()
+    }
+    assert goals == 1 && m.score[0] == 1 && m.score[1] == 0
+    assert m.phase == Phase.Goal
+    for _ in 0..500 { m.step(0, 0) }
+    assert m.phase == Phase.Play && m.score[0] == 1
+}
+
+test "a held jump goes higher than a tapped one" {
+    let top: [f32; 2] = [0.0, 0.0]
+    for k in 0..2 {
+        let m = playing(1)
+        for i in 0..120 {
+            let down = k == 1 || i < 6
+            m.step(if down { BTN_JUMP } else { 0 }, 0)
+            top[k] = std.f32.max(top[k], GROUND - m.players[0].y)
+        }
+    }
+    assert top[1] > 165.0 && top[1] < 215.0
+    assert top[0] < top[1] * 0.7 && top[0] > 40.0
+}
+
+test "a jump pressed just before landing still happens" {
+    let m = playing(1)
+    m.players[0].y = GROUND - 40.0
+    m.players[0].grounded = false
+    m.players[0].vy = 500.0
+    m.step(BTN_JUMP, 0)
+    for _ in 0..20 { m.step(BTN_JUMP, 0) }
+    assert m.players[0].vy < 0.0 && !m.players[0].grounded
+}
+
+test "a kick sends a waiting ball towards the other goal, and only once" {
+    let m = playing(1)
+    m.ball = Ball.new(m.players[0].x + 66.0, GROUND - BALL_R)
+    let kicks: u32 = 0
+    for _ in 0..30 {
+        m.step(BTN_KICK, 0)
+        for i in 0..m.events.count.to_u64() {
+            if m.events.list[i].what == Happen.Kick { kicks += 1 }
+        }
+        m.events.clear()
+    }
+    assert kicks == 1
+    assert m.ball.vx > 700.0 && m.ball.y < GROUND - 60.0
+}
+
+test "a level match goes to golden goal and the next goal ends it" {
+    let m = playing(1)
+    m.clock = 0.05
+    for _ in 0..10 { m.step(0, 0) }
+    assert m.golden && m.phase == Phase.Ready
+    for _ in 0..260 { m.step(0, 0) }
+    assert m.phase == Phase.Play
+    m.ball = Ball.new(150.0, 700.0)
+    m.ball.vx = -900.0
+    m.players[0].x = 600.0
+    for _ in 0..500 { m.step(0, 0) }
+    assert m.phase == Phase.Over && m.leader() == 1
+}
+
+test "the leader wins when the clock runs out" {
+    let m = playing(1)
+    m.score = [2, 1]
+    m.clock = 0.05
+    for _ in 0..10 { m.step(0, 0) }
+    assert m.phase == Phase.Over && m.leader() == 0
+}
+
+test "the same seed and buttons give the same match" {
+    let a = playing(9)
+    let b = playing(9)
+    let ba = Brain.new(.Hard, 4)
+    let bb = Brain.new(.Hard, 4)
+    for _ in 0..3000 {
+        a.step(ba.think(a, 0), 0)
+        b.step(bb.think(b, 0), 0)
+        assert a.ball.x == b.ball.x && a.ball.y == b.ball.y && a.players[0].x == b.players[0].x
+    }
+}
+
+test "a ball resting where nobody touches it is thrown back into play" {
+    let m = playing(1)
+    m.players[0].x = 200.0
+    m.players[1].x = 1400.0
+    m.ball = Ball.new(MIDDLE, GROUND - BALL_R)
+    let popped = false
+    for _ in 0..500 {
+        m.step(0, 0)
+        popped = popped || heard(m.events, .Pop)
+        m.events.clear()
+    }
+    assert popped
+}
+
+/// The match seen in a mirror swaps ends, so one set of numbers can cover both goals.
+fn mirror(x: f32, flip: bool) -> f32 { if flip { VIEW_W - x } else { x } }
+
+test "a ball pressed over the line against a defender in the net is one goal" {
+    for end in 0..2 {
+        let flip = end == 1
+        let attacker: u64 = if flip { 1 } else { 0 }
+        let m = playing(1)
+        m.players[attacker].x = mirror(1420.0, flip)
+        m.players[1 - attacker].x = mirror(VIEW_W - BODY_R - 6.0, flip)
+        m.ball = Ball.new(mirror(1470.0, flip), 725.0)
+        let push = if flip { BTN_LEFT } else { BTN_RIGHT }
+        let goals: u32 = 0
+        for _ in 0..120 {
+            if flip { m.step(0, push) } else { m.step(push, 0) }
+            if heard(m.events, .Goal) { goals += 1 }
+            m.events.clear()
+        }
+        assert goals == 1 && m.score[attacker] == 1 && m.score[1 - attacker] == 0
+    }
+}
+
+test "it is a goal once more than half the ball is over the line" {
+    let y = GROUND - BALL_R
+    assert Ball.new(GOAL_DEPTH + 2.0, y).in_goal() is .None
+    assert Ball.new(VIEW_W - GOAL_DEPTH - 2.0, y).in_goal() is .None
+    assert Ball.new(GOAL_DEPTH - 2.0, y).in_goal() is .Some(0)
+    assert Ball.new(VIEW_W - GOAL_DEPTH + 2.0, y).in_goal() is .Some(1)
+    // Over the line but on top of the goal.
+    assert Ball.new(60.0, bar_y(60.0) - BALL_R - BAR_R).in_goal() is .None
+}
+
+test "a ball squeezed between two pushing players always gets away" {
+    let longest: f32 = 0.0
+    let perched: f32 = 0.0
+    for place in 0..24 {
+        let m = playing(place + 1)
+        // From one goal to the other, at a few heights.
+        let x = 190.0 + place.to_f32() * 53.0
+        m.players[0].x = x - 56.0
+        m.players[1].x = x + 56.0
+        m.ball = Ball.new(x, 640.0 + (place % 4).to_f32() * 30.0)
+        let held_for: f32 = 0.0
+        let above_for: f32 = 0.0
+        for _ in 0..480 {
+            m.step(BTN_RIGHT, BTN_LEFT)
+            m.events.clear()
+            if m.phase != Phase.Play { break }
+            let low = m.ball.y > m.players[0].y - HEAD_UP && m.ball.y > m.players[1].y - HEAD_UP
+            let between = m.ball.x > m.players[0].x && m.ball.x < m.players[1].x
+            held_for = if low && between { held_for + STEP } else { 0.0 }
+            longest = std.f32.max(longest, held_for)
+            above_for = if between { above_for + STEP } else { 0.0 }
+            perched = std.f32.max(perched, above_for)
+        }
+    }
+    assert longest < 1.0
+    // Nor does it come to rest on top of the two heads.
+    assert perched < 1.5
+}

@@ -1,0 +1,4 @@
+# Build output and test screenshots. Only the finished page, dist/index.html, is kept,
+# because that single file is what gets hosted.
+dist/*
+!dist/index.html

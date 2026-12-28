@@ -1,0 +1,898 @@
+/// Screens, menus and the running of a match. One call to `Game.frame` handles one picture.
+namespace thfc
+
+@repr(u32)
+@derive(Copy, Eq, Show)
+pub enum Screen { Title, Help, Setup, Play, Pause, Result }
+
+// Buttons that count once each time they are pressed.
+pub const TAP_UP: u32 = 1
+pub const TAP_DOWN: u32 = 2
+pub const TAP_LEFT: u32 = 4
+pub const TAP_RIGHT: u32 = 8
+pub const TAP_OK: u32 = 16
+pub const TAP_BACK: u32 = 32
+pub const TAP_MUTE: u32 = 64
+/// The page lost the player's attention.
+pub const TAP_AWAY: u32 = 128
+
+pub const PREF_MUTED: u32 = 1
+pub const PREF_CALM: u32 = 2
+/// Not a preference: a match is being played, so the mouse pointer can hide.
+pub const STATE_PLAYING: u32 = 4
+
+const WIPE_SECONDS: f32 = 0.30
+
+/// What the page saw since the last frame.
+@repr(C)
+@derive(Copy)
+pub struct Input {
+    /// Buttons held by each side of the keyboard; a quick tap counts even if already let go.
+    pub held: [u32; 2]
+    pub taps: u32
+    pub x: f32
+    pub y: f32
+    pub moved: bool
+    pub click: bool
+}
+
+pub const NO_INPUT: Input = Input { held: [0, 0], taps: 0, x: -1.0, y: -1.0, moved: false, click: false }
+
+@repr(C)
+@derive(Copy)
+pub struct Cue {
+    pub id: u32
+    pub gain: f32
+    /// -1 is left, 1 is right.
+    pub pan: f32
+    pub rate: f32
+}
+
+const CUES: u32 = 24
+
+@repr(C)
+@derive(Copy)
+pub struct Game {
+    pub screen: Screen
+    pub next: Screen
+    /// 0 when still; up to 1 while the wipe covers the picture, up to 2 while it uncovers.
+    pub wipe: f32
+    pub two: bool
+    pub picks: [u32; 2]
+    pub level: u32
+    pub stage: u32
+    pub muted: bool
+    pub calm: bool
+    pub focus: u32
+    pub glow: [f32; 8]
+    /// Seconds in all, and seconds on this screen.
+    pub time: f32
+    pub since: f32
+    /// The match behind the title, which nobody plays.
+    pub demo: bool
+    pub m: Match
+    pub cast: [u32; 2]
+    pub brains: [Brain; 2]
+    pub rigs: [Rig; 2]
+    /// The big figures in menus.
+    pub show: [Rig; 2]
+    pub fx: Fx
+    /// Match time not yet simulated.
+    pub rest: f32
+    pub latch: [u32; 2]
+    pub bump: [f32; 2]
+    /// Real seconds since the last goal, start and end of play.
+    pub goal_t: f32
+    pub go_t: f32
+    pub over_t: f32
+    /// A blink of stillness on a hard kick.
+    pub hold: f32
+    pub drop: f32
+    pub party_in: f32
+    pub seed: u32
+    pub cue_count: u32
+    pub cues: [Cue; 24]
+    pub input: Input
+}
+
+pub fn Game.new(seed: u32, prefs: u32) -> Game {
+    let g = Game {
+        screen: .Title, next: .Title, wipe: 0.0, two: false, picks: [0, 5], level: 1, stage: 0,
+        muted: prefs & PREF_MUTED != 0, calm: prefs & PREF_CALM != 0, focus: 0, glow: [0.0; 8],
+        time: 0.0, since: 0.0, demo: true, m: Match.new(seed.to_u64(), EVEN, EVEN), cast: [0, 5],
+        brains: [Brain.new(.Normal, 1), Brain.new(.Normal, 2)], rigs: [Rig.new(1), Rig.new(2)],
+        show: [Rig.new(3), Rig.new(4)], fx: Fx.new(9, prefs & PREF_CALM != 0), rest: 0.0, latch: [0, 0], bump: [0.0, 0.0],
+        goal_t: 99.0, go_t: 99.0, over_t: 0.0, hold: 0.0, drop: 0.0, party_in: 0.0, seed, cue_count: 0,
+        cues: [Cue { id: 0, gain: 0.0, pan: 0.0, rate: 1.0 }; 24], input: NO_INPUT,
+    }
+    g.start_demo()
+    g
+}
+
+pub fn Game.state(g: Game) -> u32 {
+    let n: u32 = 0
+    if g.muted { n += PREF_MUTED }
+    if g.calm { n += PREF_CALM }
+    if g.screen == Screen.Play { n += STATE_PLAYING }
+    n
+}
+
+fn Game.kit(g: Game, side: u64) -> Kit {
+    if side == 0 { star(g.cast[0]).kit } else { visiting_kit(g.cast[0], g.cast[1]) }
+}
+
+fn Game.start(mut g: Game, cast: [u32; 2], demo: bool) {
+    g.seed = (g.seed % 1000003) * 31 + 17
+    g.demo = demo
+    g.cast = cast
+    g.m = Match.new(g.seed.to_u64(), star(cast[0]).stats, star(cast[1]).stats)
+    let level: Level = if demo { .Normal } else { level_from(g.level) }
+    g.brains = [Brain.new(level, g.seed.to_u64() + 5), Brain.new(level, g.seed.to_u64() + 11)]
+    g.rigs = [Rig.new(g.seed % 7), Rig.new(g.seed % 5 + 2)]
+    let camera_time = g.fx.time
+    g.fx = Fx.new(g.seed.to_u64(), g.calm)
+    g.fx.time = camera_time
+    if !demo && !g.calm { g.fx.cam_zoom = 1.22 }
+    g.rest = 0.0
+    g.latch = [0, 0]
+    g.bump = [0.0, 0.0]
+    g.goal_t = 99.0
+    g.go_t = 99.0
+    g.over_t = 0.0
+    g.hold = 0.0
+    g.drop = 0.0
+}
+
+fn Game.start_demo(mut g: Game) {
+    let a = (g.seed / 7) % CAST
+    let b = (a + 1 + (g.seed / 3) % (CAST - 1)) % CAST
+    g.start([a, b], true)
+}
+
+// Sound.
+
+fn sound_id(s: Sound) -> u32 {
+    for i in 0..SOUND_COUNT {
+        if sound_from(i) == s { return i }
+    }
+    0
+}
+
+fn Game.play(mut g: Game, s: Sound, gain: f32, x: f32, rate: f32) {
+    if g.muted || g.cue_count >= CUES { return }
+    g.cues[g.cue_count.to_u64()] = Cue { id: sound_id(s), gain, pan: std.f32.clamp((x - MIDDLE) / 1300.0, -0.6, 0.6), rate }
+    g.cue_count += 1
+}
+
+fn Game.click_sound(mut g: Game, s: Sound) { g.play(s, 0.6, MIDDLE, 1.0) }
+
+/// How loud the music and the crowd should be now.
+pub fn Game.levels(g: Game) -> (f32, f32) {
+    if g.muted { return (0.0, 0.0) }
+    match g.screen {
+        .Play => (0.26, 0.30 + 0.55 * g.fx.hype),
+        .Pause => (0.14, 0.10),
+        .Result => (0.42, 0.30 + 0.3 * g.fx.hype),
+        _ => (0.50, 0.10),
+    }
+}
+
+fn Game.hear(mut g: Game, e: Event) {
+    // The same sound twice running is never quite the same.
+    let vary = 0.95 + 0.1 * noise(std.f32.floor(g.time * 60.0).to_u32())
+    match e.what {
+        .Kick => g.play(if e.force > 0.72 { .KickHard } else { .KickSoft }, 0.45 + 0.5 * e.force, e.x, vary),
+        .Header => g.play(.Header, 0.35 + 0.5 * e.force, e.x, vary),
+        .Bounce => g.play(.Bounce, 0.12 + 0.6 * e.force, e.x, vary),
+        .Wall => g.play(.Bounce, 0.12 + 0.5 * e.force, e.x, 0.8 * vary),
+        .Post => {
+            g.play(.Post, 0.35 + 0.5 * e.force, e.x, vary)
+            if e.force > 0.35 { g.play(.Gasp, 0.55, MIDDLE, 1.0) }
+        }
+        .Net => if e.force > 0.12 { g.play(.Net, 0.3 + 0.5 * e.force, e.x, vary) },
+        .Goal => {
+            g.play(.Cheer, 0.95, MIDDLE, 1.0)
+            g.play(.Whistle, 0.35, MIDDLE, 1.0)
+        }
+        .Jump => g.play(.Jump, 0.28, e.x, vary),
+        .Land => if e.force > 0.3 { g.play(.Land, 0.4 * e.force, e.x, vary) },
+        .Bump => g.play(.Bump, 0.3 + 0.4 * e.force, e.x, vary),
+        .Pop => g.play(.Jump, 0.5, e.x, 0.7),
+        .Count => g.play(.Count, 0.55, MIDDLE, 1.0),
+        .Go => {
+            g.play(.Go, 0.5, MIDDLE, 1.0)
+            g.play(.Whistle, 0.4, MIDDLE, 1.0)
+        }
+        .Golden => g.play(.FullTime, 0.4, MIDDLE, 1.1),
+        .FullTime => {
+            g.play(.FullTime, 0.5, MIDDLE, 1.0)
+            g.play(.Cheer, 0.9, MIDDLE, 0.96)
+        }
+        _ => {}
+    }
+}
+
+// The match.
+
+/// How fast match time runs: slower just after a goal and at the final whistle.
+fn Game.pace(g: Game) -> f32 {
+    match g.m.phase {
+        .Goal => {
+            let long: f32 = if g.m.golden { 1.1 } else { 0.45 }
+            std.f32.lerp(0.26, 1.0, std.f32.smoothstep(long, long + 0.5, g.goal_t))
+        }
+        .Over => if g.m.golden { 1.0 } else { std.f32.lerp(0.28, 1.0, std.f32.smoothstep(0.5, 1.1, g.over_t)) },
+        _ => 1.0,
+    }
+}
+
+fn Game.run_match(mut g: Game, dt: f32) {
+    for i in 0..2 { g.latch[i] = g.latch[i] | g.input.held[i] }
+    if g.hold > 0.0 {
+        g.hold -= dt
+        g.fx.advance(dt * 0.15, dt)
+        return
+    }
+    g.goal_t += dt
+    g.go_t += dt
+    if g.m.phase == Phase.Over { g.over_t += dt }
+    let slow = dt * g.pace()
+    g.rest += slow
+    while g.rest >= STEP {
+        g.rest -= STEP
+        g.step()
+    }
+    for i in 0..2 {
+        let mood: Mood = match g.m.phase {
+            .Goal => if g.m.scorer == i.to_u32() { .Joy } else { .Gloom },
+            .Over => if g.m.leader() == i.to_u32() { .Joy } else { .Gloom },
+            _ => .Game,
+        }
+        let rig = g.rigs[i]
+        rig.feel(mood, g.m.score[i] + g.seed)
+        let who = g.m.players[i]
+        rig.advance(who, g.m.ball.x - who.x, g.m.ball.y - (who.y - HEAD_UP), slow)
+        g.rigs[i] = rig
+        g.bump[i] = std.f32.max(g.bump[i] - dt * 1.6, 0.0)
+    }
+    g.fx.advance(slow, dt)
+    g.aim_camera(dt)
+}
+
+fn Game.step(mut g: Game) {
+    let bits: [u32; 2] = [0, 0]
+    if g.demo {
+        for i in 0..2 {
+            let b = g.brains[i]
+            bits[i] = b.think(g.m, i.to_u32())
+            g.brains[i] = b
+        }
+    } else if g.two {
+        bits = g.latch
+    } else {
+        let b = g.brains[1]
+        bits = [g.latch[0] | g.latch[1], b.think(g.m, 1)]
+        g.brains[1] = b
+    }
+    g.latch = g.input.held
+    g.m.step(bits[0], bits[1])
+    g.fx.follow(g.m.ball)
+    let list = g.m.events
+    g.m.events.clear()
+    for i in 0..list.count.to_u64() {
+        let e = list.list[i]
+        let kit = g.kit(std.num.min(e.who, 1).to_u64())
+        g.fx.react(e, g.stage, kit)
+        g.feel(e)
+        if !g.demo { g.hear(e) }
+    }
+}
+
+/// Lets an event move the players' bodies and the scoreboard.
+fn Game.feel(mut g: Game, e: Event) {
+    let i = std.num.min(e.who, 1).to_u64()
+    let rig = g.rigs[i]
+    let who = g.m.players[i]
+    match e.what {
+        .Land => rig.land(e.force),
+        .Header => {
+            // Away from where the ball touched.
+            let dx = (who.x - e.x) / HEAD_R
+            let dy = (who.y - HEAD_UP - e.y) / HEAD_R
+            rig.knock(dx * who.face, dy, 0.4 + 0.6 * e.force)
+        }
+        .Kick => if e.force > 0.85 && !g.demo && !g.calm { g.hold = 0.035 },
+        .Goal => {
+            g.bump[i] = 1.0
+            g.goal_t = 0.0
+        }
+        .Go => g.go_t = 0.0,
+        .FullTime => {
+            g.over_t = 0.0
+            if e.who < 2 {
+                let kit = g.kit(i)
+                g.fx.party(kit)
+            }
+        }
+        _ => {}
+    }
+    g.rigs[i] = rig
+}
+
+fn Game.aim_camera(mut g: Game, dt: f32) {
+    let b = g.m.ball
+    let x = MIDDLE + (b.x - MIDDLE) * 0.10
+    let y: f32 = 455.0
+    let zoom: f32 = 1.035
+    let pace: f32 = 2.6
+    if g.demo {
+        g.fx.look(MIDDLE + (b.x - MIDDLE) * 0.05, 450.0, 1.03, dt, 1.5)
+        return
+    }
+    match g.m.phase {
+        .Goal => if g.goal_t < 0.55 {
+            x = b.x
+            y = 540.0
+            zoom = 1.14
+            pace = 5.0
+        } else {
+            let hero = g.m.players[g.m.scorer.to_u64()]
+            x = hero.x
+            y = hero.y - 170.0
+            zoom = 1.30
+            pace = 3.4
+        },
+        .Over => {
+            let hero = g.m.players[std.num.min(g.m.leader(), 1).to_u64()]
+            x = hero.x
+            y = hero.y - 200.0
+            zoom = 1.24
+            pace = 1.9
+        }
+        _ => {}
+    }
+    g.fx.look(x, y, zoom, dt, pace)
+}
+
+// Drawing the world.
+
+fn shadow(mut p: Pen, x: f32, y: f32, wide: f32) {
+    let up = std.f32.clamp((GROUND - y) / 520.0, 0.0, 1.0)
+    p.oval(x, GROUND + 3.0, wide * (1.0 - up * 0.45), 9.0 * (1.0 - up * 0.45))
+    p.glaze(0x1B1240, 0.34 * (1.0 - up * 0.7))
+}
+
+fn Game.draw_world(g: Game, mut p: Pen, people: bool) {
+    let base = g.stage * LAYERS
+    p.save()
+    let (cx, cy) = g.fx.frame(mut p)
+    // Far things follow the camera a little, so they seem further away.
+    let far = cx - MIDDLE
+    let deep = (cy - 450.0) * 0.4
+    p.layer(base + LAYER_SKY, far * 0.5, deep)
+    p.save()
+    p.shift(far * 0.4, deep)
+    draw_sky_life(mut p, g.stage, g.time)
+    p.restore()
+    p.layer(base + LAYER_BACK, far * 0.12, 0.0)
+    let up = g.fx.hype > 0.5
+    for half in 0..2 {
+        let beat = std.f32.sin(g.time * (if up { 9.0 } else { 2.4 }) + half.to_f32() * 1.7).abs()
+        let hop = if g.calm { 0.0 } else if up { beat * 15.0 } else { beat * 3.0 }
+        p.layer(base + half.to_u32() + (if up { LAYER_CHEER } else { LAYER_FANS }), far * 0.12, -hop)
+    }
+    p.layer(base + LAYER_PITCH, 0.0, 0.0)
+    for i in 0..2 { draw_goal_back(mut p, i.to_u32(), g.fx.sag(i), g.fx.hit[i]) }
+    if people { g.draw_people(mut p) }
+    // Behind a menu the demo match is hidden, and so is its dust.
+    if people || !g.demo { g.fx.draw_motes(mut p) }
+    for i in 0..2 { draw_goal_front(mut p, i.to_u32(), g.fx.sag(i), g.fx.hit[i]) }
+    draw_air_life(mut p, g.stage, g.time)
+    p.restore()
+    if g.fx.flash > 0.0 && !g.calm {
+        p.begin()
+        p.rect(0.0, 0.0, VIEW_W, VIEW_H)
+        p.glaze(WHITE, g.fx.flash * 0.6)
+    }
+}
+
+fn Game.draw_people(g: Game, mut p: Pen) {
+    // Between two steps, for smooth movement at any frame rate.
+    let u = std.f32.clamp(g.rest / STEP, 0.0, 1.0)
+    let b = g.m.ball
+    let bx = std.f32.lerp(b.px, b.x, u)
+    let by = std.f32.lerp(b.py, b.y, u)
+    shadow(mut p, bx, by + BALL_R, 32.0)
+    for i in 0..2 {
+        let who = g.m.players[i]
+        shadow(mut p, std.f32.lerp(who.px, who.x, u), std.f32.lerp(who.py, who.y, u), 54.0)
+    }
+    g.fx.draw_trail(mut p, bx, by, b.speed())
+    for i in 0..2 {
+        let who = g.m.players[i]
+        p.save()
+        p.shift(std.f32.lerp(who.px, who.x, u), std.f32.lerp(who.py, who.y, u))
+        p.zoom(who.face, 1.0)
+        // The figure is drawn from its own feet.
+        let still = Player { x: 0.0, y: 0.0, face: 1.0, ..who }
+        draw_player(mut p, g.cast[i], g.kit(i), g.rigs[i], still)
+        p.restore()
+    }
+    p.save()
+    p.shift(bx, by)
+    // A fast ball stretches along its path.
+    let fast = std.f32.smoothstep(800.0, 1800.0, b.speed()) * 0.13
+    if fast > 0.0 {
+        let a = std.f32.atan2(b.vy, b.vx)
+        p.turn(a)
+        p.zoom(1.0 + fast, 1.0 - fast)
+        p.turn(-a)
+    }
+    draw_ball(mut p, std.f32.lerp(b.angle - b.spin * STEP, b.angle, u))
+    p.restore()
+}
+
+// Menus.
+
+fn Game.tapped(g: Game, b: u32) -> bool { g.wipe == 0.0 && g.input.taps & b != 0 }
+
+/// Starts the change to another screen.
+fn Game.go(mut g: Game, to: Screen) {
+    if g.wipe == 0.0 {
+        g.next = to
+        g.wipe = 0.001
+    }
+}
+
+fn Game.arrive(mut g: Game) {
+    let from = g.screen
+    g.screen = g.next
+    g.since = 0.0
+    g.focus = 0
+    g.glow = [0.0; 8]
+    match g.screen {
+        .Title => if !g.demo { g.start_demo() },
+        .Play => g.start(g.picks, false),
+        .Setup => {
+            g.show = [Rig.new(3), Rig.new(4)]
+            if from == Screen.Result || !g.demo { g.start_demo() }
+        }
+        .Result => {
+            g.show = [Rig.new(1), Rig.new(2)]
+            g.party_in = 0.5
+        }
+        _ => {}
+    }
+}
+
+/// Moves the highlight between `n` items.
+fn Game.steer(mut g: Game, n: u32) {
+    let was = g.focus
+    if g.tapped(TAP_DOWN) { g.focus = (g.focus + 1) % n }
+    if g.tapped(TAP_UP) { g.focus = (g.focus + n - 1) % n }
+    if g.focus != was { g.click_sound(.MenuMove) }
+}
+
+/// Is the mouse on this item? Moving onto one highlights it.
+fn Game.pointed(mut g: Game, i: u32, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let inside = g.input.x >= x && g.input.x <= x + w && g.input.y >= y && g.input.y <= y + h
+    if inside && (g.input.moved || g.input.click) && g.focus != i && g.wipe == 0.0 {
+        g.focus = i
+        if !g.input.click { g.click_sound(.MenuMove) }
+    }
+    inside
+}
+
+/// Draws a button around its centre and says whether it was just chosen.
+fn Game.button(mut g: Game, mut p: Pen, i: u32, cx: f32, cy: f32, w: f32, h: f32, words: str, rgb: u32) -> bool {
+    let inside = g.pointed(i, cx - w * 0.5, cy - h * 0.5, w, h)
+    let on = g.focus == i
+    let glow = g.glow[i.to_u64()]
+    // Each arrives a moment after the one above.
+    let k = if g.calm { 1.0 } else { pop_in(g.since * 1.3 - i.to_f32() * 0.07) } * (1.0 + 0.07 * glow)
+    p.save()
+    p.shift(cx, cy)
+    p.zoom(k, k)
+    let part_ = p.keep(KEEP_BUTTON + i, -w * 0.5 - 8.0, -h * 0.5 - 8.0, w + 16.0, h + 28.0)
+    p.block(-w * 0.5, -h * 0.5, w, h, h * 0.36, mix(darker(rgb, 0.12), rgb, glow))
+    let size = h * 0.36
+    p.text(words, 0.0, size * 0.5, cut(size, 2.9, .Middle), if bright(rgb) { INK } else { WHITE })
+    p.kept(part_)
+    if on {
+        p.panel(-w * 0.5 - 7.0, -h * 0.5 - 7.0, w + 14.0, h + 21.0, h * 0.42)
+        p.trace(WHITE, 0.65 + 0.35 * std.f32.sin(g.time * 6.0), 4.5)
+    }
+    p.restore()
+    // The last kicks of a match must not choose anything on the screen after it.
+    let settle: f32 = if g.screen == Screen.Result { 1.5 } else { 0.12 }
+    let hit = g.wipe == 0.0 && g.since > settle && ((inside && g.input.click) || (on && g.tapped(TAP_OK)))
+    if hit { g.click_sound(.MenuPick) }
+    hit
+}
+
+/// Reads left and right for an item that holds a choice. Enter moves on to the next item.
+fn Game.turned(mut g: Game, i: u32, x: f32, y: f32, w: f32, h: f32) -> i32 {
+    let inside = g.pointed(i, x, y, w, h)
+    if g.wipe != 0.0 { return 0 }
+    let way: i32 = 0
+    if g.focus == i {
+        if g.tapped(TAP_LEFT) { way = -1 }
+        if g.tapped(TAP_RIGHT) { way = 1 }
+        if g.tapped(TAP_OK) {
+            g.focus = i + 1
+            g.click_sound(.MenuMove)
+            // One press moves one place.
+            g.input.taps = g.input.taps & ~TAP_OK
+        }
+    }
+    if inside && g.input.click { way = if g.input.x < x + w * 0.5 { -1 } else { 1 } }
+    if way != 0 { g.click_sound(.MenuMove) }
+    way
+}
+
+pub fn cycle(v: u32, way: i32, n: u32) -> u32 {
+    if way > 0 { (v + 1) % n } else if way < 0 { (v + n - 1) % n } else { v }
+}
+
+/// A row with a label above and a choice between two arrows.
+fn Game.chooser(mut g: Game, mut p: Pen, i: u32, cx: f32, y: f32, w: f32, label: str, value: str) -> i32 {
+    let way = g.turned(i, cx - w * 0.5, y, w, 66.0)
+    let on = g.focus == i
+    let part_ = p.keep(KEEP_BUTTON + i, cx - w * 0.5 - 10.0, y - 40.0, w + 20.0, 125.0)
+    p.text(label, cx, y - 14.0, cut(17.0, 2.5, .Middle), 0xCFC8F0)
+    p.block(cx - w * 0.5, y, w, 62.0, 20.0, if on { 0x6A4BD8 } else { 0x473A90 })
+    p.text(value, cx, y + 41.0, cut(20.0, 2.7, .Middle), WHITE)
+    p.kept(part_)
+    if on {
+        p.panel(cx - w * 0.5 - 6.0, y - 6.0, w + 12.0, 81.0, 25.0)
+        p.trace(WHITE, 0.65 + 0.35 * std.f32.sin(g.time * 6.0), 4.5)
+    }
+    let nudge = if on { std.f32.sin(g.time * 6.0) * 3.0 } else { 0.0 }
+    p.arrow(cx - w * 0.5 + 34.0 - nudge, y + 31.0, 11.0, -1.0, 0.0, GOLD)
+    p.arrow(cx + w * 0.5 - 34.0 + nudge, y + 31.0, 11.0, 1.0, 0.0, GOLD)
+    way
+}
+
+fn Game.title(mut g: Game, mut p: Pen) {
+    g.draw_world(mut p, true)
+    p.shade(0.34)
+    draw_shout(mut p, "HEADHEAD", 800.0, 170.0, 118.0, g.since, WHITE, g.calm)
+    draw_shout(mut p, "FOOTBALL", 800.0, 322.0, 104.0, g.since - 0.4, GOLD, g.calm)
+    g.steer(5)
+    if g.button(mut p, 0, 800.0, 446.0, 430.0, 84.0, "1 PLAYER", CORAL) {
+        g.two = false
+        g.go(.Setup)
+    }
+    if g.button(mut p, 1, 800.0, 552.0, 430.0, 84.0, "2 PLAYERS", 0x2A9FE8) {
+        g.two = true
+        g.go(.Setup)
+    }
+    if g.button(mut p, 2, 800.0, 650.0, 430.0, 70.0, "HOW TO PLAY", 0x6A4BD8) { g.go(.Help) }
+    g.toggles(mut p, 3, 746.0)
+    p.sign("ARROWS OR W S TO MOVE, ENTER TO CHOOSE", 800.0, 858.0, cut(15.0, 2.4, .Middle), WHITE)
+}
+
+/// The sound and motion switches, side by side.
+fn Game.toggles(mut g: Game, mut p: Pen, i: u32, y: f32) {
+    if g.button(mut p, i, 667.0, y, 246.0, 56.0, if g.muted { "SOUND: OFF" } else { "SOUND: ON" }, 0x473A90) {
+        g.muted = !g.muted
+        g.click_sound(.MenuPick)
+    }
+    if g.button(mut p, i + 1, 933.0, y, 246.0, 56.0, if g.calm { "MOTION: LOW" } else { "MOTION: FULL" }, 0x473A90) { g.calm = !g.calm }
+}
+
+fn key_row(mut p: Pen, x: f32, y: f32, side: u32) {
+    let keys: [str; 4] = if side == 0 { ["A", "D", "W", "SPACE"] } else { ["LEFT", "RIGHT", "UP", "ENTER"] }
+    p.keycap(x - 118.0, y, 42.0, keys[0])
+    p.keycap(x - 70.0, y, 42.0, keys[1])
+    p.keycap(x - 8.0, y, 42.0, keys[2])
+    p.keycap(x + 90.0, y, 116.0, keys[3])
+    let small = cut(13.0, 2.4, .Middle)
+    p.sign("MOVE", x - 94.0, y + 48.0, small, WHITE)
+    p.sign("JUMP", x - 8.0, y + 48.0, small, WHITE)
+    p.sign("KICK", x + 90.0, y + 48.0, small, WHITE)
+}
+
+fn Game.help(mut g: Game, mut p: Pen) {
+    g.draw_world(mut p, false)
+    p.shade(0.40)
+    draw_shout(mut p, "HOW TO PLAY", 800.0, 130.0, 60.0, g.since, GOLD, g.calm)
+    let part_ = p.keep(KEEP_HELP, 160.0, 160.0, 1280.0, 590.0)
+    p.card(180.0, 180.0, 600.0, 210.0)
+    p.card(820.0, 180.0, 600.0, 210.0)
+    p.text("PLAYER 1", 480.0, 240.0, cut(26.0, 2.8, .Middle), WHITE)
+    p.text("PLAYER 2", 1120.0, 240.0, cut(26.0, 2.8, .Middle), WHITE)
+    key_row(mut p, 480.0, 306.0, 0)
+    key_row(mut p, 1120.0, 306.0, 1)
+    p.card(180.0, 420.0, 1240.0, 300.0)
+    let lines: [str; 6] = [
+        "PLAYING ALONE? EITHER SET OF KEYS WORKS.",
+        "KICK EARLY FOR A LOW SHOT, LATE TO LIFT IT OVER A HEAD.",
+        "HOLD FORWARD TO DRIVE THE BALL, HOLD BACK TO CHIP IT.",
+        "HOLD JUMP TO GO HIGHER. TAP IT FOR A SMALL HOP.",
+        "MOST GOALS IN 60 SECONDS WINS. LEVEL? NEXT GOAL WINS.",
+        "ESC PAUSES. M TURNS THE SOUND ON AND OFF.",
+    ]
+    for i in 0..6 {
+        let y = 474.0 + i.to_f32() * 42.0
+        p.dot(232.0, y - 9.0, 7.0, GOLD)
+        p.text(lines[i], 262.0, y, cut(18.0, 2.4, .Left), WHITE)
+    }
+    p.kept(part_)
+    g.steer(1)
+    if g.button(mut p, 0, 800.0, 792.0, 300.0, 78.0, "BACK", CORAL) || g.tapped(TAP_BACK) { g.go(.Title) }
+}
+
+/// One side's player in the setup screen: a big figure, a name and three bars.
+fn Game.player_card(mut g: Game, mut p: Pen, side: u32, label: str) {
+    let i = side.to_u64()
+    let x: f32 = if side == 0 { 90.0 } else { 1090.0 }
+    let y: f32 = 160.0
+    let way = g.turned(side, x, y, 420.0, 640.0)
+    if way != 0 {
+        g.picks[i] = cycle(g.picks[i], way, CAST)
+        let r = g.show[i]
+        r.land(0.9)
+        r.knock(way.to_f32(), -0.6, 0.5)
+        g.show[i] = r
+    }
+    let who = star(g.picks[i])
+    let kit = if side == 0 { who.kit } else { visiting_kit(g.picks[0], g.picks[1]) }
+    let on = g.focus == side
+    let card = p.keep(KEEP_CARD + side, x - 10.0, y - 10.0, 440.0, 675.0)
+    p.block(x, y, 420.0, 640.0, 34.0, 0x3A2F7C)
+    p.kept(card)
+    p.save()
+    p.panel(x + 14.0, y + 14.0, 392.0, 392.0, 24.0)
+    p.blend(0.0, y, 0.0, y + 406.0, lighter(kit.shirt, 0.25), 1.0, darker(kit.shirt, 0.25), 1.0)
+    p.clip()
+    // A sunburst turns slowly behind the figure.
+    for k in 0..9 {
+        let a = k.to_f32() * std.f32.TAU / 9.0 + (if g.calm { 0.0 } else { g.time * 0.12 })
+        let (s0, c0) = std.f32.sin_cos(a)
+        let (s1, c1) = std.f32.sin_cos(a + 0.35)
+        p.begin()
+        p.at(x + 210.0, y + 230.0)
+        p.line(x + 210.0 + c0 * 420.0, y + 230.0 + s0 * 420.0)
+        p.line(x + 210.0 + c1 * 420.0, y + 230.0 + s1 * 420.0)
+        p.close()
+        p.glaze(WHITE, 0.13)
+    }
+    p.oval(x + 210.0, y + 384.0, 116.0, 17.0)
+    p.glaze(0x1B1240, 0.35)
+    p.shift(x + 210.0, y + 382.0)
+    p.zoom(if side == 0 { 1.5 } else { -1.5 }, 1.5)
+    let stand_in = Player { y: 0.0, ..Player.new(0.0, 1.0, EVEN) }
+    draw_player(mut p, g.picks[i], kit, g.show[i], stand_in)
+    p.restore()
+    p.panel(x + 14.0, y + 14.0, 392.0, 392.0, 24.0)
+    p.stroke(INK, 5.0)
+    if on {
+        p.panel(x - 7.0, y - 7.0, 434.0, 661.0, 40.0)
+        p.trace(WHITE, 0.65 + 0.35 * std.f32.sin(g.time * 6.0), 5.0)
+    }
+    let nudge = if on { std.f32.sin(g.time * 6.0) * 4.0 } else { 0.0 }
+    p.arrow(x + 44.0 - nudge, y + 210.0, 17.0, -1.0, 0.0, INK)
+    p.arrow(x + 44.0 - nudge, y + 210.0, 11.0, -1.0, 0.0, GOLD)
+    p.arrow(x + 376.0 + nudge, y + 210.0, 17.0, 1.0, 0.0, INK)
+    p.arrow(x + 376.0 + nudge, y + 210.0, 11.0, 1.0, 0.0, GOLD)
+    let words = p.keep(KEEP_CARD_TEXT + side, x - 10.0, y - 40.0, 440.0, 690.0)
+    p.block(x + 90.0, y - 28.0, 240.0, 50.0, 22.0, NAVY)
+    p.text(label, x + 210.0, y + 6.0, cut(21.0, 2.8, .Middle), GOLD)
+    p.text(who.name, x + 210.0, y + 456.0, cut(30.0, 2.8, .Middle), WHITE)
+    p.text(who.line, x + 210.0, y + 488.0, cut(14.0, 2.3, .Middle), 0xCFC8F0)
+    let bars: [(str, f32); 3] = [("SPEED", who.stats.speed), ("JUMP", who.stats.jump), ("POWER", who.stats.power)]
+    for k in 0..3 {
+        let (name, v) = bars[k]
+        let by = y + 520.0 + k.to_f32() * 36.0
+        p.text(name, x + 122.0, by + 14.0, cut(14.0, 2.4, .Right), 0xCFC8F0)
+        p.panel(x + 142.0, by, 236.0, 15.0, 7.5)
+        p.fill(0x231A54)
+        let share = std.f32.clamp((v - 0.90) / 0.21, 0.08, 1.0)
+        p.panel(x + 142.0, by, 236.0 * share, 15.0, 7.5)
+        p.fill(GOLD)
+    }
+    p.kept(words)
+}
+
+fn Game.setup(mut g: Game, mut p: Pen) {
+    g.draw_world(mut p, false)
+    p.shade(0.42)
+    draw_shout(mut p, "PICK YOUR PLAYERS", 800.0, 100.0, 46.0, g.since, WHITE, g.calm)
+    // Level is only for a match against the computer.
+    let place: u32 = if g.two { 2 } else { 3 }
+    g.steer(place + 2)
+    g.player_card(mut p, 0, if g.two { "PLAYER 1" } else { "YOU" })
+    g.player_card(mut p, 1, if g.two { "PLAYER 2" } else { "COMPUTER" })
+    draw_shout(mut p, "VS", 800.0, 290.0, 84.0, g.since - 0.2, CORAL, g.calm)
+    if !g.two {
+        let name: str = match g.level { 0 => "EASY", 1 => "NORMAL", _ => "HARD" }
+        g.level = cycle(g.level, g.chooser(mut p, 2, 800.0, 380.0, 430.0, "LEVEL", name), 3)
+    }
+    g.stage = cycle(g.stage, g.chooser(mut p, place, 800.0, 500.0, 430.0, "STADIUM", stage_name(g.stage)), STAGES)
+    if g.button(mut p, place + 1, 800.0, 668.0, 430.0, 104.0, "KICK OFF!", CORAL) { g.go(.Play) }
+    p.sign("ESC TO GO BACK", 800.0, 858.0, cut(15.0, 2.4, .Middle), WHITE)
+    if g.tapped(TAP_BACK) { g.go(.Title) }
+}
+
+fn Game.draw_match(mut g: Game, mut p: Pen) {
+    g.draw_world(mut p, true)
+    let names: [str; 2] = [star(g.cast[0]).name, star(g.cast[1]).name]
+    let kits: [Kit; 2] = [g.kit(0), g.kit(1)]
+    let faces: [Face; 2] = [g.rigs[0].face(), g.rigs[1].face()]
+    let fall = if g.calm { 1.0 } else { pop_in(g.since * 0.8) }
+    draw_scoreboard(mut p, g.m, names, g.cast, kits, faces, g.bump, fall)
+    match g.m.phase {
+        .Ready => {
+            let n = std.f32.ceil(g.m.t).to_u32()
+            let opening = g.m.score[0] + g.m.score[1] == 0 && !g.m.golden
+            if g.m.golden {
+                draw_shout(mut p, "NEXT GOAL WINS!", 800.0, 380.0, 74.0, 2.0 - g.m.t, GOLD, g.calm)
+            } else if n > 0 && opening {
+                let part_ = n.to_f32() - g.m.t
+                let k = if g.calm { 1.0 } else { pop_in(part_ * 1.4) * (1.0 - std.f32.smoothstep(0.8, 1.0, part_)) }
+                p.save()
+                p.shift(800.0, 400.0)
+                p.zoom(k, k)
+                p.sign("$n", 0.0, 80.0, cut(160.0, 3.0, .Middle), GOLD)
+                p.restore()
+            }
+            if opening {
+                key_row(mut p, 430.0, 836.0, 0)
+                if g.two { key_row(mut p, 1170.0, 836.0, 1) }
+            }
+        }
+        .Play => if g.go_t < 0.9 {
+            p.save()
+            p.fade(1.0 - std.f32.smoothstep(0.6, 0.9, g.go_t))
+            draw_shout(mut p, "KICK OFF!", 800.0, 420.0, 104.0, g.go_t * 1.6, WHITE, g.calm)
+            p.restore()
+        },
+        .Goal => if g.goal_t > 0.12 && g.goal_t < 2.9 {
+            p.save()
+            p.fade(1.0 - std.f32.smoothstep(2.5, 2.9, g.goal_t))
+            draw_shout(mut p, "GOAL!", 800.0, 380.0, 190.0, g.goal_t - 0.12, GOLD, g.calm)
+            p.restore()
+        },
+        .Over => draw_shout(mut p, if g.m.golden { "THAT'S IT!" } else { "FULL TIME" }, 800.0, 380.0, 120.0, g.over_t, WHITE, g.calm),
+    }
+}
+
+fn Game.play_screen(mut g: Game, mut p: Pen, dt: f32) {
+    if g.wipe == 0.0 || g.wipe > 1.0 { g.run_match(dt) }
+    g.draw_match(mut p)
+    if g.m.phase == Phase.Over {
+        if g.over_t > 3.4 || (g.over_t > 1.9 && g.tapped(TAP_OK)) { g.go(.Result) }
+    } else if g.input.taps & (TAP_BACK | TAP_AWAY) != 0 && g.wipe == 0.0 {
+        g.screen = .Pause
+        g.since = 0.0
+        g.focus = 0
+        g.click_sound(.MenuMove)
+    }
+}
+
+fn Game.pause(mut g: Game, mut p: Pen) {
+    g.draw_match(mut p)
+    p.shade(0.55)
+    draw_shout(mut p, "PAUSED", 800.0, 300.0, 96.0, g.since + 0.2, WHITE, g.calm)
+    g.steer(5)
+    let resume = g.button(mut p, 0, 800.0, 400.0, 400.0, 80.0, "KEEP PLAYING", CORAL)
+    if resume || g.tapped(TAP_BACK) {
+        g.screen = .Play
+        // The press that chose this is not also a kick.
+        g.latch = [0, 0]
+        g.since = 9.0
+        return
+    }
+    if g.button(mut p, 1, 800.0, 498.0, 400.0, 74.0, "START AGAIN", 0x2A9FE8) { g.go(.Play) }
+    if g.button(mut p, 2, 800.0, 592.0, 400.0, 74.0, "MAIN MENU", 0x6A4BD8) { g.go(.Title) }
+    g.toggles(mut p, 3, 684.0)
+}
+
+fn Game.result(mut g: Game, mut p: Pen, dt: f32) {
+    g.party_in -= dt
+    if g.party_in <= 0.0 && g.since < 7.0 {
+        g.party_in = 1.7
+        g.fx.party(g.kit(std.num.min(g.m.leader(), 1).to_u64()))
+    }
+    g.fx.advance(dt, dt)
+    g.fx.look(MIDDLE, 450.0, 1.0, dt, 3.0)
+    p.save()
+    g.draw_world(mut p, false)
+    p.restore()
+    p.shade(0.36)
+    let won = std.num.min(g.m.leader(), 1)
+    for i in 0..2 {
+        let first = i.to_u32() == won
+        let r = g.show[i]
+        r.feel(if first { .Joy } else { .Gloom }, g.m.score[i] + g.seed)
+        g.show[i] = r
+        let size: f32 = if first { 2.25 } else { 1.65 }
+        let x: f32 = if i == 0 { 320.0 } else { 1280.0 }
+        p.oval(x, 772.0, 66.0 * size, 9.0 * size)
+        p.glaze(0x1B1240, 0.4)
+        p.save()
+        p.shift(x, 770.0)
+        p.zoom(if i == 0 { size } else { -size }, size)
+        let stand_in = Player { y: 0.0, ..Player.new(0.0, 1.0, EVEN) }
+        draw_player(mut p, g.cast[i], g.kit(i), g.show[i], stand_in)
+        p.restore()
+    }
+    let head = if g.two { "${star(g.cast[won.to_u64()]).name} WINS!" } else if won == 0 { "YOU WIN!" } else { "SO CLOSE!" }
+    draw_shout(mut p, head, 800.0, 176.0, 92.0, g.since, GOLD, g.calm)
+    p.block(630.0, 230.0, 340.0, 124.0, 30.0, NAVY)
+    p.text("${g.m.score[0]} - ${g.m.score[1]}", 800.0, 322.0, cut(62.0, 2.7, .Middle), WHITE)
+    g.steer(3)
+    if g.button(mut p, 0, 800.0, 444.0, 420.0, 90.0, "REMATCH", CORAL) { g.go(.Play) }
+    if g.button(mut p, 1, 800.0, 552.0, 420.0, 76.0, "CHANGE PLAYERS", 0x2A9FE8) { g.go(.Setup) }
+    if g.button(mut p, 2, 800.0, 648.0, 420.0, 76.0, "MAIN MENU", 0x6A4BD8) || g.tapped(TAP_BACK) { g.go(.Title) }
+}
+
+/// Coloured panels that sweep across to hide a change of screen.
+fn Game.draw_wipe(g: Game, mut p: Pen) {
+    if g.wipe == 0.0 { return }
+    if g.calm {
+        p.shade(if g.wipe < 1.0 { g.wipe } else { 2.0 - g.wipe })
+        return
+    }
+    for i in 0..3 {
+        let rgb: u32 = match i { 0 => CORAL, 1 => GOLD, _ => NAVY }
+        let lag = i.to_f32() * 0.12
+        let u = g.wipe - (if g.wipe < 1.0 { lag } else { 0.24 - lag })
+        let into = std.f32.smoothstep(0.0, 0.76, u)
+        let away = std.f32.smoothstep(1.0, 1.76, u)
+        let left = -260.0 + 2160.0 * away
+        let right = -260.0 + 2160.0 * into
+        if right > left {
+            p.begin()
+            p.at(left + 200.0, -10.0)
+            p.line(right + 200.0, -10.0)
+            p.line(right, 910.0)
+            p.line(left, 910.0)
+            p.close()
+            p.fill(rgb)
+        }
+    }
+}
+
+/// Handles one picture: reads the input, moves everything on and records the drawing.
+pub fn Game.frame(mut g: Game, mut p: Pen, real: f32, input: Input) {
+    // After a long gap, such as a hidden tab, carry on from here and don't catch up.
+    let dt = std.f32.clamp(real, 0.0, 0.05)
+    g.input = input
+    g.time += dt
+    g.since += dt
+    if g.input.taps & TAP_MUTE != 0 { g.muted = !g.muted }
+    g.fx.calm = g.calm
+    for i in 0..8 { g.glow[i] = approach(g.glow[i], if g.focus == i.to_u32() { 1.0 } else { 0.0 }, dt * 8.0) }
+    if g.wipe > 0.0 {
+        let was = g.wipe
+        g.wipe += dt / WIPE_SECONDS
+        if was < 1.0 && g.wipe >= 1.0 {
+            g.wipe = 1.0
+            g.arrive()
+        }
+        if g.wipe >= 2.0 { g.wipe = 0.0 }
+    }
+    if g.screen != Screen.Play && g.screen != Screen.Pause {
+        for i in 0..2 {
+            let r = g.show[i]
+            if g.screen == Screen.Setup { r.feel(.Show, 0) }
+            r.advance(Player.new(0.0, 1.0, EVEN), 400.0, 20.0, dt)
+            g.show[i] = r
+        }
+        if g.demo {
+            g.run_match(dt)
+            if g.m.phase == Phase.Over && g.over_t > 3.0 { g.start_demo() }
+        }
+    }
+    match g.screen {
+        .Title => g.title(mut p),
+        .Help => g.help(mut p),
+        .Setup => g.setup(mut p),
+        .Play => g.play_screen(mut p, dt),
+        .Pause => g.pause(mut p),
+        .Result => g.result(mut p, dt),
+    }
+    g.draw_wipe(mut p)
+}

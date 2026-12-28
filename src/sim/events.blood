@@ -1,0 +1,56 @@
+/// What happened during a step, for sound, particles and the camera.
+namespace thfc
+
+@repr(u32)
+@derive(Copy, Eq, Show)
+pub enum Happen {
+    Nothing
+    Kick
+    Header
+    Bounce
+    Post
+    Wall
+    Net
+    Goal
+    Jump
+    Land
+    Bump
+    Count
+    Go
+    Golden
+    FullTime
+    Swing
+    Pop
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Event {
+    pub what: Happen
+    /// Which player, where that means something.
+    pub who: u32
+    pub x: f32
+    pub y: f32
+    /// From 0 to 1.
+    pub force: f32
+}
+
+pub const NO_EVENT: Event = Event { what: .Nothing, who: 0, x: 0.0, y: 0.0, force: 0.0 }
+
+@repr(C)
+@derive(Copy)
+pub struct Events {
+    pub count: u32
+    pub list: [Event; 24]
+}
+
+pub fn Events.none() -> Events { Events { count: 0, list: [NO_EVENT; 24] } }
+
+pub fn Events.clear(mut ev: Events) { ev.count = 0 }
+
+/// Events past the 24th in one frame are dropped.
+pub fn Events.add(mut ev: Events, what: Happen, who: u32, x: f32, y: f32, force: f32) {
+    if ev.count >= 24 { return }
+    ev.list[ev.count.to_u64()] = Event { what, who, x, y, force: std.f32.clamp(force, 0.0, 1.0) }
+    ev.count += 1
+}
