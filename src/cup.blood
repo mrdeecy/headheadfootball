@@ -1,0 +1,122 @@
+/// The knockout cup: eight players, three rounds, one trophy.
+namespace thfc
+
+pub const ROUNDS: u32 = 3
+/// Fills a place in the draw that is not decided yet.
+pub const NOBODY: u32 = 99
+
+@repr(C)
+@derive(Copy)
+pub struct Cup {
+    pub live: bool
+    /// Who the person plays as. They are always at the top left of the draw.
+    pub who: u32
+    /// The next match to play: 0 is the quarter-final and 2 the final. 3 once it is won.
+    pub round: u32
+    /// Everyone still in at each round. Neighbours play each other.
+    pub first: [u32; 8]
+    pub semis: [u32; 4]
+    pub finals: [u32; 2]
+    pub first_score: [u32; 8]
+    pub semis_score: [u32; 4]
+    pub finals_score: [u32; 2]
+    pub rng: u64
+}
+
+pub const NO_CUP: Cup = Cup {
+    live: false, who: 0, round: 0, first: [NOBODY; 8], semis: [NOBODY; 4], finals: [NOBODY; 2],
+    first_score: [0; 8], semis_score: [0; 4], finals_score: [0; 2], rng: 1,
+}
+
+pub fn round_name(round: u32) -> str {
+    match round { 0 => "QUARTER-FINAL", 1 => "SEMI-FINAL", _ => "THE FINAL" }
+}
+
+/// The same, inside a sentence.
+pub fn the_round(round: u32) -> str {
+    match round { 0 => "THE QUARTER-FINAL", 1 => "THE SEMI-FINAL", _ => "THE FINAL" }
+}
+
+/// The park, then the beach, then the big stadium at night.
+pub fn round_stage(round: u32) -> u32 { match round { 0 => 0, 1 => 2, _ => 1 } }
+
+/// Who waits in the final.
+pub fn boss(who: u32) -> u32 { if who == CHAMPION { UNDERSTUDY } else { CHAMPION } }
+
+fn Cup.below(mut c: Cup, n: u32) -> u32 {
+    let r = std.rand.Rng { state: c.rng }
+    let v = r.unit_f32()
+    c.rng = r.state
+    std.num.min((v * n.to_f32()).to_u32(), n - 1)
+}
+
+/// Draws the cup: everyone else in a random order, with the boss in the other half.
+pub fn Cup.new(who: u32, seed: u64) -> Cup {
+    let c = Cup { live: true, who, rng: seed, ..NO_CUP }
+    c.first[0] = who
+    let place = 4 + c.below(4)
+    c.first[place.to_u64()] = boss(who)
+    for i in 0..CAST {
+        if i == who || i == boss(who) { continue }
+        // The nth place that is still free.
+        let free: u32 = 0
+        for k in 0..8 { if c.first[k] == NOBODY { free += 1 } }
+        let nth = c.below(free)
+        for k in 0..8 {
+            if c.first[k] == NOBODY {
+                if nth == 0 {
+                    c.first[k] = i
+                    break
+                }
+                nth -= 1
+            }
+        }
+    }
+    c
+}
+
+/// Who the person plays next.
+pub fn Cup.rival(c: Cup) -> u32 {
+    match c.round { 0 => c.first[1], 1 => c.semis[1], _ => c.finals[1] }
+}
+
+/// Plays a match between two computer players: who won and both scores.
+fn Cup.settle(mut c: Cup, a: u32, b: u32) -> (u32, u32, u32) {
+    let low = c.below(3)
+    let high = low + 1 + c.below(3)
+    let strong = boss(c.who)
+    if a == strong || (b != strong && c.below(2) == 0) { (a, high, low) } else { (b, low, high) }
+}
+
+/// Records a win for the person, and plays the other matches of the round.
+pub fn Cup.win(mut c: Cup, mine: u32, theirs: u32) {
+    match c.round {
+        0 => {
+            c.first_score[0] = mine
+            c.first_score[1] = theirs
+            c.semis[0] = c.who
+            for i in 1..4 {
+                let (won, x, y) = c.settle(c.first[i * 2], c.first[i * 2 + 1])
+                c.first_score[i * 2] = x
+                c.first_score[i * 2 + 1] = y
+                c.semis[i] = won
+            }
+        }
+        1 => {
+            c.semis_score[0] = mine
+            c.semis_score[1] = theirs
+            c.finals[0] = c.who
+            let (won, x, y) = c.settle(c.semis[2], c.semis[3])
+            c.semis_score[2] = x
+            c.semis_score[3] = y
+            c.finals[1] = won
+        }
+        2 => {
+            c.finals_score[0] = mine
+            c.finals_score[1] = theirs
+            c.live = false
+        }
+        _ => return,
+    }
+    c.round += 1
+}

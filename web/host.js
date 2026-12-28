@@ -4,6 +4,8 @@
 
 const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0))
 const VIEW_W = 1600, VIEW_H = 900, BLEED = 80
+// The scenery in src/art/stage.blood runs this far past each side, and BLEED more for the camera.
+const MAX_SIDE = 800
 
 /** Loads the game module and wraps the calls that pass arrays. */
 async function load(raw) {
@@ -42,8 +44,9 @@ function colour(rgb, a) {
 class Keeper {
   parts = new Map()
   scale = 1
-  /** Forgets every picture, for a canvas of a new size. */
-  reset(scale) { this.parts.clear(); this.scale = scale }
+  near = 1
+  /** Forgets every picture, for a canvas of a new size or a camera at a new distance. */
+  reset(scale, near) { this.parts.clear(); this.scale = scale; this.near = near }
 
   draw(c, id, x, y, w, h, d) {
     let part = this.parts.get(id)
@@ -59,7 +62,9 @@ class Keeper {
       return
     }
     if (!part.fresh) {
-      const s = this.scale
+      // Things on the pitch are drawn larger when the camera is near.
+      const t = c.getTransform()
+      const s = Math.max(this.scale, Math.min(this.scale * this.near, Math.hypot(t.a, t.b)))
       const k = part.canvas ??= document.createElement('canvas')
       const wide = Math.ceil(w * s), high = Math.ceil(h * s)
       const kc = k.getContext('2d')
@@ -111,7 +116,7 @@ function replay(c, d, n, layers, keeper) {
       case 18: c.clip(); i += 1; break
       case 19: {
         const l = layers?.(d[i + 1])
-        if (l) c.drawImage(l, d[i + 2] - BLEED, d[i + 3] - BLEED, VIEW_W + 2 * BLEED, VIEW_H + 2 * BLEED)
+        if (l) c.drawImage(l, d[i + 2] - l.side, d[i + 3] - BLEED, VIEW_W + 2 * l.side, VIEW_H + 2 * BLEED)
         i += 4; break
       }
       case 20: c.globalCompositeOperation = d[i + 1] ? 'lighter' : 'source-over'; i += 2; break

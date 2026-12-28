@@ -1,7 +1,10 @@
-/// The six players. All of them are invented for this game.
+/// The eight players. All of them are invented for this game.
 namespace thfc
 
-pub const CAST: u32 = 6
+pub const CAST: u32 = 8
+/// The champion who waits in the final of the cup, and who stands in when you play as the champion.
+pub const CHAMPION: u32 = 7
+pub const UNDERSTUDY: u32 = 6
 
 @derive(Copy, Eq)
 pub enum Pattern { Sash, Plain, Hoops, Split, Panel, Bolt }
@@ -58,11 +61,23 @@ pub fn star(who: u32) -> Star {
             spare: Kit { shirt: 0x3C4660, trim: 0x9BE564, shorts: 0x242B40, boots: 0xFFC82E, pattern: .Panel },
             stats: Stats { speed: 0.98, jump: 1.04, power: 1.01 },
         },
-        _ => Star {
+        5 => Star {
             name: "MO HAWK", line: "JUMPS OVER BUSES", skin: 0xC98452, hair: 0xFF3FA0,
             kit: Kit { shirt: 0x34304A, trim: 0xFF3FA0, shorts: 0x1F1C30, boots: 0xB6FF3C, pattern: .Bolt },
             spare: Kit { shirt: 0xF58A1F, trim: 0x34304A, shorts: 0x34304A, boots: 0xFFFFFF, pattern: .Bolt },
             stats: Stats { speed: 0.99, jump: 1.06, power: 0.97 },
+        },
+        6 => Star {
+            name: "MR CLUNK", line: "WIND HIM UP AND RUN", skin: 0xB4C6D6, hair: 0xE8A53A,
+            kit: Kit { shirt: 0xC8E04A, trim: 0x37474F, shorts: 0x37474F, boots: 0xFF6B3D, pattern: .Panel },
+            spare: Kit { shirt: 0x7A4B32, trim: 0xFFC82E, shorts: 0x4A2C20, boots: 0xFF6B3D, pattern: .Panel },
+            stats: Stats { speed: 1.01, jump: 0.94, power: 1.07 },
+        },
+        _ => Star {
+            name: "QUEEN KABOOM", line: "HAS NEVER LOST A CUP", skin: 0x8A5134, hair: 0x5868E8,
+            kit: Kit { shirt: 0xC41F3E, trim: 0xFFD23E, shorts: 0x5E1030, boots: 0xFFD23E, pattern: .Sash },
+            spare: Kit { shirt: 0x2B3FA8, trim: 0xFFD23E, shorts: 0x1A2568, boots: 0xFFD23E, pattern: .Sash },
+            stats: Stats { speed: 1.02, jump: 1.02, power: 0.99 },
         },
     }
 }

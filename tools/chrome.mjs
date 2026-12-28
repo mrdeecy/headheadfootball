@@ -92,6 +92,7 @@ export async function launch({ width = 1280, height = 720, gpu = true, args = []
       down: (code) => key('keyDown', code),
       up: (code) => key('keyUp', code),
       async press(code, ms = 60) { await page.down(code); await sleep(ms); await page.up(code); },
+      point: (x, y) => s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }),
       async click(x, y) {
         for (const type of ['mousePressed', 'mouseReleased']) await s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
       },

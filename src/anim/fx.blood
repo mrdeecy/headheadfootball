@@ -53,6 +53,8 @@ pub struct Fx {
     pub cam_x: f32
     pub cam_y: f32
     pub cam_zoom: f32
+    /// How much closer the camera is because the window is wide; see `near_for`.
+    pub near: f32
     pub shake: f32
     pub flash: f32
     /// How excited the crowd is, from 0 to 1.
@@ -65,7 +67,7 @@ pub struct Fx {
 pub fn Fx.new(seed: u64, calm: bool) -> Fx {
     Fx {
         motes: [NO_MOTE; 220], next: 0, rng: seed, trail_x: [MIDDLE; 16], trail_y: [300.0; 16],
-        push: [0.0; 2], push_v: [0.0; 2], hit: [600.0; 2], cam_x: MIDDLE, cam_y: 450.0, cam_zoom: 1.0,
+        push: [0.0; 2], push_v: [0.0; 2], hit: [600.0; 2], cam_x: MIDDLE, cam_y: 450.0, cam_zoom: 1.0, near: 1.0,
         shake: 0.0, flash: 0.0, hype: 0.15, time: 0.0, calm,
     }
 }
@@ -177,9 +179,30 @@ pub fn Fx.react(mut f: Fx, e: Event, stage: u32, kit: Kit) {
         .Land => if e.force > 0.3 { f.dust(e.x, GROUND, 6, e.force * 0.7, earth) },
         .Bump => f.stars(e.x, e.y, 5, 0xFFD23E),
         .Pop => f.ring(e.x, e.y, 80.0, 0xFFD23E),
+        .Appear => {
+            f.ring(e.x, e.y, 90.0, WHITE)
+            f.sparks(e.x, e.y, 6, 0.2, WHITE)
+        }
+        .Take => {
+            f.ring(e.x, e.y, 130.0, WHITE)
+            f.stars(e.x, e.y, 8, 0xFFD23E)
+            f.sparks(e.x, e.y, 14, 0.7, 0xFFF3C0)
+            f.hype = std.f32.max(f.hype, 0.45)
+        }
+        .Thaw => {
+            f.ring(e.x, e.y, 110.0, 0xD9F6FF)
+            f.stars(e.x, e.y, 9, 0xBDEBFF)
+            f.dust(e.x, e.y + 60.0, 10, 0.8, 0xE6FBFF)
+        }
         .FullTime => f.hype = 1.0,
         _ => {}
     }
+}
+
+/// A power reaches the player who won it with the ball.
+pub fn Fx.receive(mut f: Fx, x: f32, y: f32, rgb: u32) {
+    f.ring(x, y, 100.0, rgb)
+    f.sparks(x, y, 10, 0.4, rgb)
 }
 
 /// Remembers where the ball is. Called once for each step of the match.
@@ -259,11 +282,32 @@ pub fn Fx.advance(mut f: Fx, dt: f32, real: f32) {
     f.hype += (0.15 - f.hype) * (1.0 - std.f32.exp(-dt * 0.45))
 }
 
+/// The closest a wide window brings the camera; closer, and the play would not fit in its height.
+const NEAREST: f32 = 1.5
+
+/// How close the camera must be for the pitch to fill a window that shows `side` more at each side,
+/// so that the goals always stand at the edges of the picture.
+pub fn near_for(side: f32) -> f32 { std.f32.clamp((VIEW_W + 2.0 * side) / VIEW_W, 1.0, NEAREST) }
+
+fn Fx.closeness(f: Fx) -> f32 { f.near + std.f32.max(f.cam_zoom, 1.0) - 1.0 }
+
+/// The camera's height for a match with the ball at `ball_y`. In a wide window less of the sky
+/// fits, so the camera sits low, by the grass, and rises after a high ball.
+pub fn Fx.level_with(f: Fx, ball_y: f32) -> f32 {
+    let half = 450.0 / f.closeness()
+    let spare = std.f32.min(VIEW_H - VIEW_H / f.near, 100.0)
+    let low = 890.0 - half
+    // The ball stays below the scoreboard, as far as that keeps the feet in the picture.
+    let above = BALL_R + 130.0 / f.closeness()
+    std.f32.clamp(ball_y - above + half, low - spare, low)
+}
+
 /// Moves the camera smoothly towards a place and a closeness.
 pub fn Fx.look(mut f: Fx, x: f32, y: f32, zoom: f32, dt: f32, pace: f32) {
     if f.calm {
+        // It does not follow the ball, so it stays halfway up.
         f.cam_x = MIDDLE
-        f.cam_y = 450.0
+        f.cam_y = VIEW_H - std.f32.min((VIEW_H - VIEW_H / f.near) * 0.5, 60.0) - 450.0 / f.near
         f.cam_zoom = 1.0
         return
     }
@@ -276,14 +320,14 @@ pub fn Fx.look(mut f: Fx, x: f32, y: f32, zoom: f32, dt: f32, pace: f32) {
 /// Points the pen at the world through the camera. Returns where the camera is centred.
 pub fn Fx.frame(f: Fx, mut p: Pen) -> (f32, f32) {
     let jolt = if f.calm { 0.0 } else { f.shake * f.shake * 17.0 }
-    let zoom = std.f32.max(f.cam_zoom, 1.0)
-    let x = f.cam_x + std.f32.sin(f.time * 97.0) * jolt
-    let y = f.cam_y + std.f32.sin(f.time * 113.0 + 1.0) * jolt
-    // The scenery stops 80 past the edges.
-    let half_w = 800.0 / zoom
+    let zoom = f.closeness()
+    // The backs of the goals stay at the edges of the picture: it never shows what is behind them,
+    // except in a window too wide for that.
+    let half_w = std.f32.min(VIEW_W * 0.5 * f.near / zoom, MIDDLE)
     let half_h = 450.0 / zoom
-    x = std.f32.clamp(x, half_w - 78.0, VIEW_W + 78.0 - half_w)
-    y = std.f32.clamp(y, half_h - 78.0, VIEW_H + 40.0 - half_h)
+    let x = std.f32.clamp(f.cam_x, half_w, VIEW_W - half_w) + std.f32.sin(f.time * 97.0) * jolt
+    // The scenery stops 80 above the top.
+    let y = std.f32.clamp(f.cam_y + std.f32.sin(f.time * 113.0 + 1.0) * jolt, half_h - 78.0, VIEW_H + 40.0 - half_h)
     p.shift(800.0, 450.0)
     p.zoom(zoom, zoom)
     p.shift(-x, -y)
@@ -291,7 +335,7 @@ pub fn Fx.frame(f: Fx, mut p: Pen) -> (f32, f32) {
 }
 
 /// The streak behind a fast ball.
-pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, speed: f32) {
+pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, r: f32, speed: f32) {
     let k = std.f32.smoothstep(560.0, 1350.0, speed)
     if k <= 0.01 { return }
     let ax = x
@@ -301,7 +345,7 @@ pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, speed: f32) {
         p.begin()
         p.at(ax, ay)
         p.line(f.trail_x[i], f.trail_y[i])
-        p.trace(0xFFF6D8, 0.10 + 0.34 * u * k, BALL_R * 1.75 * u * k)
+        p.trace(0xFFF6D8, 0.10 + 0.34 * u * k, r * 1.75 * u * k)
         ax = f.trail_x[i]
         ay = f.trail_y[i]
     }

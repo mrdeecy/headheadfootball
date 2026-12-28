@@ -3,7 +3,7 @@ namespace thfc
 /// The long sounds are too much work for the test VM. `tools/sounds.mjs` checks every sound in the
 /// real build.
 test "effects are audible, finite and do not clip" {
-    let ids: [u32; 6] = [2, 5, 13, 14, 15, 18]
+    let ids: [u32; 8] = [2, 5, 13, 14, 15, 18, 19, 20]
     for id in ids {
         let s = sound_from(id)
         let b = render_sound(s)

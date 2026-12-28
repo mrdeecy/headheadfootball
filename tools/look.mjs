@@ -9,10 +9,10 @@ try {
   const shot = n => p.shot(path.join(out, n + '.png'))
   const press = async (k, wait = 250) => { await p.press(k, 50); await sleep(wait) }
   await sleep(2500); await shot('title')
-  await press('ArrowDown'); await press('ArrowDown'); await press('Enter', 1500); await shot('help')
+  await press('ArrowDown'); await press('ArrowDown'); await press('ArrowDown'); await press('Enter', 1500); await shot('help')
   await press('Escape', 900); await press('Enter', 1500); await shot('setup1')
   await press('Enter'); await press('ArrowRight'); await press('Enter'); await press('Enter'); await press('ArrowRight', 800); await shot('setup2')
-  await press('Enter', 200); await press('Enter', 350); await shot('wipe'); await sleep(1200); await shot('count')
+  await press('Enter', 200); await press('Enter', 200); await press('Enter', 350); await shot('wipe'); await sleep(1200); await shot('count')
   await sleep(2400); await shot('kickoff')
   await p.down('KeyD'); await sleep(900); await p.press('Space', 60); await sleep(80); await shot('play1')
   await p.up('KeyD'); await sleep(1500); await shot('play2')

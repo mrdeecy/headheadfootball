@@ -1,0 +1,205 @@
+/// The trophy, and the draw that leads to it.
+namespace thfc
+
+/// The trophy, standing on the origin, about 270 high.
+pub fn draw_trophy(mut p: Pen) {
+    // The base.
+    p.panel(-62.0, -38.0, 124.0, 38.0, 10.0)
+    p.blend(0.0, -38.0, 0.0, 0.0, 0x4A3FA0, 1.0, 0x231A54, 1.0)
+    p.stroke(INK, 6.0)
+    p.panel(-34.0, -29.0, 68.0, 19.0, 5.0)
+    p.fill(0xFFE27A)
+    p.stroke(INK, 3.6)
+    // Handles.
+    for i in 0..2 {
+        let s: f32 = if i == 0 { -1.0 } else { 1.0 }
+        p.begin()
+        p.at(s * 70.0, -188.0)
+        p.cubic(s * 122.0, -196.0, s * 116.0, -112.0, s * 42.0, -108.0)
+        p.stroke(INK, 24.0)
+        p.stroke(0xF2A51E, 13.0)
+        p.begin()
+        p.at(s * 76.0, -186.0)
+        p.cubic(s * 112.0, -188.0, s * 106.0, -124.0, s * 58.0, -114.0)
+        p.trace(0xFFF3B0, 0.8, 4.0)
+    }
+    // The stem.
+    p.begin()
+    p.at(-12.0, -96.0)
+    p.quad(-8.0, -58.0, -40.0, -38.0)
+    p.line(40.0, -38.0)
+    p.quad(8.0, -58.0, 12.0, -96.0)
+    p.close()
+    p.blend(-30.0, 0.0, 30.0, 0.0, 0xFFE27A, 1.0, 0xD9820F, 1.0)
+    p.stroke(INK, 6.0)
+    // A ball sits in the bowl.
+    p.save()
+    p.shift(0.0, -222.0)
+    p.zoom(1.5, 1.5)
+    draw_ball(mut p, 0.2)
+    p.restore()
+    // The bowl.
+    p.begin()
+    p.at(-78.0, -210.0)
+    p.quad(0.0, -190.0, 78.0, -210.0)
+    p.cubic(80.0, -130.0, 44.0, -88.0, 0.0, -84.0)
+    p.cubic(-44.0, -88.0, -80.0, -130.0, -78.0, -210.0)
+    p.close()
+    p.blend(-70.0, -200.0, 70.0, -110.0, 0xFFEE96, 1.0, 0xEE9A14, 1.0)
+    p.stroke(INK, 6.0)
+    p.begin()
+    p.at(-58.0, -186.0)
+    p.quad(-56.0, -136.0, -28.0, -112.0)
+    p.trace(WHITE, 0.8, 9.0)
+    // A star on the front.
+    p.begin()
+    for k in 0..10 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * std.f32.TAU / 10.0)
+        let r: f32 = if k % 2 == 0 { 25.0 } else { 11.5 }
+        if k == 0 { p.at(s * r, -148.0 - c * r) } else { p.line(s * r, -148.0 - c * r) }
+    }
+    p.close()
+    p.fill(WHITE)
+    p.stroke(INK, 4.6)
+}
+
+/// Rays of light turning round a point.
+pub fn draw_rays(mut p: Pen, x: f32, y: f32, r: f32, turn: f32, rgb: u32, a: f32) {
+    p.save()
+    p.shift(x, y)
+    p.turn(turn)
+    p.begin()
+    for k in 0..12 {
+        let at_ = k.to_f32() * std.f32.TAU / 12.0
+        let (s0, c0) = std.f32.sin_cos(at_)
+        let (s1, c1) = std.f32.sin_cos(at_ + 0.24)
+        p.at(0.0, 0.0)
+        p.line(c0 * r, s0 * r)
+        p.line(c1 * r, s1 * r)
+        p.close()
+    }
+    p.glow(0.0, 0.0, r * 0.1, r, rgb, a, rgb, 0.0)
+    p.restore()
+}
+
+/// Where a place in the draw is. Round 0 is on the outside; the left half comes first.
+fn draw_place(round: u32, i: u64) -> (f32, f32) {
+    let half: u64 = match round { 0 => 4, 1 => 2, _ => 1 }
+    let row = (i % half).to_f32()
+    let (x, y): (f32, f32) = match round {
+        0 => (130.0, 178.0 + 122.0 * row),
+        1 => (370.0, 239.0 + 244.0 * row),
+        _ => (590.0, 361.0),
+    }
+    (if i < half { x } else { VIEW_W - x }, y)
+}
+
+fn Cup.in_round(c: Cup, round: u32, i: u64) -> (u32, u32) {
+    match round {
+        0 => (c.first[i], c.first_score[i]),
+        1 => (c.semis[i], c.semis_score[i]),
+        _ => (c.finals[i], c.finals_score[i]),
+    }
+}
+
+/// The whole draw. `fresh` runs from 0 to 1 while the last results come in.
+pub fn draw_bracket(mut p: Pen, c: Cup, fresh: f32) {
+    // Lines first, so that the portraits cover their ends.
+    for gold in 0..2 {
+        for round in 0..2 {
+            let n: u64 = if round == 0 { 8 } else { 4 }
+            for i in 0..n {
+                let (x0, y0) = draw_place(round.to_u32(), i)
+                let (x1, y1) = draw_place(round.to_u32() + 1, i / 2)
+                let mid = (x0 + x1) * 0.5
+                let (who, _) = c.in_round(round.to_u32(), i)
+                let (next, _) = c.in_round(round.to_u32() + 1, i / 2)
+                let went = who != NOBODY && who == next
+                if gold == 1 && !went { continue }
+                p.begin()
+                p.at(x0, y0)
+                p.line(mid, y0)
+                p.line(mid, y1)
+                p.line(x1, y1)
+                if gold == 0 {
+                    p.trace(INK, 0.75, 15.0)
+                    p.trace(0x8F86C8, 1.0, 7.0)
+                } else {
+                    p.trace(GOLD, if round.to_u32() + 1 == c.round { fresh } else { 1.0 }, 8.0)
+                }
+            }
+        }
+    }
+    for i in 0..2 {
+        let (x, y) = draw_place(2, i)
+        p.begin()
+        p.at(x, y)
+        p.line(if i == 0 { 712.0 } else { 888.0 }, y)
+        p.trace(INK, 0.75, 15.0)
+        p.trace(0x8F86C8, 1.0, 7.0)
+    }
+    for round in 0..3 {
+        let n: u64 = match round { 0 => 8, 1 => 4, _ => 2 }
+        for i in 0..n {
+            let at_ = round.to_u32()
+            let (x, y) = draw_place(at_, i)
+            let (who, score) = c.in_round(at_, i)
+            // Those who have just gone through pop in.
+            let k = if at_ == c.round && at_ > 0 { fresh } else { 1.0 }
+            draw_seat(mut p, x, y, who, c, at_, i, score, k)
+        }
+    }
+}
+
+fn draw_seat(mut p: Pen, x: f32, y: f32, who: u32, c: Cup, round: u32, i: u64, score: u32, k: f32) {
+    let s: f32 = if x < MIDDLE { 1.0 } else { -1.0 }
+    let empty = who == NOBODY || k < 0.05
+    let (next, _) = if round < 2 { c.in_round(round + 1, i / 2) } else { (who, 0u32) }
+    let played = c.round > round
+    let out = played && next != who
+    p.save()
+    p.shift(x, y)
+    if empty {
+        p.oval(0.0, 0.0, 34.0, 34.0)
+        p.fill(0x3A2F7C)
+        p.stroke(INK, 5.0)
+        p.text("?", 0.0, 13.0, cut(26.0, 2.8, .Middle), 0x8F86C8)
+        p.restore()
+        return
+    }
+    let mine = who == c.who
+    let shirt = star(who).kit.shirt
+    // The outer places are smaller, to leave room for the names.
+    let size = (0.55 + 0.45 * k) * (if round == 0 { 0.84 } else { 1.0 })
+    p.zoom(size, size)
+    if mine {
+        p.oval(0.0, 0.0, 52.0, 52.0)
+        p.stroke(INK, 14.0)
+        p.stroke(GOLD, 7.0)
+    }
+    p.oval(0.0, 0.0, 45.0, 45.0)
+    p.fill(if out { 0x6B6590 } else { lighter(shirt, 0.35) })
+    p.stroke(INK, 5.0)
+    p.save()
+    p.shift(0.0, 5.0)
+    p.zoom(s * 0.58, 0.58)
+    draw_head(mut p, who, if out { Face { smile: -0.8, eye: 0.7, look_y: 0.6, ..CALM } } else { Face { smile: 0.8, look_x: 0.7, ..CALM } })
+    p.restore()
+    if out {
+        // Knocked out: greyed over.
+        p.oval(0.0, 0.0, 47.0, 47.0)
+        p.glaze(0x3A3460, 0.55)
+    }
+    if round == 0 {
+        // Names go under the outer places only; the rest repeat them.
+        let tag = cut(16.0, 2.7, .Middle)
+        p.sign(if mine { "YOU" } else { star(who).name }, 0.0, 68.0, tag, if mine { GOLD } else if out { 0xA9A2D0 } else { WHITE })
+    }
+    if played {
+        p.panel(s * 62.0 - 17.0, -18.0, 34.0, 36.0, 9.0)
+        p.fill(if out { 0x3A2F7C } else { GOLD })
+        p.stroke(INK, 4.0)
+        p.text("$score", s * 62.0, 9.0, cut(18.0, 2.7, .Middle), if out { 0xCFC8F0 } else { INK })
+    }
+    p.restore()
+}

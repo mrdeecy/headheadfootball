@@ -1,0 +1,42 @@
+/// The draw and its rules, with no screens involved.
+namespace thfc
+
+test "every draw holds all eight, with the boss in the other half" {
+    for who in 0..CAST {
+        for seed in 1u64..40u64 {
+            let c = Cup.new(who, seed)
+            assert(c.live && c.first[0] == who)
+            for i in 0..CAST {
+                let seen: u32 = 0
+                for k in 0..8 { if c.first[k] == i { seen += 1 } }
+                assert(seen == 1)
+            }
+            let far = false
+            for k in 4..8 { if c.first[k] == boss(who) { far = true } }
+            assert(far)
+        }
+    }
+}
+
+test "three wins take the cup, and the boss waits in the final" {
+    for who in 0..CAST {
+        for seed in 1u64..40u64 {
+            let c = Cup.new(who, seed)
+            assert(c.rival() == c.first[1])
+            c.win(3, 1)
+            assert(c.round == 1 && c.live && c.semis[0] == who && c.first_score[0] == 3)
+            for k in 0..4 {
+                let (a, b) = (c.first[k * 2], c.first[k * 2 + 1])
+                assert(c.semis[k] == a || c.semis[k] == b)
+                // The one who went through is the one with more goals.
+                assert((c.first_score[k * 2] > c.first_score[k * 2 + 1]) == (c.semis[k] == a))
+            }
+            assert(c.rival() == c.semis[1])
+            c.win(2, 0)
+            assert(c.round == 2 && c.live && c.finals[0] == who && c.rival() == boss(who))
+            assert(c.finals[1] == c.semis[2] || c.finals[1] == c.semis[3])
+            c.win(5, 4)
+            assert(c.round == ROUNDS && !c.live && c.finals_score[0] == 5)
+        }
+    }
+}

@@ -34,9 +34,9 @@ test "one player: title, setup, match, pause and back" {
     assert(d.g.screen == Screen.Setup && !d.g.two)
     d.press(TAP_RIGHT)
     assert(d.g.picks[0] == 1)
-    // Enter walks down the choices: you, rival, level, stadium, kick off.
-    for _ in 0..4 { d.press(TAP_OK) }
-    assert(d.g.screen == Screen.Setup && d.g.focus == 4)
+    // Enter walks down the choices: you, rival, level, stadium, power-ups, kick off.
+    for _ in 0..5 { d.press(TAP_OK) }
+    assert(d.g.screen == Screen.Setup && d.g.focus == 5)
     d.press(TAP_OK)
     d.wait(0.9)
     assert(d.g.screen == Screen.Play && !d.g.demo && d.g.cast[0] == 1)
@@ -48,6 +48,65 @@ test "one player: title, setup, match, pause and back" {
     assert(d.g.m.clock == clock && d.g.m.t == count)
     d.press(TAP_BACK)
     assert(d.g.screen == Screen.Play)
+}
+
+/// A match under way, one player, with a bubble waiting out of reach.
+fn on_pitch() -> Desk {
+    let d = desk()
+    d.g.go(.Play)
+    d.wait(0.9)
+    d.g.m.phase = .Play
+    d.g.m.t = 0.0
+    d
+}
+
+/// A click with the window's sides showing this much scenery.
+fn Desk.click(mut d: Desk, x: f32, y: f32, side: f32) {
+    d.p = Pen.new()
+    d.g.frame(mut d.p, 0.05, Input { x, y, moved: true, click: true, side, ..NO_INPUT })
+}
+
+test "the pause button follows the corner, and only a click presses it" {
+    for side in [0.0f32, 97.0, 800.0] {
+        let d = on_pitch()
+        // Pointing at it, with every key of play held down, is not a press.
+        let over = Input { held: [15, 15], taps: TAP_OK | TAP_UP | TAP_LEFT | TAP_RIGHT, x: 1544.0 + side, y: 50.0, moved: true, side, ..NO_INPUT }
+        d.g.frame(mut d.p, 0.05, over)
+        assert(d.g.screen == Screen.Play)
+        // Nor is a click somewhere else.
+        d.click(800.0, 500.0, side)
+        d.click(1470.0 + side, 50.0, side)
+        assert(d.g.screen == Screen.Play)
+        d.click(1544.0 + side, 50.0, side)
+        assert(d.g.screen == Screen.Pause)
+        d.wait(0.3)
+        d.click(800.0, 400.0, side)
+        assert(d.g.screen == Screen.Play)
+    }
+}
+
+test "P pauses, P carries on, and nothing runs in between" {
+    let d = on_pitch()
+    d.g.m.powers.giant_t = 5.0
+    d.press(TAP_PAUSE)
+    assert(d.g.screen == Screen.Pause)
+    let clock = d.g.m.clock
+    let giant = d.g.m.powers.giant_t
+    let next_in = d.g.m.powers.next_in
+    d.wait(1.0)
+    assert(d.g.m.clock == clock && d.g.m.powers.giant_t == giant && d.g.m.powers.next_in == next_in)
+    d.press(TAP_PAUSE)
+    assert(d.g.screen == Screen.Play)
+    d.wait(0.2)
+    assert(d.g.m.clock < clock)
+    // It means nothing in a menu, or once the match is over.
+    d.g.m.phase = .Over
+    d.press(TAP_PAUSE)
+    d.click(1544.0, 50.0, 0.0)
+    assert(d.g.screen == Screen.Play)
+    let t = desk()
+    t.press(TAP_PAUSE)
+    assert(t.g.screen == Screen.Title && t.g.wipe == 0.0)
 }
 
 test "a finished match leads to the result and a rematch" {
@@ -88,4 +147,133 @@ test "shirts never clash" {
         }
     }
     assert(visiting_kit(2, 4).shirt == star(4).spare.shirt)
+}
+
+test "power-ups can be switched off, and that is remembered" {
+    let d = desk()
+    assert(!d.g.plain)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    for _ in 0..4 { d.press(TAP_OK) }
+    assert(d.g.focus == 4)
+    d.press(TAP_RIGHT)
+    assert(d.g.plain && d.g.state() == PREF_CALM + PREF_PLAIN)
+    d.press(TAP_OK)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Play && !d.g.m.powers.on)
+    let again = Game.new(7, PREF_PLAIN)
+    assert(again.plain)
+}
+
+/// Ends the match on the pitch with this score, and waits for the next screen.
+fn Desk.finish(mut d: Desk, mine: u32, theirs: u32) {
+    d.g.m.phase = .Play
+    d.g.m.score = [mine, theirs]
+    d.g.m.clock = 0.02
+    d.wait(4.8)
+    d.wait(1.6)
+}
+
+// The test runner stops after about ten seconds of game time, so each of these is short.
+
+/// A desk in front of the draw, with this many rounds already won.
+fn cup_desk(rounds: u32) -> Desk {
+    let d = desk()
+    d.g.cup = Cup.new(1, 9)
+    for _ in 0..rounds { d.g.cup.win(2, 1) }
+    d.g.go(.Bracket)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Bracket)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Play && d.g.cup.round == rounds && d.g.stage == round_stage(rounds))
+    assert(d.g.cast[0] == 1 && d.g.cast[1] == d.g.cup.rival())
+    d
+}
+
+test "the cup: from the title to the first match" {
+    let d = desk()
+    d.press(TAP_DOWN)
+    d.press(TAP_DOWN)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.CupPick)
+    d.press(TAP_RIGHT)
+    for _ in 0..3 { d.press(TAP_OK) }
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Bracket && d.g.cup.live && d.g.cup.who == 1)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Play && d.g.cast[0] == 1 && d.g.cast[1] == d.g.cup.first[1])
+}
+
+test "the cup: after a defeat the same match can be tried again" {
+    let d = cup_desk(0)
+    d.finish(0, 2)
+    assert(d.g.screen == Screen.Result && !d.g.cup_won && d.g.cup.round == 0)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Play && d.g.cast[1] == d.g.cup.first[1] && d.g.m.score[1] == 0)
+}
+
+test "the cup: a win leads on to the next round" {
+    let d = cup_desk(0)
+    d.finish(3, 1)
+    assert(d.g.screen == Screen.Result && d.g.cup_won && d.g.cup.round == 1 && d.g.cup.first_score[0] == 3)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Bracket)
+}
+
+test "the cup: winning the final lifts the trophy" {
+    let d = cup_desk(2)
+    d.finish(3, 1)
+    assert(d.g.screen == Screen.Trophy && !d.g.cup.live && d.g.cup.round == ROUNDS)
+}
+
+test "an ordinary match after a cup has nothing to do with it" {
+    let d = cup_desk(2)
+    d.press(TAP_AWAY)
+    d.press(TAP_DOWN)
+    d.press(TAP_DOWN)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Setup && !d.g.cup_on)
+}
+
+test "the cup: leaving for the menu keeps it" {
+    let d = cup_desk(1)
+    d.press(TAP_AWAY)
+    d.press(TAP_DOWN)
+    d.press(TAP_DOWN)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Title && d.g.cup.live)
+    d.press(TAP_DOWN)
+    d.press(TAP_DOWN)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Bracket && d.g.cup.round == 1)
+}
+
+test "the goals stand at the edges of every window and a high ball stays in the picture" {
+    // 16:9, a browser window, an ultrawide screen, and the widest that can be filled.
+    for side in [0.0f32, 97.0, 263.0, 400.0] {
+        let f = Fx.new(5, false)
+        f.near = near_for(side)
+        for (ball_x, ball_y, zoom) in [(800.0f32, 700.0f32, 1.035f32), (60.0, 740.0, 1.035), (1540.0, 740.0, 1.14), (1300.0, 90.0, 1.035), (200.0, 600.0, 1.30)] {
+            for i in 0..240 { f.look(ball_x, f.level_with(ball_y), zoom, 1.0 / 60.0, 5.0) }
+            let p = Pen.new()
+            let (x, y) = f.frame(mut p)
+            let half_w = (800.0 + side) / f.closeness()
+            let half_h = 450.0 / f.closeness()
+            assert(x - half_w > -1.0 && x + half_w < VIEW_W + 1.0)
+            assert(y + half_h > GROUND + 20.0)
+            if zoom < 1.1 && side < 300.0 { assert(y - half_h < std.f32.max(ball_y - BALL_R, 160.0)) }
+        }
+    }
+    assert(near_for(0.0) == 1.0 && near_for(800.0) == 1.5)
 }

@@ -73,18 +73,23 @@ fn steady(f: Face) -> Face {
     }
 }
 
+/// How far each name plate stands clear of its old place against the clock, which swells at the end.
+pub const PLATE_GAP: f32 = 26.0
+
 /// Two portraits, two scores and the clock along the top.
 pub fn draw_scoreboard(mut p: Pen, m: Match, names: [str; 2], who: [u32; 2], kits: [Kit; 2], faces: [Face; 2], bump: [f32; 2], drop: f32) {
     p.save()
     p.shift(800.0, 20.0 - 170.0 * (1.0 - drop))
     for i in 0..2 {
         let s: f32 = if i == 0 { -1.0 } else { 1.0 }
+        p.save()
+        p.shift(s * PLATE_GAP, 0.0)
         // Name plate, in the colour of the shirt.
         let x0: f32 = if i == 0 { -430.0 } else { 80.0 }
         let plate = p.keep(KEEP_PLATE + i.to_u32(), x0 - 10.0, 0.0, 370.0, 96.0)
         p.block(x0, 12.0, 350.0, 62.0, 18.0, kits[i].shirt)
         let ink: u32 = if bright(kits[i].shirt) { INK } else { WHITE }
-        p.text(names[i], s * 262.0, 54.0, cut(20.0, 2.7, .Middle), ink)
+        p.text(names[i], s * 262.0, 54.0, cut(if names[i].len() > 9 { 15.0 } else { 20.0 }, 2.7, .Middle), ink)
         // Score.
         let k = 1.0 + bump[i] * 0.5
         p.save()
@@ -104,6 +109,7 @@ pub fn draw_scoreboard(mut p: Pen, m: Match, names: [str; 2], who: [u32; 2], kit
         draw_head(mut p, who[i], steady(faces[i]))
         p.restore()
         p.kept(portrait)
+        p.restore()
     }
     let late = m.clock <= 10.0 && !m.golden
     let tick = m.clock - std.f32.floor(m.clock)
@@ -119,6 +125,27 @@ pub fn draw_scoreboard(mut p: Pen, m: Match, names: [str; 2], who: [u32; 2], kit
         p.text(clock_words(m.clock), 0.0, 16.0, cut(33.0, 2.6, .Middle), WHITE)
     }
     p.kept(clock)
+    p.restore()
+}
+
+pub const PAUSE_R: f32 = 30.0
+
+/// The round pause button and its key. `lit` when the mouse is on it.
+pub fn draw_pause_button(mut p: Pen, x: f32, y: f32, lit: bool) {
+    p.save()
+    p.shift(x, y)
+    if lit { p.zoom(1.1, 1.1) }
+    p.oval(0.0, 5.0, PAUSE_R, PAUSE_R)
+    p.fill(darker(NAVY, 0.45))
+    p.stroke(INK, 6.0)
+    p.oval(0.0, 0.0, PAUSE_R, PAUSE_R)
+    p.fill(if lit { CORAL } else { NAVY })
+    p.stroke(INK, 5.0)
+    p.panel(-12.0, -13.0, 8.0, 26.0, 3.0)
+    p.fill(WHITE)
+    p.panel(4.0, -13.0, 8.0, 26.0, 3.0)
+    p.fill(WHITE)
+    p.sign("P", 0.0, 58.0, cut(15.0, 2.6, .Middle), WHITE)
     p.restore()
 }
 
@@ -165,6 +192,6 @@ fn one_letter(c: u8) -> str {
 /// Darkens the whole picture.
 pub fn Pen.shade(mut p: Pen, a: f32) {
     p.begin()
-    p.rect(-10.0, -10.0, VIEW_W + 20.0, VIEW_H + 20.0)
+    p.rect(L, -10.0, WIDE, VIEW_H + 20.0)
     p.glaze(0x1B1240, a)
 }

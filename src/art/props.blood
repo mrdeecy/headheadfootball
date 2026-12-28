@@ -54,10 +54,12 @@ pub fn draw_ball(mut p: Pen, angle: f32) {
 /// How far the far side of the goal is set back.
 const FAR_X: f32 = -20.0
 const FAR_Y: f32 = -34.0
+/// Where the posts at the back of the goal stand.
+const BACK_X: f32 = 0.0
 
 /// A sheet of net. `push` bulges it back towards the wall around height `hit`.
-fn net(mut p: Pen, ox: f32, oy: f32, push: f32, hit: f32, a: f32) {
-    let top = GROUND - GOAL_H
+fn net(mut p: Pen, tall: f32, ox: f32, oy: f32, push: f32, hit: f32, a: f32) {
+    let top = GROUND - tall
     p.begin()
     for i in 0..7 {
         let u = i.to_f32() / 6.0
@@ -73,8 +75,11 @@ fn net(mut p: Pen, ox: f32, oy: f32, push: f32, hit: f32, a: f32) {
             if i == 0 { p.at(x + ox, y + oy) } else { p.line(x + ox, y + oy) }
         }
     }
-    p.trace(WHITE, a, 2.6)
+    p.trace(mix(WHITE, power_colour(.BigGoal), 0.45 * stretch(tall)), a + 0.2 * stretch(tall), 2.6)
 }
+
+/// How far a goal has grown, from 0 to 1.
+fn stretch(tall: f32) -> f32 { std.f32.clamp((tall - GOAL_H) / (BIG_GOAL_H - GOAL_H), 0.0, 1.0) }
 
 fn net_point(u: f32, v: f32, push: f32, hit: f32, top: f32) -> (f32, f32) {
     // The back of the net hangs in towards the ground.
@@ -100,22 +105,22 @@ fn rail(mut p: Pen, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, rgb: u32) {
 }
 
 /// The parts behind the players. Goal 1 is the same goal seen in a mirror.
-pub fn draw_goal_back(mut p: Pen, side: u32, push: f32, hit: f32) {
-    let part_ = p.keep(KEEP_GOAL_BACK + side, if side == 0 { -110.0 } else { VIEW_W - 190.0 }, 330.0, 300.0, 450.0)
+pub fn draw_goal_back(mut p: Pen, side: u32, tall: f32, push: f32, hit: f32) {
+    let part_ = p.keep(KEEP_GOAL_BACK + side, if side == 0 { -110.0 } else { VIEW_W - 190.0 }, 620.0 - tall, 300.0, 160.0 + tall)
     p.save()
     if side == 1 {
         p.shift(VIEW_W, 0.0)
         p.zoom(-1.0, 1.0)
     }
-    let top = GROUND - GOAL_H
+    let top = GROUND - tall
     p.begin()
     p.at(GOAL_DEPTH + 6.0, GROUND + 4.0)
     p.line(GOAL_DEPTH + FAR_X, GROUND + FAR_Y)
-    p.line(-90.0, GROUND + FAR_Y)
-    p.line(-90.0, GROUND + 4.0)
+    p.line(BACK_X + FAR_X, GROUND + FAR_Y)
+    p.line(BACK_X, GROUND + 4.0)
     p.close()
     p.glaze(0x1B1240, 0.22)
-    net(mut p, FAR_X, FAR_Y, push * 0.8, hit, 0.42)
+    net(mut p, tall, FAR_X, FAR_Y, push * 0.8, hit, 0.42)
     // The roof of the net.
     p.begin()
     for i in 0..7 {
@@ -132,24 +137,28 @@ pub fn draw_goal_back(mut p: Pen, side: u32, push: f32, hit: f32) {
     }
     p.trace(WHITE, 0.45, 2.4)
     rail(mut p, GOAL_DEPTH + FAR_X, GROUND + FAR_Y, GOAL_DEPTH + FAR_X, top + FAR_Y, 9.0, 0xD5D8EC)
-    rail(mut p, GOAL_DEPTH + FAR_X, top + FAR_Y, -90.0, top - BAR_RISE * 1.8 + FAR_Y, 7.0, 0xD5D8EC)
+    rail(mut p, BACK_X + FAR_X, GROUND + FAR_Y, BACK_X + FAR_X, top - BAR_RISE + FAR_Y, 7.0, 0xD5D8EC)
+    rail(mut p, GOAL_DEPTH + FAR_X, top + FAR_Y, BACK_X + FAR_X, top - BAR_RISE + FAR_Y, 7.0, 0xD5D8EC)
+    rail(mut p, BACK_X, top - BAR_RISE, BACK_X + FAR_X, top - BAR_RISE + FAR_Y, 7.0, 0xD5D8EC)
     p.restore()
     p.kept(part_)
 }
 
 /// The parts in front of the players.
-pub fn draw_goal_front(mut p: Pen, side: u32, push: f32, hit: f32) {
-    let part_ = p.keep(KEEP_GOAL_FRONT + side, if side == 0 { -110.0 } else { VIEW_W - 190.0 }, 330.0, 300.0, 480.0)
+pub fn draw_goal_front(mut p: Pen, side: u32, tall: f32, push: f32, hit: f32) {
+    let part_ = p.keep(KEEP_GOAL_FRONT + side, if side == 0 { -110.0 } else { VIEW_W - 190.0 }, 620.0 - tall, 300.0, 190.0 + tall)
     p.save()
     if side == 1 {
         p.shift(VIEW_W, 0.0)
         p.zoom(-1.0, 1.0)
     }
-    let top = GROUND - GOAL_H
-    net(mut p, 0.0, 0.0, push, hit, 0.5)
-    rail(mut p, GOAL_DEPTH, top, -90.0, top - BAR_RISE * 1.77, 10.0, 0xF4F5FF)
-    rail(mut p, GOAL_DEPTH, top, GOAL_DEPTH + FAR_X, top + FAR_Y, 12.0, WHITE)
-    rail(mut p, GOAL_DEPTH, GROUND + 4.0, GOAL_DEPTH, top, 13.0, WHITE)
+    let top = GROUND - tall
+    let frame = mix(WHITE, power_colour(.BigGoal), 0.55 * stretch(tall))
+    net(mut p, tall, 0.0, 0.0, push, hit, 0.5)
+    rail(mut p, BACK_X, GROUND + 4.0, BACK_X, top - BAR_RISE, 10.0, frame)
+    rail(mut p, GOAL_DEPTH, top, BACK_X, top - BAR_RISE, 10.0, frame)
+    rail(mut p, GOAL_DEPTH, top, GOAL_DEPTH + FAR_X, top + FAR_Y, 12.0, frame)
+    rail(mut p, GOAL_DEPTH, GROUND + 4.0, GOAL_DEPTH, top, 13.0, frame)
     p.restore()
     p.kept(part_)
 }

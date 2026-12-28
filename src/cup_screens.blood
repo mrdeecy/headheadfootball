@@ -1,0 +1,108 @@
+/// The cup's three screens: choosing a player, the draw, and the trophy.
+namespace thfc
+
+fn Game.cup_pick(mut g: Game, mut p: Pen) {
+    g.draw_world(mut p, false)
+    p.shade(0.46)
+    draw_shout(mut p, "THE BIG HEAD CUP", 800.0, 104.0, 54.0, g.since, GOLD, g.calm)
+    g.steer(3)
+    g.player_card(mut p, 0, "YOU")
+    let turn = if g.calm { 0.0 } else { g.time * 0.15 }
+    draw_rays(mut p, 1055.0, 300.0, 330.0, turn, 0xFFE27A, 0.55)
+    let bob = if g.calm { 0.0 } else { std.f32.sin(g.time * 2.0) * 6.0 }
+    p.save()
+    p.shift(1055.0, 440.0 + bob)
+    draw_trophy(mut p)
+    p.restore()
+    let words = cut(20.0, 2.5, .Middle)
+    p.sign("THREE ROUNDS. EACH ONE IS HARDER.", 1055.0, 488.0, words, WHITE)
+    p.sign("WIN THEM ALL AND THE TROPHY IS YOURS.", 1055.0, 520.0, words, WHITE)
+    g.powers_row(mut p, 1, 1055.0, 608.0)
+    if g.button(mut p, 2, 1055.0, 744.0, 430.0, 100.0, "START!", CORAL) {
+        g.cup = Cup.new(g.picks[0], g.seed.to_u64() * 7919 + (g.time * 1000.0).to_u64())
+        g.go(.Bracket)
+    }
+    p.sign("ESC TO GO BACK", 800.0, 858.0, cut(15.0, 2.4, .Middle), WHITE)
+    if g.tapped(TAP_BACK) { g.go(.Title) }
+}
+
+fn Game.bracket(mut g: Game, mut p: Pen) {
+    g.draw_world(mut p, false)
+    p.shade(0.52)
+    draw_shout(mut p, "THE BIG HEAD CUP", 800.0, 92.0, 46.0, g.since, GOLD, g.calm)
+    let turn = if g.calm { 0.0 } else { g.time * 0.15 }
+    draw_rays(mut p, 800.0, 330.0, 190.0, turn, 0xFFE27A, 0.45)
+    let fresh = std.f32.smoothstep(0.7, 1.3, g.since)
+    let part_ = p.keep(KEEP_BRACKET, 40.0, 110.0, 1520.0, 520.0)
+    draw_bracket(mut p, g.cup, fresh)
+    p.save()
+    p.shift(800.0, 452.0)
+    p.zoom(0.82, 0.82)
+    draw_trophy(mut p)
+    p.restore()
+    p.kept(part_)
+    let round = g.cup.round
+    p.card(440.0, 634.0, 720.0, 100.0)
+    p.text("${round_name(round)} AT ${stage_name(round_stage(round))}", 800.0, 674.0, cut(20.0, 2.6, .Middle), GOLD)
+    p.text("${star(g.cup.who).name} VS ${star(g.cup.rival()).name}", 800.0, 716.0, cut(25.0, 2.7, .Middle), WHITE)
+    g.steer(3)
+    // The buttons stand side by side, so left and right work too.
+    let was = g.focus
+    if g.tapped(TAP_RIGHT) { g.focus = (g.focus + 1) % 3 }
+    if g.tapped(TAP_LEFT) { g.focus = (g.focus + 2) % 3 }
+    if g.focus != was { g.click_sound(.MenuMove) }
+    if g.button(mut p, 0, 800.0, 806.0, 380.0, 92.0, "PLAY", CORAL) {
+        g.cup_on = true
+        g.two = false
+        g.go(.Play)
+    }
+    if g.button(mut p, 1, 1190.0, 808.0, 280.0, 68.0, "NEW CUP", 0x473A90) { g.go(.CupPick) }
+    if g.button(mut p, 2, 410.0, 808.0, 280.0, 68.0, "MAIN MENU", 0x473A90) || g.tapped(TAP_BACK) { g.go(.Title) }
+}
+
+fn Game.trophy(mut g: Game, mut p: Pen, dt: f32) {
+    g.party_in -= dt
+    if g.party_in <= 0.0 && g.since < 12.0 {
+        g.party_in = 1.5
+        g.fx.party(star(g.cup.who).kit)
+    }
+    g.fx.advance(dt, dt)
+    g.fx.look(MIDDLE, g.fx.level_with(GROUND), 1.0, dt, 3.0)
+    g.draw_world(mut p, false)
+    p.shade(0.40)
+    let turn = if g.calm { 0.0 } else { g.time * 0.2 }
+    draw_rays(mut p, 800.0, 440.0, 640.0, turn, 0xFFE27A, 0.5)
+    draw_shout(mut p, "CHAMPION!", 800.0, 160.0, 112.0, g.since, GOLD, g.calm)
+    p.sign("${star(g.cup.who).name} WINS THE BIG HEAD CUP", 800.0, 214.0, cut(24.0, 2.7, .Middle), WHITE)
+    let r = g.show[0]
+    r.feel(.Joy, 1)
+    g.show[0] = r
+    p.oval(590.0, 712.0, 128.0, 17.0)
+    p.glaze(0x1B1240, 0.4)
+    p.save()
+    p.shift(590.0, 710.0)
+    p.zoom(1.95, 1.95)
+    let stand_in = Player { y: 0.0, ..Player.new(0.0, 1.0, EVEN) }
+    draw_player(mut p, g.cup.who, star(g.cup.who).kit, g.show[0], stand_in)
+    p.restore()
+    // The trophy drops in and settles.
+    let land = if g.calm { 1.0 } else { pop_in(g.since * 0.8 - 0.3) }
+    p.oval(1040.0, 712.0, 120.0 * land, 16.0 * land)
+    p.glaze(0x1B1240, 0.4)
+    p.save()
+    p.shift(1040.0, 710.0)
+    p.zoom(1.42 * land, 1.42 * land)
+    draw_trophy(mut p)
+    p.restore()
+    g.steer(2)
+    let was = g.focus
+    if g.tapped(TAP_LEFT | TAP_RIGHT) { g.focus = 1 - was }
+    if g.focus != was { g.click_sound(.MenuMove) }
+    if g.button(mut p, 0, 610.0, 806.0, 350.0, 84.0, "NEW CUP", CORAL) { g.go(.CupPick) }
+    if g.button(mut p, 1, 990.0, 806.0, 350.0, 84.0, "MAIN MENU", 0x6A4BD8) || g.tapped(TAP_BACK) { g.go(.Title) }
+}
+
+/// The power-ups switch, as a row in a menu.
+fn Game.powers_row(mut g: Game, mut p: Pen, i: u32, x: f32, y: f32) {
+    if g.chooser(mut p, i, x, y, 430.0, "POWER-UPS", if g.plain { "OFF" } else { "ON" }) != 0 { g.plain = !g.plain }
+}

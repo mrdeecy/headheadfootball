@@ -88,6 +88,39 @@ fn head_back(mut p: Pen, who: u32, hair: u32, f: Face) {
             puff(mut p, [blob(34.0, -62.0, 19.0), blob(52.0, -72.0, 17.0), blob(38.0, -84.0, 18.0), blob(22.0, -74.0, 17.0)],
                 mix(hair, 0x000000, 0.12), sx * 0.8, sy)
         }
+        6 => {
+            // The key that winds him up.
+            p.begin()
+            p.at(-50.0, -8.0)
+            p.line(-74.0, -10.0)
+            p.stroke(INK, 14.0)
+            p.stroke(hair, 7.0)
+            for i in 0..2 {
+                let y = if i == 0 { -25.0 } else { 5.0 }
+                p.oval(-81.0, y, 10.0, 13.0)
+                p.stroke(INK, 14.0)
+                p.stroke(hair, 7.0)
+            }
+            // An aerial with a lamp on the end.
+            p.begin()
+            p.at(-6.0, -52.0)
+            p.quad(-8.0 + sx * 0.2, -76.0, -12.0 + sx, -92.0 + sy * 0.4)
+            p.stroke(INK, 10.0)
+            p.stroke(0x8FA3B5, 4.5)
+            p.oval(-12.0 + sx, -98.0 + sy * 0.4, 11.0, 11.0)
+            p.fill(0xFF5A4A)
+            p.stroke(INK, 5.0)
+            p.oval(-15.0 + sx, -102.0 + sy * 0.4, 4.0, 3.0)
+            p.glaze(WHITE, 0.8)
+        }
+        7 => {
+            // A thundercloud of curls.
+            puff(mut p, [
+                blob(-52.0, 34.0, 18.0), blob(-68.0, 12.0, 21.0), blob(-74.0, -16.0, 22.0), blob(-64.0, -44.0, 23.0),
+                blob(-42.0, -64.0, 23.0), blob(-14.0, -72.0, 22.0), blob(16.0, -70.0, 21.0), blob(42.0, -56.0, 19.0),
+                blob(58.0, -34.0, 15.0), blob(-48.0, -20.0, 26.0),
+            ], hair, sx * 0.7, sy * 0.6)
+        }
         _ => {}
     }
 }
@@ -205,6 +238,65 @@ fn head_front(mut p: Pen, who: u32, s: Star, f: Face) {
             p.at(2.0, -51.0)
             p.line(8.0, -56.0)
             p.trace(WHITE, 0.9, 4.0)
+        }
+        6 => {
+            // A riveted brow plate.
+            p.begin()
+            p.at(-53.0, -22.0)
+            p.cubic(-50.0, -46.0, -30.0, -57.0, 0.0, -57.0)
+            p.cubic(30.0, -57.0, 48.0, -46.0, 53.0, -26.0)
+            p.quad(0.0, -42.0, -53.0, -22.0)
+            p.close()
+            p.fill(0x7F93A6)
+            p.stroke(INK, 4.6)
+            for i in 0..4 {
+                let u = i.to_f32() / 3.0
+                let x = std.f32.lerp(-36.0, 38.0, u)
+                p.dot(x, -36.0 - 24.0 * u * (1.0 - u) - 4.0 * u, 3.6, INK)
+                p.dot(x - 0.6, -36.8 - 24.0 * u * (1.0 - u) - 4.0 * u, 2.2, 0xE3ECF4)
+            }
+            // The seam of the jaw.
+            p.begin()
+            p.at(-47.0, 30.0)
+            p.quad(-22.0, 26.0, -14.0, 53.0)
+            p.trace(0x5D7082, 0.9, 3.4)
+            p.dot(-34.0, 36.0, 2.8, 0x5D7082)
+        }
+        7 => {
+            // Curls over the brow, then the crown.
+            puff(mut p, [
+                blob(-50.0, 2.0, 13.0), blob(-52.0, -18.0, 15.0), blob(-40.0, -36.0, 16.0), blob(-20.0, -46.0, 15.0),
+                blob(4.0, -50.0, 14.0), blob(28.0, -47.0, 13.0), blob(46.0, -36.0, 11.0),
+            ], hair, sx * 0.15, sy * 0.15)
+            p.save()
+            p.shift(-4.0 + sx * 0.3, -66.0 + sy * 0.3)
+            p.turn(-0.06 + sx * 0.006)
+            p.begin()
+            p.at(-34.0, 8.0)
+            p.line(-42.0, -28.0)
+            p.line(-22.0, -12.0)
+            p.line(0.0, -42.0)
+            p.line(22.0, -12.0)
+            p.line(42.0, -28.0)
+            p.line(34.0, 8.0)
+            p.quad(0.0, 17.0, -34.0, 8.0)
+            p.close()
+            p.blend(0.0, -40.0, 0.0, 14.0, 0xFFF08A, 1.0, 0xF2A51E, 1.0)
+            p.stroke(INK, 5.0)
+            p.begin()
+            p.at(-33.0, 2.0)
+            p.quad(0.0, 11.0, 33.0, 2.0)
+            p.trace(0xB86A10, 0.8, 3.4)
+            for i in 0..3 {
+                let k = i.to_f32() - 1.0
+                p.oval(k * 42.0, if i == 1 { -44.0 } else { -30.0 }, 5.0, 5.0)
+                p.fill(0xFF5AA5)
+                p.stroke(INK, 3.6)
+            }
+            p.tilted(0.0, -9.0, 6.0, 8.0, 0.0)
+            p.fill(0x45D6F0)
+            p.stroke(INK, 3.4)
+            p.restore()
         }
         _ => {
             // Cropped sides, then the fin.
@@ -330,7 +422,9 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
         2 => (38.0, 46.0),
         3 => (36.0, 28.0),
         4 => (42.0, 22.0),
-        _ => (34.0, 42.0),
+        5 => (34.0, 42.0),
+        6 => (49.0, 50.0),
+        _ => (36.0, 30.0),
     }
     head_back(mut p, who, s.hair, f)
 
@@ -342,10 +436,11 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
     p.fill(s.skin)
     p.tilted(20.0, -36.0, 34.0, 15.0, 0.12)
     p.glaze(lighter(s.skin, 0.7), 0.4)
+    let blush: f32 = match who { 3 | 5 => 0.18, 6 => 0.32, _ => 0.24 }
     p.oval(-4.0, 24.0, 13.0, 9.0)
-    p.glaze(0xF0524A, if who == 3 || who == 5 { 0.18 } else { 0.24 })
+    p.glaze(0xF0524A, blush)
     p.oval(50.0, 24.0, 9.0, 9.0)
-    p.glaze(0xF0524A, if who == 3 || who == 5 { 0.18 } else { 0.24 })
+    p.glaze(0xF0524A, blush)
     if who == 0 {
         for i in 0..3 { p.dot(-12.0 + i.to_f32() * 8.0, 19.0 + (i % 2).to_f32() * 6.0, 2.0, 0xD98A55) }
     }
@@ -370,6 +465,25 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
     p.quad(-42.0, 4.0, -36.0, 14.0)
     p.trace(darker(s.skin, 0.4), 0.9, 3.0)
     if who == 3 { p.dot(-37.0, 26.0, 5.0, 0xFFD23E) }
+    if who == 6 {
+        // A bolt instead of an ear.
+        p.oval(-36.0, 8.0, 13.0, 13.0)
+        p.fill(0xE8A53A)
+        p.stroke(INK, 4.6)
+        p.begin()
+        p.at(-42.0, 13.0)
+        p.line(-30.0, 3.0)
+        p.stroke(INK, 4.6)
+    }
+    if who == 7 {
+        p.begin()
+        p.at(-37.0, 20.0)
+        p.line(-44.0, 34.0)
+        p.line(-36.0, 34.0)
+        p.line(-40.0, 47.0)
+        p.stroke(INK, 9.0)
+        p.stroke(0xFFD23E, 4.6)
+    }
     if who == 5 {
         p.oval(-37.0, 26.0, 5.0, 6.0)
         p.stroke(INK, 6.0)
@@ -401,7 +515,7 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
     // Nose, over the inner edges of the eyes.
     let nose: f32 = if who == 4 { 1.35 } else if who == 1 { 0.95 } else if who == 2 { 1.25 } else { 1.0 }
     p.tilted(29.0, 13.0, 9.5 * nose, 7.5 * nose, -0.12)
-    p.fill(mix(s.skin, 0xF0524A, 0.22))
+    p.fill(if who == 6 { 0xFF6B3D } else { mix(s.skin, 0xF0524A, 0.22) })
     p.stroke(INK, 3.6)
     p.oval(32.0, 10.0, 3.2 * nose, 2.0 * nose)
     p.glaze(WHITE, 0.65)
@@ -428,7 +542,9 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
         2 => (0x6B3517, 9.0),
         3 => (0x2A1420, 5.5),
         4 => (0x4FA834, 8.0),
-        _ => (0x3A2030, 8.0),
+        5 => (0x3A2030, 8.0),
+        6 => (0x4A5B6B, 8.0),
+        _ => (0x3A46B8, 7.0),
     }
     brows(mut p, brow, thick, f, if who == 4 { -23.0 } else if who == 2 { -20.0 } else { -26.0 })
     if who == 1 {

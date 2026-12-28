@@ -18,6 +18,9 @@ pub const KEEP_CARD: u32 = 10
 pub const KEEP_CARD_TEXT: u32 = 12
 /// One picture for the text of the help screen.
 pub const KEEP_HELP: u32 = 14
+pub const KEEP_BUBBLE: u32 = 15
+pub const KEEP_ICE: u32 = 16
+pub const KEEP_BRACKET: u32 = 18
 /// One for each button on a screen.
 pub const KEEP_BUTTON: u32 = 20
 /// One for each letter at each place in a word.

@@ -40,6 +40,9 @@ pub struct Player {
     /// Seconds before the head can hit the ball hard again.
     pub head_rest: f32
     pub last: u32
+    /// Seconds left in the ice, and of running faster.
+    pub frozen_t: f32
+    pub boost_t: f32
     pub stats: Stats
 }
 
@@ -52,6 +55,7 @@ const GRAVITY: f32 = 2700.0
 const CUT_GRAVITY: f32 = 5600.0
 const GRACE: f32 = 0.09
 const WISH: f32 = 0.12
+const BOOST: f32 = 1.42
 
 pub const KICK_SWING: f32 = 0.05
 pub const KICK_END: f32 = 0.18
@@ -61,7 +65,7 @@ pub fn Player.new(x: f32, face: f32, stats: Stats) -> Player {
     Player {
         x, y: GROUND, vx: 0.0, vy: 0.0, px: x, py: GROUND, face, grounded: true, grace: 0.0,
         jump_wish: 0.0, kick_wish: 0.0, rising: false, kick_t: -1.0, kick_spent: false,
-        head_rest: 0.0, last: 0, stats,
+        head_rest: 0.0, last: 0, frozen_t: 0.0, boost_t: 0.0, stats,
     }
 }
 
@@ -88,12 +92,33 @@ pub fn Player.foot(p: Player) -> (f32, f32) {
     (p.x + p.face * (6.0 + 60.0 * s), p.y - HIP_UP + 60.0 * c - FOOT_R * 0.5)
 }
 
-/// One step of movement. `bits` are the buttons held now.
-pub fn Player.advance(mut p: Player, bits: u32, who: u32, mut ev: Events) {
+/// Shuts a player in a block of ice, which slides if it was moving.
+pub fn Player.freeze(mut p: Player) {
+    p.frozen_t = FREEZE_SECONDS
+    p.kick_t = -1.0
+    p.rising = false
+}
+
+/// One step of movement. `pressed` are the buttons held now.
+pub fn Player.advance(mut p: Player, pressed: u32, who: u32, pitch: Pitch, mut ev: Events) {
     p.px = p.x
     p.py = p.y
+    let bits = pressed
     let fresh = bits & ~p.last
     p.last = bits
+    let stiff = p.frozen_t > 0.0
+    if stiff {
+        // The press is seen but does nothing, so it does not go off when the ice breaks.
+        bits = 0
+        fresh = 0
+        p.frozen_t -= STEP
+        if p.frozen_t <= 0.0 {
+            p.frozen_t = 0.0
+            ev.add(.Thaw, who, p.x, p.y - HEAD_UP * 0.7, 0.8)
+        }
+    }
+    let quick: f32 = if p.boost_t > 0.0 { BOOST } else { 1.0 }
+    p.boost_t = std.f32.max(p.boost_t - STEP, 0.0)
     p.jump_wish = if held(fresh, BTN_JUMP) { WISH } else { std.f32.max(p.jump_wish - STEP, 0.0) }
     p.kick_wish = if held(fresh, BTN_KICK) { WISH } else { std.f32.max(p.kick_wish - STEP, 0.0) }
     p.grace = if p.grounded { GRACE } else { std.f32.max(p.grace - STEP, 0.0) }
@@ -102,10 +127,10 @@ pub fn Player.advance(mut p: Player, bits: u32, who: u32, mut ev: Events) {
     let way: f32 = 0.0
     if held(bits, BTN_LEFT) { way -= 1.0 }
     if held(bits, BTN_RIGHT) { way += 1.0 }
-    let goal = way * RUN * p.stats.speed
+    let goal = way * RUN * p.stats.speed * quick
     let turning = way == 0.0 || way * p.vx < 0.0
     let rate = if !p.grounded { AIR_ACCEL } else if turning { GROUND_BRAKE } else { GROUND_ACCEL }
-    p.vx = approach(p.vx, goal, rate * STEP)
+    p.vx = approach(p.vx, goal, if stiff { 700.0 * STEP } else { rate * quick * STEP })
 
     if p.jump_wish > 0.0 && p.grace > 0.0 {
         p.vy = -JUMP * p.stats.jump
@@ -143,14 +168,14 @@ pub fn Player.advance(mut p: Player, bits: u32, who: u32, mut ev: Events) {
     } else {
         p.grounded = false
     }
-    p.stay_inside()
+    p.stay_inside(pitch)
 }
 
 /// Keeps a player on the pitch, below the crossbar and off the roof of the goal.
-pub fn Player.stay_inside(mut p: Player) {
+pub fn Player.stay_inside(mut p: Player, pitch: Pitch) {
     let near: f32 = if p.x < MIDDLE { p.x } else { VIEW_W - p.x }
     let inward: f32 = if p.x < MIDDLE { 1.0 } else { -1.0 }
-    let bar = GROUND - GOAL_H
+    let bar = GROUND - pitch.goal_h[end_of(p.x).to_u64()]
     let least: f32 = BODY_R + 6.0
     if p.y < bar + 40.0 && near < GOAL_DEPTH + BODY_R {
         near += std.f32.min(GOAL_DEPTH + BODY_R - near, 12.0)
@@ -169,7 +194,7 @@ pub fn Player.stay_inside(mut p: Player) {
 }
 
 /// Stops two players from overlapping. Landing on a head springs you off it.
-pub fn part(mut a: Player, mut b: Player, mut ev: Events) {
+pub fn part(mut a: Player, mut b: Player, pitch: Pitch, mut ev: Events) {
     let dx = b.x - a.x
     let dy = b.y - a.y
     let side: f32 = if dx > 0.0 || (dx == 0.0 && a.face > 0.0) { 1.0 } else { -1.0 }
@@ -197,8 +222,8 @@ pub fn part(mut a: Player, mut b: Player, mut ev: Events) {
             b.vx = mean + side * closing * 0.12
         }
     }
-    a.stay_inside()
-    b.stay_inside()
+    a.stay_inside(pitch)
+    b.stay_inside(pitch)
 }
 
 fn hop(mut upper: Player, lower: Player, mut ev: Events) {

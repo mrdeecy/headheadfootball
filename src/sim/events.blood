@@ -21,6 +21,10 @@ pub enum Happen {
     FullTime
     Swing
     Pop
+    /// A power-up floats in, is taken, or a frozen player gets free.
+    Appear
+    Take
+    Thaw
 }
 
 @repr(C)

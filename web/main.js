@@ -3,9 +3,9 @@ const P1 = { KeyA: 1, KeyD: 2, KeyW: 4, Space: 8 }
 const P2 = { ArrowLeft: 1, ArrowRight: 2, ArrowUp: 4, Enter: 8, NumpadEnter: 8 }
 const TAPS = {
   ArrowUp: 1, KeyW: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 4, KeyA: 4, ArrowRight: 8, KeyD: 8,
-  Enter: 16, NumpadEnter: 16, Space: 16, Escape: 32, KeyM: 64,
+  Enter: 16, NumpadEnter: 16, Space: 16, Escape: 32, KeyM: 64, KeyP: 256,
 }
-const AWAY = 128, PREFS = 3, PLAYING = 4, STORE = 'top-heavy-fc'
+const AWAY = 128, PREFS = 11, PLAYING = 4, STORE = 'top-heavy-fc'
 
 /** Runs in a worker: renders every sound, the short ones first, so the picture never waits. */
 async function soundWorker() {
@@ -85,23 +85,29 @@ async function main() {
   const seed = new Uint32Array(1)
   crypto.getRandomValues(seed)
   g.guard(() => x.thfc_game_new(game, seed[0] >>> 8, prefs))
-  const list = g.floats(120000), layerList = g.floats(600000), cueList = g.floats(120), mouse = g.floats(4)
+  const list = g.floats(120000), layerList = g.floats(600000), cueList = g.floats(120), mouse = g.floats(5)
   const speaker = makeSpeaker(raw)
 
-  // The picture is always 16:9, as large as fits.
-  let scale = 1, detail = 1
+  // The game is 16:9 and as large as fits. A wider window is filled too: menus and scores stay in
+  // the middle with `side` more at each side, and the camera moves `near` times closer, so that the
+  // goals still stand at the edges.
+  let scale = 1, detail = 1, side = 0, near = 1
   const layers = new Map(), keeper = new Keeper()
   const fit = () => {
-    const w = Math.min(innerWidth, innerHeight * 16 / 9)
+    const h = Math.min(innerHeight, innerWidth * VIEW_H / VIEW_W)
+    const w = Math.min(innerWidth, h * (VIEW_W + 2 * MAX_SIDE) / VIEW_H)
     canvas.style.width = `${w}px`
-    canvas.style.height = `${w * 9 / 16}px`
-    const wide = Math.max(320, Math.min(2560, Math.round(w * devicePixelRatio * detail)))
-    if (canvas.width !== wide) {
+    canvas.style.height = `${h}px`
+    const high = Math.max(180, Math.min(1440, Math.round(h * devicePixelRatio * detail)))
+    const wide = Math.round(high * w / h)
+    if (canvas.width !== wide || canvas.height !== high) {
       canvas.width = wide
-      canvas.height = Math.round(wide * 9 / 16)
-      scale = wide / VIEW_W
+      canvas.height = high
+      scale = high / VIEW_H
+      side = Math.max(0, (wide / scale - VIEW_W) / 2)
+      near = x.thfc_near(side)
       layers.clear()
-      keeper.reset(scale)
+      keeper.reset(scale, near)
     }
   }
   fit()
@@ -115,11 +121,13 @@ async function main() {
       // Keep one stadium at a time; each layer is a full picture in memory.
       for (const k of layers.keys()) if (Math.floor(k / 7) !== Math.floor(id / 7)) layers.delete(k)
       l = document.createElement('canvas')
-      l.width = Math.ceil((VIEW_W + 2 * BLEED) * scale)
-      l.height = Math.ceil((VIEW_H + 2 * BLEED) * scale)
+      // As far as the camera sees, in as much detail as it shows.
+      l.side = Math.max(0, (VIEW_W / 2 + side) / near - VIEW_W / 2) + BLEED
+      l.width = Math.ceil((VIEW_W + 2 * l.side) * scale * near)
+      l.height = Math.ceil((VIEW_H + 2 * BLEED) * scale * near)
       const lc = l.getContext('2d')
-      lc.scale(l.width / (VIEW_W + 2 * BLEED), l.height / (VIEW_H + 2 * BLEED))
-      lc.translate(BLEED, BLEED)
+      lc.scale(l.width / (VIEW_W + 2 * l.side), l.height / (VIEW_H + 2 * BLEED))
+      lc.translate(l.side, BLEED)
       lc.lineCap = lc.lineJoin = 'round'
       const n = g.guard(() => x.thfc_layer(id, layerList.ptr, layerList.n))
       replay(lc, g.view(layerList), n)
@@ -138,11 +146,11 @@ async function main() {
 
   // A key counts as held until the next frame even when it is let go sooner.
   const down = [0, 0], tapped = [0, 0]
-  let taps = 0, mx = -1, my = -1, moved = 0, click = 0, state = prefs
+  let taps = 0, mx = -1, my = -1, moved = 0, click = 0, state = prefs, seen = -1e9
   const sides = [P1, P2]
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
-    const tap = e.code === 'KeyP' && state & PLAYING ? 32 : TAPS[e.code] ?? 0
+    const tap = TAPS[e.code] ?? 0
     if (!tap) return
     e.preventDefault()
     speaker.wake()
@@ -159,9 +167,10 @@ async function main() {
   })
   const point = e => {
     const r = canvas.getBoundingClientRect()
-    mx = (e.clientX - r.left) / r.width * VIEW_W
+    mx = (e.clientX - r.left) / r.width * (VIEW_W + 2 * side) - side
     my = (e.clientY - r.top) / r.height * VIEW_H
     moved = 1
+    seen = performance.now()
   }
   addEventListener('pointermove', point)
   addEventListener('pointerdown', e => { point(e); click = 1; speaker.wake(); window.focus() })
@@ -181,11 +190,11 @@ async function main() {
     const dt = Math.max(0, (now - last) / 1000)
     last = now
     watch(dt)
-    g.view(mouse).set([mx, my, moved, click])
+    g.view(mouse).set([mx, my, moved, click, side])
     const n = g.guard(() => x.thfc_frame(game, dt, down[0] | tapped[0], down[1] | tapped[1], taps, mouse.ptr, mouse.n, list.ptr, list.n))
     tapped.fill(0)
     taps = moved = click = 0
-    c.setTransform(scale, 0, 0, scale, 0, 0)
+    c.setTransform(scale, 0, 0, scale, side * scale, 0)
     c.globalAlpha = 1
     c.globalCompositeOperation = 'source-over'
     c.lineCap = c.lineJoin = 'round'
@@ -193,8 +202,10 @@ async function main() {
     replay(c, g.view(list), n, layer, keeper)
     speaker.cues(g.view(cueList), x.thfc_cues(game, cueList.ptr, cueList.n))
     const next = x.thfc_state(game)
+    // During a match the pointer hides once the mouse has been still for two seconds.
+    const cursor = next & PLAYING && now - seen > 2000 ? 'none' : ''
+    if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor
     if (next !== state) {
-      canvas.style.cursor = next & PLAYING ? 'none' : ''
       try { localStorage.setItem(STORE, next & PREFS) } catch { /* storage is off */ }
       state = next
     }
@@ -203,7 +214,7 @@ async function main() {
     requestAnimationFrame(frame)
   }
   // Read by tools/check.mjs.
-  window.THFC = { frames: 0, numbers: 0, sounds: speaker.ready, memory: () => x.memory.buffer.byteLength, state: () => state, detail: () => detail }
+  window.THFC = { frames: 0, numbers: 0, sounds: speaker.ready, memory: () => x.memory.buffer.byteLength, state: () => state, detail: () => detail, side: () => side }
   requestAnimationFrame(frame)
 }
 

@@ -18,22 +18,29 @@ pub fn thfc_sound_render(id: u32, mut out: [f32]) -> u32 {
 
 /// Plays a whole match between two computer players, for tuning. Writes the left score, the right
 /// score, seconds of play, kicks, headers, posts, times the ball had to be freed, and the share of
-/// the time the ball spent in the left half.
+/// the time the ball spent in the left half, then the power-ups each side took, how many of them the
+/// ball took, and how many bubbles there were.
 @export("thfc_rehearse")
-pub fn thfc_rehearse(seed: u32, a: u32, b: u32, mut out: [f32]) -> u32 {
-    let m = Match.new(seed.to_u64(), EVEN, EVEN)
+pub fn thfc_rehearse(seed: u32, a: u32, b: u32, powers: bool, mut out: [f32]) -> u32 {
+    let m = Match.new(seed.to_u64(), EVEN, EVEN, powers)
     let ba = Brain.new(level_from(a), seed.to_u64() * 3 + 1)
     let bb = Brain.new(level_from(b), seed.to_u64() * 5 + 2)
-    let tally: [f32; 8] = [0.0; 8]
+    let tally: [f32; 12] = [0.0; 12]
     let steps: u32 = 0
     let left: u32 = 0
     while m.phase != Phase.Over && steps < 72000 {
         m.step(ba.think(m, 0), bb.think(m, 1))
         for i in 0..m.events.count.to_u64() {
-            match m.events.list[i].what {
+            let e = m.events.list[i]
+            match e.what {
                 .Kick => { tally[3] += 1.0 }
                 .Header => { tally[4] += 1.0 }
                 .Post => { tally[5] += 1.0 }
+                .Take => {
+                    tally[8 + e.who.to_u64()] += 1.0
+                    if m.powers.by_ball { tally[10] += 1.0 }
+                }
+                .Appear => { tally[11] += 1.0 }
                 .Pop => { tally[6] += 1.0 }
                 _ => {}
             }
@@ -46,7 +53,7 @@ pub fn thfc_rehearse(seed: u32, a: u32, b: u32, mut out: [f32]) -> u32 {
     tally[1] = m.score[1].to_f32()
     tally[2] = steps.to_f32() * STEP
     tally[7] = left.to_f32() / steps.to_f32()
-    for i in 0..std.num.min(out.len, 8) { out[i] = tally[i] }
+    for i in 0..std.num.min(out.len, 12) { out[i] = tally[i] }
     steps
 }
 
@@ -77,11 +84,12 @@ pub fn thfc_game_size() -> u32 { std.mem.size_of<Game>().to_u32() }
 pub fn thfc_game_new(mut g: Game, seed: u32, prefs: u32) { g = Game.new(seed, prefs) }
 
 /// Runs one frame and writes its drawing commands. Returns how many numbers it wrote.
-/// `mouse` holds x, y, whether it moved and whether it was pressed.
+/// `mouse` holds x, y, whether it moved, whether it was pressed, and how much of the scenery shows
+/// past each side of the pitch.
 @export("thfc_frame")
 pub fn thfc_frame(mut g: Game, dt: f32, held1: u32, held2: u32, taps: u32, mouse: [f32], mut out: [f32]) -> u32 {
     let p = Pen.new()
-    let input = Input { held: [held1, held2], taps, x: mouse[0], y: mouse[1], moved: mouse[2] > 0.5, click: mouse[3] > 0.5 }
+    let input = Input { held: [held1, held2], taps, x: mouse[0], y: mouse[1], moved: mouse[2] > 0.5, click: mouse[3] > 0.5, side: mouse[4] }
     g.frame(mut p, dt, input)
     pour(p, mut out)
 }
@@ -108,6 +116,10 @@ pub fn thfc_cues(mut g: Game, mut out: [f32]) -> u32 {
     g.cue_count = 0
     n.to_u32()
 }
+
+/// How much closer the camera is in a window that shows `side` more at each side.
+@export("thfc_near")
+pub fn thfc_near(side: f32) -> f32 { near_for(side) }
 
 /// Draws one still layer; `id` is the stadium times seven plus the layer.
 @export("thfc_layer")

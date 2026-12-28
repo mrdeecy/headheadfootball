@@ -1,0 +1,183 @@
+/// Power-ups: bubbles that float over the pitch and change the match for a few seconds.
+namespace thfc
+
+@repr(u32)
+@derive(Copy, Eq, Show)
+pub enum Power {
+    Nothing
+    /// The ball grows.
+    Giant
+    /// The opponent cannot move.
+    Freeze
+    /// Whoever took it runs faster.
+    Speed
+    /// The goal being attacked grows taller.
+    BigGoal
+}
+
+pub const POWERS: u32 = 4
+
+/// Small enough that it still crosses the line against a defender at the back of the net.
+pub const GIANT_R: f32 = 46.0
+pub const BIG_GOAL_H: f32 = 400.0
+
+pub const GIANT_SECONDS: f32 = 8.0
+pub const FREEZE_SECONDS: f32 = 2.2
+pub const SPEED_SECONDS: f32 = 7.0
+pub const BIG_GOAL_SECONDS: f32 = 8.0
+
+pub const PICKUP_R: f32 = 36.0
+/// The ball only has to brush the rays round a bubble.
+pub const BALL_REACH: f32 = 24.0
+/// How long a bubble floats before it goes, and how long it takes to arrive.
+pub const PICKUP_SECONDS: f32 = 9.0
+const ARRIVE_SECONDS: f32 = 0.35
+const FIRST_WAIT: f32 = 4.0
+
+@repr(C)
+@derive(Copy)
+pub struct Pickup {
+    pub kind: Power
+    pub x: f32
+    pub y: f32
+    /// Seconds since it appeared.
+    pub t: f32
+}
+
+/// Everything about power-ups in one match.
+@repr(C)
+@derive(Copy)
+pub struct Powers {
+    /// Switched off, a match plays as if they had never been made.
+    pub on: bool
+    pub pickup: Pickup
+    /// Seconds until the next bubble.
+    pub next_in: f32
+    /// Counts the bubbles, so that each can be told from the last.
+    pub serial: u32
+    /// What was taken last, and by whom.
+    pub taken: Power
+    pub taken_by: u32
+    /// It was the ball that hit it, and where the bubble was.
+    pub by_ball: bool
+    pub taken_x: f32
+    pub taken_y: f32
+    pub giant_t: f32
+    /// Seconds for which each goal stays tall: 0 is the left one.
+    pub big_t: [f32; 2]
+}
+
+pub const NO_PICKUP: Pickup = Pickup { kind: .Nothing, x: 0.0, y: 0.0, t: 0.0 }
+
+pub fn Powers.new(on: bool) -> Powers {
+    Powers {
+        on, pickup: NO_PICKUP, next_in: FIRST_WAIT, serial: 0, taken: .Nothing, taken_by: 2,
+        by_ball: false, taken_x: 0.0, taken_y: 0.0,
+        giant_t: 0.0, big_t: [0.0, 0.0],
+    }
+}
+
+pub fn power_from(n: u32) -> Power {
+    match n { 0 => .Giant, 1 => .Freeze, 2 => .Speed, _ => .BigGoal }
+}
+
+pub fn Pickup.near(k: Pickup, x: f32, y: f32, r: f32) -> bool {
+    std.f32.hypot(k.x - x, k.y - y) < PICKUP_R + r
+}
+
+fn Pickup.touches(k: Pickup, p: Player) -> bool {
+    p.frozen_t <= 0.0 && (k.near(p.x, p.y - HEAD_UP, HEAD_R) || k.near(p.x, p.y - BODY_UP, BODY_R))
+}
+
+/// Ends every effect, for a kick-off.
+pub fn Match.clear_powers(mut m: Match) {
+    if !m.powers.on { return }
+    m.powers.pickup = NO_PICKUP
+    m.powers.giant_t = 0.0
+    m.powers.big_t = [0.0, 0.0]
+    m.powers.next_in = 3.0 + 2.5 * m.random()
+}
+
+/// Lets a player out of the ice.
+pub fn Match.thaw(mut m: Match) {
+    for i in 0..2 {
+        if m.players[i].frozen_t > 0.0 {
+            m.players[i].frozen_t = 0.0
+            m.events.add(.Thaw, i.to_u32(), m.players[i].x, m.players[i].y - HEAD_UP * 0.7, 0.8)
+        }
+    }
+}
+
+/// One step: effects run out, bubbles come and go, and somebody may touch one.
+pub fn Match.run_powers(mut m: Match) {
+    if !m.powers.on { return }
+    m.powers.giant_t = std.f32.max(m.powers.giant_t - STEP, 0.0)
+    for i in 0..2 { m.powers.big_t[i] = std.f32.max(m.powers.big_t[i] - STEP, 0.0) }
+    if m.powers.pickup.kind == Power.Nothing {
+        m.powers.next_in -= STEP
+        if m.powers.next_in <= 0.0 { m.float_pickup() }
+        return
+    }
+    m.powers.pickup.t += STEP
+    let k = m.powers.pickup
+    if k.t > PICKUP_SECONDS {
+        m.powers.pickup = NO_PICKUP
+        m.powers.next_in = 1.5
+        return
+    }
+    if k.t < ARRIVE_SECONDS { return }
+    let one = k.touches(m.players[0])
+    let two = k.touches(m.players[1])
+    if one && two {
+        m.take(if m.random() < 0.5 { 0 } else { 1 }, false)
+    } else if one {
+        m.take(0, false)
+    } else if two {
+        m.take(1, false)
+    } else if m.ball.by < 2 && k.near(m.ball.x, m.ball.y, m.ball.r + BALL_REACH) {
+        // The ball collects it for whoever touched the ball last.
+        m.take(m.ball.by, true)
+    }
+}
+
+/// Moves the size of the ball and of the goals towards what the effects ask for.
+pub fn Match.resize(mut m: Match) {
+    if !m.powers.on { return }
+    m.ball.r = approach(m.ball.r, if m.powers.giant_t > 0.0 { GIANT_R } else { BALL_R }, 60.0 * STEP)
+    for i in 0..2 {
+        let h = if m.powers.big_t[i] > 0.0 { BIG_GOAL_H } else { GOAL_H }
+        m.pitch.goal_h[i] = approach(m.pitch.goal_h[i], h, 330.0 * STEP)
+    }
+}
+
+fn Match.float_pickup(mut m: Match) {
+    let n = (m.random() * POWERS.to_f32()).to_u32() % POWERS
+    // Never the same one twice running.
+    if power_from(n) == m.powers.taken { n = (n + 1) % POWERS }
+    let x = MIDDLE + (m.random() - 0.5) * 700.0
+    // Some can be headed from the ground; others need a jump.
+    let y = 455.0 + 165.0 * m.random()
+    m.powers.pickup = Pickup { kind: power_from(n), x, y, t: 0.0 }
+    m.powers.serial += 1
+    m.events.add(.Appear, 2, x, y, 0.6)
+}
+
+fn Match.take(mut m: Match, who: u32, by_ball: bool) {
+    let k = m.powers.pickup
+    let i = who.to_u64()
+    m.powers.taken = k.kind
+    m.powers.taken_by = who
+    m.powers.by_ball = by_ball
+    m.powers.taken_x = k.x
+    m.powers.taken_y = k.y
+    m.powers.pickup = NO_PICKUP
+    m.powers.next_in = 5.0 + 3.0 * m.random()
+    match k.kind {
+        .Nothing => return,
+        .Giant => m.powers.giant_t = GIANT_SECONDS,
+        .Freeze => m.players[1 - i].freeze(),
+        .Speed => m.players[i].boost_t = SPEED_SECONDS,
+        .BigGoal => m.powers.big_t[1 - i] = BIG_GOAL_SECONDS,
+    }
+    m.events.add(.Take, who, k.x, k.y, 1.0)
+}

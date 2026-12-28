@@ -37,22 +37,24 @@ pub struct Match {
     pub score: [u32; 2]
     pub ball: Ball
     pub players: [Player; 2]
+    pub pitch: Pitch
+    pub powers: Powers
     pub rng: u64
     pub events: Events
 }
 
 fn start_x(who: u32) -> f32 { if who == 0 { 430.0 } else { VIEW_W - 430.0 } }
 
-pub fn Match.new(seed: u64, a: Stats, b: Stats) -> Match {
+pub fn Match.new(seed: u64, a: Stats, b: Stats, powers: bool) -> Match {
     Match {
         phase: .Ready, t: FIRST_COUNT, clock: MATCH_SECONDS, golden: false, scorer: 2, score: [0, 0],
         ball: Ball.new(MIDDLE, DROP_Y),
         players: [Player.new(start_x(0), 1.0, a), Player.new(start_x(1), -1.0, b)],
-        rng: seed, events: Events.none(),
+        pitch: PLAIN_PITCH, powers: Powers.new(powers), rng: seed, events: Events.none(),
     }
 }
 
-fn Match.random(mut m: Match) -> f32 {
+pub fn Match.random(mut m: Match) -> f32 {
     let r = std.rand.Rng { state: m.rng }
     let v = r.unit_f32()
     m.rng = r.state
@@ -63,6 +65,7 @@ fn Match.kick_off(mut m: Match, count: f32) {
     m.phase = .Ready
     m.t = count
     m.ball = Ball.new(MIDDLE, DROP_Y)
+    m.clear_powers()
     for i in 0..2 {
         let stats = m.players[i].stats
         m.players[i] = Player.new(start_x(i.to_u32()), m.players[i].face, stats)
@@ -112,22 +115,26 @@ pub fn Match.step(mut m: Match, a_bits: u32, b_bits: u32) {
         .Over => {}
     }
 
+    m.resize()
     let one = m.players[0]
     let two = m.players[1]
-    one.advance(a, 0, mut m.events)
-    two.advance(b, 1, mut m.events)
-    part(mut one, mut two, mut m.events)
-    if m.phase != Phase.Ready { m.ball.fly(mut one, mut two, mut m.events) }
+    one.advance(a, 0, m.pitch, mut m.events)
+    two.advance(b, 1, m.pitch, mut m.events)
+    part(mut one, mut two, m.pitch, mut m.events)
+    if m.phase != Phase.Ready { m.ball.fly(mut one, mut two, m.pitch, mut m.events) }
     m.players = [one, two]
     if m.phase == Phase.Play {
-        if m.ball.in_goal() is .Some(side) {
+        if m.ball.in_goal(m.pitch) is .Some(side) {
             let who = 1 - side
             m.score[who.to_u64()] += 1
             m.scorer = who
             m.phase = .Goal
             m.t = 0.0
             m.events.add(.Goal, who, m.ball.x, m.ball.y, 1.0)
+            m.powers.pickup = NO_PICKUP
+            m.thaw()
         } else {
+            m.run_powers()
             m.break_apart()
             m.free_ball()
         }
@@ -147,6 +154,8 @@ fn Match.time_up(mut m: Match) {
 fn Match.finish(mut m: Match) {
     m.phase = .Over
     m.t = 0.0
+    m.powers.pickup = NO_PICKUP
+    m.thaw()
     m.events.add(.FullTime, m.leader(), MIDDLE, DROP_Y, 1.0)
 }
 

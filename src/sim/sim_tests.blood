@@ -8,7 +8,7 @@ fn heard(ev: Events, what: Happen) -> bool {
 }
 
 fn playing(seed: u64) -> Match {
-    let m = Match.new(seed, EVEN, EVEN)
+    let m = Match.new(seed, EVEN, EVEN, false)
     m.phase = .Play
     m.t = 0.0
     m
@@ -51,15 +51,15 @@ test "a full speed shot never passes through the crossbar" {
         m.ball = Ball.new(1300.0, 200.0 + i.to_f32() * 6.0)
         // Straight at the middle of the bar.
         let dx = VIEW_W - 60.0 - m.ball.x
-        let dy = bar_y(60.0) - m.ball.y
+        let dy = PLAIN_PITCH.bar_y(1, 60.0) - m.ball.y
         let d = std.f32.hypot(dx, dy)
         m.ball.vx = dx / d * 1800.0
         m.ball.vy = dy / d * 1800.0
-        let above = m.ball.y < bar_y(60.0) - 45.0
+        let above = m.ball.y < PLAIN_PITCH.bar_y(1, 60.0) - 45.0
         if above { from_above += 1 }
         for _ in 0..40 {
             m.step(0, 0)
-            if above && m.ball.x > VIEW_W - GOAL_DEPTH + BALL_R && m.ball.y >= bar_y(60.0) { wrong += 1 }
+            if above && m.ball.x > VIEW_W - GOAL_DEPTH + BALL_R && m.ball.y >= PLAIN_PITCH.bar_y(1, 60.0) { wrong += 1 }
         }
     }
     assert from_above > 5 && wrong == 0
@@ -193,12 +193,12 @@ test "a ball pressed over the line against a defender in the net is one goal" {
 
 test "it is a goal once more than half the ball is over the line" {
     let y = GROUND - BALL_R
-    assert Ball.new(GOAL_DEPTH + 2.0, y).in_goal() is .None
-    assert Ball.new(VIEW_W - GOAL_DEPTH - 2.0, y).in_goal() is .None
-    assert Ball.new(GOAL_DEPTH - 2.0, y).in_goal() is .Some(0)
-    assert Ball.new(VIEW_W - GOAL_DEPTH + 2.0, y).in_goal() is .Some(1)
+    assert Ball.new(GOAL_DEPTH + 2.0, y).in_goal(PLAIN_PITCH) is .None
+    assert Ball.new(VIEW_W - GOAL_DEPTH - 2.0, y).in_goal(PLAIN_PITCH) is .None
+    assert Ball.new(GOAL_DEPTH - 2.0, y).in_goal(PLAIN_PITCH) is .Some(0)
+    assert Ball.new(VIEW_W - GOAL_DEPTH + 2.0, y).in_goal(PLAIN_PITCH) is .Some(1)
     // Over the line but on top of the goal.
-    assert Ball.new(60.0, bar_y(60.0) - BALL_R - BAR_R).in_goal() is .None
+    assert Ball.new(60.0, PLAIN_PITCH.bar_y(1, 60.0) - BALL_R - BAR_R).in_goal(PLAIN_PITCH) is .None
 }
 
 test "a ball squeezed between two pushing players always gets away" {
