@@ -23,12 +23,12 @@ What there is to play: one player against the computer (three levels), two playe
 
 | | |
 |---|---|
-| On GitHub (https://github.com/mrdeecy/headheadfootball.git, branch `main`, commit `368a47e`, pushed on 2026-12-29 after the owner played it) | Phone controls, six pieces of music, the `assets` folder, stands and crowds, five more characters, two more stadiums, dances and fireworks, eight ball designs, bigger phone buttons, the complete white glow, the loading animation, no key note under the main menu, no "P" under pause, the star bubble with thirteen own powers that strike the rival, the three new losing animations, the owner's recordings (goal clip, stadium crowd, groan off the bar, winner's cheer), confetti over the whole pitch, lines that fit the defeat, arrows and Space shown to one player, King Rumble's lockdown, the HeadHead Cup with four bosses who take turns, names of one size on the scoreboard, fans who support one player with signs and faces, ball sounds from the owner's recording, an icon in the browser tab |
-| Finished, not on GitHub yet | King Rumble's lockdown no longer scores by itself, and King Rumble cannot walk through the gate. The gate lands with a thud that throws the rival (royal slam), and King Rumble kicks harder with a golden trail while it is down (royal shot) |
+| On GitHub (https://github.com/mrdeecy/headheadfootball.git, branch `main`, commit `ab6b025`, pushed on 2026-12-29 at the owner's word) | Phone controls, six pieces of music, the `assets` folder, stands and crowds, five more characters, two more stadiums, dances and fireworks, eight ball designs, bigger phone buttons, the complete white glow, the loading animation, no key note under the main menu, no "P" under pause, the star bubble with thirteen own powers that strike the rival, the three new losing animations, the owner's recordings (goal clip, stadium crowd, groan off the bar, winner's cheer), confetti over the whole pitch, lines that fit the defeat, arrows and Space shown to one player, King Rumble's lockdown that never scores by itself and stops both players, with the royal slam and the royal shot, the HeadHead Cup with four bosses who take turns, names of one size on the scoreboard, fans who support one player with signs and faces, ball sounds from the owner's recording, an icon in the browser tab |
+| Finished, not on GitHub yet | Nothing |
 | **In progress** | Nothing |
-| **Next step** | The owner plays King Rumble's new Castle Gate, and the rest of the game on the hosted page. Correct what they do not like. Push only after their word |
+| **Next step** | The owner plays the game on the hosted page. Correct what they do not like. Push only after their word |
 
-Everything else is committed and pushed (`368a47e`). Commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
+Everything is committed and pushed (`ab6b025`). Commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
 
 ---
 
@@ -704,31 +704,31 @@ After each: tests, pictures or measurements, this guide, `README.md` if players 
 
 ## 13. Change log
 
-Newest first. "Local" means not on GitHub yet. Everything below the first three entries went up in `368a47e`.
+Newest first. "Local" means not on GitHub yet. The first three entries went up in `ab6b025`, those below them in `368a47e` or earlier.
 
-- **2026-12-29, local:** King Rumble can no longer walk through their own gate. It stopped them only once a ball was behind it; now it stops both players for as long as it is down. The balance did not move, as the computer player always shot from outside.
-- **2026-12-29, local:** King Rumble's Castle Gate got a royal slam (the landing throws the rival away from their goal) and a royal shot (harder kicks with a golden trail while it is down). Won matches went from 50.4 / 54.0 / 49.4% to 49.6 / 55.1 / 52.9%, scored first after a star from 48 / 51 / 46% to 51 / 59 / 57%. A scene of it in sheets 124 and 125.
-- **2026-12-29, local:** King Rumble's Castle Gate locks the rival out and no longer scores by itself: a ball behind it moves by its own force, nobody can touch it, and the gate lifts on time. The computer defender then goes over the ball instead of pushing it in. `Ball.drawn_in` and `Ball.helped_in` are gone.
-- **2026-12-29, local:** an icon for the browser's tab: Rusty's head (`web/icon.svg`, `web/icon.png`), inside the page like everything else.
-- **2026-12-29, local:** five faults in the own powers, found by a review with random play: a drifting rival could hop off a flyer's head and leave the picture; a Blink into the air allowed a jump from there; a strike that waited could be cut short at once; with the same star on both sides the left player always won; a waiting Dance Loop already made DJ Loop faster. A locked-in ball now always scores within a second.
-- **2026-12-29, local:** fans who support one player: colors, wigs, names, signs, and four moods (`src/art/fans.blood`). They are drawn a part at a time, so kick-off no longer stutters, and need half the memory of the old crowd.
-- **2026-12-29, local:** the kicks, the ball on head or body and the ball on grass come from the owner's recording. The ball on a body had no sound before.
-- **2026-12-29, local:** the Dance Loop leads the rival out of the goal and makes DJ Loop quicker and stronger. King Rumble is slower and jumps lower, but kicks harder, and his gate stays 3 s. The picture now says more: a haze shows how far the Hot Ball burns, arrows how far Full Steam reaches, two balls the cannon shots left, "BALL LOCKED IN!" the lockdown, and every owner of a power stands on a ring.
-- **2026-12-28, local:** King Rumble's lockdown: a ball behind the gate goes in and counts. The Big Head Cup became the HeadHead Cup, and four bosses take turns in its final. All names on the scoreboard have one size. All own powers made stronger, with limits on holding a rival and a tool that measures what a star is worth.
-- **2026-12-28, local:** the tip "Playing alone?" is gone from How to Play. The names of the powers and the words over a struck rival have brighter colors (`bright_colour`).
-- **2026-12-28, local:** King Rumble, the thirteenth character, with the Castle Gate. Every own power now strikes the rival; Replay became Dance Loop.
-- **2026-12-28, local:** the line after a defeat fits the match (`src/verdict.blood`). A real crowd cheers the winner in place of the "yaaay". One player sees arrows and Space at kick-off, two players see both sets of keys.
-- **2026-12-28, local:** the owner's recordings of a stadium and of a groaning crowd replace the last computer-made crowd noise. The crowd rises with danger near a goal, in the last seconds and in golden goal (`src/stands.blood`); a shot on the bar gets one "oooo", unless it goes in.
-- **2026-12-28, local:** after a review: closed eyes show a line of lashes, a tall hat no longer covers the words on the trophy screen, the white outline on the setup screen stays clear of the next label, and the setup screen keeps the stadium picked there after a cup (`Game.home`).
-- **2026-12-28, local:** left and right (A / D) move between the sound and motion buttons, in the main menu and in the pause. Up and down still do too.
-- **2026-12-28, local:** this guide, `CLAUDE.md` and `tools/guide.mjs`.
-- **2026-12-28, local:** the white outline of a hovered button no longer pulses.
-- **2026-12-28, local:** confetti over the whole pitch.
-- **2026-12, local:** the owner's clip plays on goals, louder than everything else. The match ends with whistle, music and a "yaaay" in place of the hissing cheer. A limit after the compressor stops crackling when loud sounds meet. `tools/listen.mjs`.
-- **2026-12, local:** four losing animations. Backflip celebration made and removed again at the owner's wish.
-- **2026-12, local:** star bubble and an own power for each of the twelve characters, player cards show it, How to Play explains it, `tools/fair.mjs`.
-- **2026-12, local:** loading animation in place of the black square. No key note under the main menu, no "P" under pause.
-- **2026-12, local:** eight ball designs, bigger phone buttons, complete white glow.
-- **2026-12, local:** phone controls (Buttons and Swipe), five more pieces of music and the playlist, `assets` folder, stands and crowds, Pine Peaks and Skyline Deck, Chef Bisque, Cosmo, DJ Loop and Helga, shrink, high jump and goal shield, more celebrations and the stadium party.
+- **2026-12-29:** King Rumble can no longer walk through their own gate. It stopped them only once a ball was behind it; now it stops both players for as long as it is down. The balance did not move, as the computer player always shot from outside.
+- **2026-12-29:** King Rumble's Castle Gate got a royal slam (the landing throws the rival away from their goal) and a royal shot (harder kicks with a golden trail while it is down). Won matches went from 50.4 / 54.0 / 49.4% to 49.6 / 55.1 / 52.9%, scored first after a star from 48 / 51 / 46% to 51 / 59 / 57%. A scene of it in sheets 124 and 125.
+- **2026-12-29:** King Rumble's Castle Gate locks the rival out and no longer scores by itself: a ball behind it moves by its own force, nobody can touch it, and the gate lifts on time. The computer defender then goes over the ball instead of pushing it in. `Ball.drawn_in` and `Ball.helped_in` are gone.
+- **2026-12-29:** an icon for the browser's tab: Rusty's head (`web/icon.svg`, `web/icon.png`), inside the page like everything else.
+- **2026-12-29:** five faults in the own powers, found by a review with random play: a drifting rival could hop off a flyer's head and leave the picture; a Blink into the air allowed a jump from there; a strike that waited could be cut short at once; with the same star on both sides the left player always won; a waiting Dance Loop already made DJ Loop faster. A locked-in ball now always scores within a second.
+- **2026-12-29:** fans who support one player: colors, wigs, names, signs, and four moods (`src/art/fans.blood`). They are drawn a part at a time, so kick-off no longer stutters, and need half the memory of the old crowd.
+- **2026-12-29:** the kicks, the ball on head or body and the ball on grass come from the owner's recording. The ball on a body had no sound before.
+- **2026-12-29:** the Dance Loop leads the rival out of the goal and makes DJ Loop quicker and stronger. King Rumble is slower and jumps lower, but kicks harder, and his gate stays 3 s. The picture now says more: a haze shows how far the Hot Ball burns, arrows how far Full Steam reaches, two balls the cannon shots left, "BALL LOCKED IN!" the lockdown, and every owner of a power stands on a ring.
+- **2026-12-28:** King Rumble's lockdown: a ball behind the gate goes in and counts. The Big Head Cup became the HeadHead Cup, and four bosses take turns in its final. All names on the scoreboard have one size. All own powers made stronger, with limits on holding a rival and a tool that measures what a star is worth.
+- **2026-12-28:** the tip "Playing alone?" is gone from How to Play. The names of the powers and the words over a struck rival have brighter colors (`bright_colour`).
+- **2026-12-28:** King Rumble, the thirteenth character, with the Castle Gate. Every own power now strikes the rival; Replay became Dance Loop.
+- **2026-12-28:** the line after a defeat fits the match (`src/verdict.blood`). A real crowd cheers the winner in place of the "yaaay". One player sees arrows and Space at kick-off, two players see both sets of keys.
+- **2026-12-28:** the owner's recordings of a stadium and of a groaning crowd replace the last computer-made crowd noise. The crowd rises with danger near a goal, in the last seconds and in golden goal (`src/stands.blood`); a shot on the bar gets one "oooo", unless it goes in.
+- **2026-12-28:** after a review: closed eyes show a line of lashes, a tall hat no longer covers the words on the trophy screen, the white outline on the setup screen stays clear of the next label, and the setup screen keeps the stadium picked there after a cup (`Game.home`).
+- **2026-12-28:** left and right (A / D) move between the sound and motion buttons, in the main menu and in the pause. Up and down still do too.
+- **2026-12-28:** this guide, `CLAUDE.md` and `tools/guide.mjs`.
+- **2026-12-28:** the white outline of a hovered button no longer pulses.
+- **2026-12-28:** confetti over the whole pitch.
+- **2026-12:** the owner's clip plays on goals, louder than everything else. The match ends with whistle, music and a "yaaay" in place of the hissing cheer. A limit after the compressor stops crackling when loud sounds meet. `tools/listen.mjs`.
+- **2026-12:** four losing animations. Backflip celebration made and removed again at the owner's wish.
+- **2026-12:** star bubble and an own power for each of the twelve characters, player cards show it, How to Play explains it, `tools/fair.mjs`.
+- **2026-12:** loading animation in place of the black square. No key note under the main menu, no "P" under pause.
+- **2026-12:** eight ball designs, bigger phone buttons, complete white glow.
+- **2026-12:** phone controls (Buttons and Swipe), five more pieces of music and the playlist, `assets` folder, stands and crowds, Pine Peaks and Skyline Deck, Chef Bisque, Cosmo, DJ Loop and Helga, shrink, high jump and goal shield, more celebrations and the stadium party.
 - **`e3bccb1`:** four power-ups, the cup, pause button, full-width picture.
 - **`6c1e88a`:** first version: one and two players, eight characters, three stadiums; stuck ball in the goal fixed; name HeadHeadFootball.
