@@ -1,27 +1,67 @@
 /// The draw and its rules, with no screens involved.
 namespace thfc
 
-test "every draw holds all eight, with the boss in the other half" {
+/// Any boss but the one you play as.
+fn some_boss(who: u32, seed: u64) -> u32 { BOSSES[(next_turn(0, who, seed) - 1).to_u64()] }
+
+test "the four bosses take turns in the final, and nobody meets themselves there" {
     for who in 0..CAST {
+        for start in 0u32..5u32 {
+            let turn = start
+            let met: [u32; 13] = [0; 13]
+            let one_of_them = false
+            for k in 0..4 { if BOSSES[k] == who { one_of_them = true } }
+            // Twelve cups are three rounds of four bosses, or four rounds of three.
+            for k in 1u64..13u64 {
+                let before = turn
+                turn = next_turn(turn, who, k)
+                assert(turn >= 1 && turn <= 4 && turn != before)
+                let boss = BOSSES[(turn - 1).to_u64()]
+                assert(boss != who)
+                met[boss.to_u64()] += 1
+            }
+            for k in 0..4 {
+                let times = met[BOSSES[k].to_u64()]
+                assert(times == if BOSSES[k] == who { 0 } else if one_of_them { 4 } else { 3 })
+            }
+        }
+    }
+    // Without a turn to go by, each of them can be the first.
+    let first: [bool; 5] = [false; 5]
+    for seed in 0u64..8u64 { first[next_turn(0, 0, seed).to_u64()] = true }
+    assert(first[1] && first[2] && first[3] && first[4])
+    // A number that makes no sense is treated as no turn at all.
+    assert(next_turn(7, 0, 2) == next_turn(0, 0, 2))
+}
+
+test "every draw holds eight different players, with the boss in the other half" {
+    for who in 0..CAST {
+        let drawn: [bool; 13] = [false; 13]
         for seed in 1u64..40u64 {
-            let c = Cup.new(who, seed)
-            assert(c.live && c.first[0] == who)
-            for i in 0..CAST {
-                let seen: u32 = 0
-                for k in 0..8 { if c.first[k] == i { seen += 1 } }
-                assert(seen == 1)
+            let boss = some_boss(who, seed)
+            let c = Cup.new(who, boss, seed)
+            assert(c.live && c.boss == boss && c.first[0] == who)
+            let seen: [bool; 13] = [false; 13]
+            for k in 0..8 {
+                let i = c.first[k].to_u64()
+                assert(i < 13 && !seen[i])
+                seen[i] = true
+                drawn[i] = true
             }
             let far = false
-            for k in 4..8 { if c.first[k] == boss(who) { far = true } }
+            for k in 4..8 { if c.first[k] == boss { far = true } }
             assert(far)
         }
+        // Nobody is left out of every draw.
+        for i in 0..13 { assert(drawn[i]) }
     }
 }
 
 test "three wins take the cup, and the boss waits in the final" {
     for who in 0..CAST {
         for seed in 1u64..40u64 {
-            let c = Cup.new(who, seed)
+            let boss = some_boss(who, seed)
+            let c = Cup.new(who, boss, seed)
             assert(c.rival() == c.first[1])
             c.win(3, 1)
             assert(c.round == 1 && c.live && c.semis[0] == who && c.first_score[0] == 3)
@@ -33,7 +73,7 @@ test "three wins take the cup, and the boss waits in the final" {
             }
             assert(c.rival() == c.semis[1])
             c.win(2, 0)
-            assert(c.round == 2 && c.live && c.finals[0] == who && c.rival() == boss(who))
+            assert(c.round == 2 && c.live && c.finals[0] == who && c.rival() == boss)
             assert(c.finals[1] == c.semis[2] || c.finals[1] == c.semis[3])
             c.win(5, 4)
             assert(c.round == ROUNDS && !c.live && c.finals_score[0] == 5)

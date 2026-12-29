@@ -2,7 +2,12 @@
 /// passes key presses in and puts the drawing list and sounds on screen and in the speakers.
 Package {
     name: "thfc"
-    src: "src"
+    batches: [
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["src/*_tests.blood", "assets/*_tests.blood"] }
+        Batch { name: "sounds", include: ["assets/sounds/*.blood"] }
+        Batch { name: "celebrations", include: ["assets/celebrations/*.blood"] }
+        Batch { name: "game", include: ["src/*.blood"] }
+    ]
     entry: "thfc.root"
     deps: [
         Dep { name: "motion", caps: [] }

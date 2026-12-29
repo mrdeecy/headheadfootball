@@ -1,0 +1,503 @@
+/// The band that plays the music: a small mixer with its own instruments.
+///
+/// Every note is added straight into a buffer as long as one loop, and whatever rings past the end
+/// comes round to the start. That makes each loop seamless and keeps rendering quick.
+namespace thfc
+
+/// The loudness every track is brought to, in LUFS.
+const TRACK_LOUDNESS: f32 = -18.0
+/// No sample of a track goes past this.
+const TRACK_CEILING: f32 = 0.86
+const SR: f32 = 48000.0
+
+struct Band {
+    /// Interleaved stereo.
+    mix: Vec<f32>
+    /// What is also sent to the echo, mono.
+    wet: Vec<f32>
+    frames: u64
+    /// Frames in one sixteenth.
+    step: f32
+    swing: f32
+    /// How much of the next notes goes to the echo.
+    send: f32
+    rng: std.rand.Rng
+}
+
+fn band_frames(bpm: f32, bars: u32) -> u64 {
+    std.f32.round(bars.to_f32() * 16.0 * 60.0 * SR / (bpm * 4.0)).to_u64()
+}
+
+/// `swing` is how late every second sixteenth comes, as a share of a sixteenth.
+fn Band.new(bpm: f32, bars: u32, swing: f32, seed: u64) -> Band {
+    let frames = band_frames(bpm, bars)
+    Band {
+        mix: Vec.filled(frames * 2, 0.0),
+        wet: Vec.filled(frames, 0.0),
+        frames,
+        step: frames.to_f32() / (bars.to_f32() * 16.0),
+        swing,
+        send: 0.0,
+        rng: std.rand.seeded(seed),
+    }
+}
+
+/// The frame where sixteenth `s` of bar `bar` falls, with a little human looseness.
+fn Band.when(mut b: Band, bar: u64, s: u64) -> u64 {
+    let late: f32 = if s % 2 == 1 { b.swing } else { 0.0 }
+    let loose = if s % 4 == 0 { 0.0 } else { b.rng.range_f32(-90.0, 90.0) }
+    let at = (bar.to_f32() * 16.0 + s.to_f32() + late) * b.step + loose
+    std.f32.max(at, 0.0).to_u64() % b.frames
+}
+
+/// How long `n` sixteenths last, in seconds.
+fn Band.secs(b: Band, n: u64) -> f32 { n.to_f32() * b.step / SR }
+
+/// Adds one sample at frame `i`, which must be less than the loop's length.
+@inline
+fn Band.put(mut b: Band, i: u64, v: f32, l: f32, r: f32) {
+    b.mix[i * 2] = b.mix[i * 2] + v * l
+    b.mix[i * 2 + 1] = b.mix[i * 2 + 1] + v * r
+    b.wet[i] = b.wet[i] + v * b.send
+}
+
+// Reading the written parts. A lane is sixteen marks for one bar: a digit (1-9, a-f) starts a note,
+// `~` holds it, anything else is a rest.
+
+fn mark(c: u8) -> u32 {
+    let one: u8 = '1'
+    let nine: u8 = '9'
+    let ten: u8 = 'a'
+    let last: u8 = 'f'
+    if c >= one && c <= nine { return (c - one).to_u32() + 1 }
+    if c >= ten && c <= last { return (c - ten).to_u32() + 10 }
+    0
+}
+
+/// The note starting at sixteenth `s` of a lane (0 for none) and how many sixteenths it lasts.
+fn note_at(lane: str, s: u64) -> (u32, u64) {
+    let v = mark(lane.byte(s))
+    if v == 0 { return (0, 0) }
+    let n: u64 = 1
+    let hold: u8 = '~'
+    while s + n < 16 && lane.byte(s + n) == hold { n += 1 }
+    (v, n)
+}
+
+/// How hard a drum lane hits at sixteenth `s`: 0 to 1.
+fn hit_at(lane: str, s: u64) -> f32 { mark(lane.byte(s)).to_f32() / 9.0 }
+
+/// The pitch of a degree (1 is the root) of a seven-note scale.
+/// `tonic` is the MIDI number of degree 1; `dark` picks the scale: 0 major, 1 minor, 2 dorian.
+fn scale_hz(tonic: u32, dark: u32, degree: u32) -> f32 {
+    let major: [u32; 7] = [0, 2, 4, 5, 7, 9, 11]
+    let minor: [u32; 7] = [0, 2, 3, 5, 7, 8, 10]
+    let dorian: [u32; 7] = [0, 2, 3, 5, 7, 9, 10]
+    let d = (degree - 1).to_u64()
+    let semi = match dark { 0 => major[d % 7], 1 => minor[d % 7], _ => dorian[d % 7] }
+    midi_hz((tonic + semi + 12 * ((degree - 1) / 7)).to_f32())
+}
+
+fn midi_hz(note: f32) -> f32 { audio.midi_to_hz(note) }
+
+// Oscillators.
+
+/// A close and cheap sine of a phase from 0 to 1.
+@inline
+fn sine(phase: f32) -> f32 {
+    let x = 2.0 * phase - 1.0
+    let y = -4.0 * x * (1.0 - x.abs())
+    y * (0.775 + 0.225 * y.abs())
+}
+
+/// Rounds off the jump of a saw or pulse wave so it does not whine.
+@inline
+fn blep(t: f32, dt: f32) -> f32 {
+    if t < dt {
+        let u = t / dt
+        u + u - u * u - 1.0
+    } else if t > 1.0 - dt {
+        let u = (t - 1.0) / dt
+        u * u + u + u + 1.0
+    } else {
+        0.0
+    }
+}
+
+@inline
+fn wrap1(x: f32) -> f32 { if x >= 1.0 { x - 1.0 } else { x } }
+
+/// The sound of a synthesiser voice.
+@derive(Copy)
+struct Patch {
+    saw: f32 = 0.0
+    pulse: f32 = 0.0
+    tri: f32 = 0.0
+    sine: f32 = 0.0
+    /// Width of the pulse wave.
+    width: f32 = 0.5
+    /// A second saw, this much sharper as a share of the pitch.
+    detune: f32 = 0.0
+    attack: f32 = 0.005
+    decay: f32 = 0.2
+    sustain: f32 = 0.7
+    release: f32 = 0.05
+    /// Where the low-pass filter rests, in Hz, and how far above that a note starts.
+    cut: f32 = 4000.0
+    sweep: f32 = 0.0
+    /// How fast the filter falls back, in seconds.
+    fall: f32 = 0.1
+    res: f32 = 0.7
+    /// Depth of the vibrato as a share of the pitch.
+    vib: f32 = 0.0
+    drive: f32 = 0.0
+}
+
+/// Plays one synthesiser note.
+fn Band.synth(mut b: Band, at: u64, hz: f32, secs: f32, p: Patch, gain: f32, pan: f32) {
+    let held = (secs * SR).to_u64()
+    let total = held + (p.release * SR).to_u64()
+    let attack = std.f32.max(p.attack * SR, 1.0)
+    let release = std.f32.max(p.release * SR, 1.0)
+    let settle = std.f32.exp(-1.0 / (p.decay * SR))
+    let shut = std.f32.exp(-32.0 / (p.fall * SR))
+    let left = gain * (1.0 - pan)
+    let right = gain * (1.0 + pan)
+    let k = 1.0 / p.res
+    let phase = 0.0
+    let second = 0.37
+    let wobble = 0.0
+    let fade = 1.0
+    let open = 1.0
+    let a1 = 0.0
+    let a2 = 0.0
+    let a3 = 0.0
+    let ic1 = 0.0
+    let ic2 = 0.0
+    let env = 0.0
+    let inc = hz / SR
+    let i = at % b.frames
+    for n in 0..total {
+        if n % 32 == 0 {
+            let fc = std.f32.min(p.cut + p.sweep * open, 12000.0)
+            open *= shut
+            let w = fc * 0.5 / SR
+            let g = sine(w) / sine(w + 0.25)
+            a1 = 1.0 / (1.0 + g * (g + k))
+            a2 = g * a1
+            a3 = g * a2
+            if p.vib > 0.0 {
+                // The vibrato creeps in after the note has started.
+                let depth = p.vib * std.f32.smoothstep(0.12, 0.35, n.to_f32() / SR)
+                wobble = wrap1(wobble + 5.6 * 32.0 / SR)
+                inc = hz * (1.0 + depth * sine(wobble)) / SR
+            }
+        }
+        if n < held {
+            if n.to_f32() < attack {
+                env = n.to_f32() / attack
+            } else {
+                fade *= settle
+                env = p.sustain + (1.0 - p.sustain) * fade
+            }
+        } else {
+            env = std.f32.max(env - 1.0 / release, 0.0)
+        }
+        let v = 0.0
+        if p.saw > 0.0 {
+            v += p.saw * (2.0 * phase - 1.0 - blep(phase, inc))
+            if p.detune > 0.0 {
+                let step = inc * (1.0 + p.detune)
+                v += p.saw * (2.0 * second - 1.0 - blep(second, step))
+                second = wrap1(second + step)
+            }
+        }
+        if p.pulse > 0.0 {
+            let square: f32 = if phase < p.width { 1.0 } else { -1.0 }
+            v += p.pulse * (square + blep(phase, inc) - blep(wrap1(phase + 1.0 - p.width), inc) - (2.0 * p.width - 1.0))
+        }
+        if p.tri > 0.0 { v += p.tri * (1.0 - 4.0 * (phase - 0.5).abs()) }
+        if p.sine > 0.0 { v += p.sine * sine(phase) }
+        if p.drive > 0.0 { v = v * (1.0 + p.drive) / (1.0 + p.drive * v.abs()) }
+        let v3 = v - ic2
+        let v1 = a1 * ic1 + a2 * v3
+        let v2 = ic2 + a2 * ic1 + a3 * v3
+        ic1 = 2.0 * v1 - ic1
+        ic2 = 2.0 * v2 - ic2
+        b.put(i, v2 * env, left, right)
+        phase = wrap1(phase + inc)
+        i += 1
+        if i == b.frames { i = 0 }
+    }
+}
+
+/// Plucks a string: a burst of noise going round a delay line and losing its brightness.
+/// `bright` is 0 to 1, `ring` the seconds it takes to die away, `trem` a picking tremolo in Hz.
+fn Band.pluck(mut b: Band, at: u64, hz: f32, secs: f32, bright: f32, ring: f32, trem: f32, gain: f32, pan: f32) {
+    let soft = 0.5 - 0.35 * bright
+    let period = SR / hz
+    // The loop is the line, less the share taken from the next sample, plus what the tuner adds.
+    let len = std.f32.floor(period + soft - 0.1).to_u64()
+    let part = period + soft - len.to_f32()
+    let tune = (1.0 - part) / (1.0 + part)
+    let line: Vec<f32> = Vec.filled(len, 0.0)
+    let dull = 0.0
+    let mean = 0.0
+    for i in 0..len {
+        dull += (b.rng.range_f32(-1.0, 1.0) - dull) * (0.25 + 0.75 * bright)
+        line[i] = dull
+        mean += dull
+    }
+    // Picked a fifth of the way along, and with no steady push to one side.
+    mean /= len.to_f32()
+    let pick = len / 5 + 1
+    let first = line.clone()
+    for i in 0..len { line[i] = first[i] - mean - 0.6 * (first[(i + pick) % len] - mean) }
+    let keep = std.f32.exp(-6.9 * period / (ring * SR))
+    let held = (secs * SR).to_u64()
+    let total = held + 1440
+    let left = gain * (1.0 - pan)
+    let right = gain * (1.0 + pan)
+    let r: u64 = 0
+    let last_in = 0.0
+    let last_out = 0.0
+    let i = at % b.frames
+    for n in 0..total {
+        let out = line[r]
+        let next = if r + 1 == len { 0 } else { r + 1 }
+        let low = (1.0 - soft) * out + soft * line[next]
+        let y = tune * low + last_in - tune * last_out
+        last_in = low
+        last_out = y
+        line[r] = y * keep
+        r = next
+        let env: f32 = if n < held { 1.0 } else { (total - n).to_f32() / 1440.0 }
+        let shake: f32 = if trem > 0.0 {
+            let c = std.f32.fract(n.to_f32() * trem / SR)
+            0.45 + 0.55 * std.f32.min(c * 12.0, 1.0) * (1.0 - 0.6 * c)
+        } else {
+            1.0
+        }
+        b.put(i, out * env * shake * std.f32.min(n.to_f32() / 64.0, 1.0), left, right)
+        i += 1
+        if i == b.frames { i = 0 }
+    }
+}
+
+// Drums and other things that are struck.
+
+/// A drum skin: a sine that drops from `high` to `low` Hz. `drive` adds the harmonics that let a
+/// small speaker be heard, and `tap` the click of the beater.
+fn Band.thump(mut b: Band, at: u64, high: f32, low: f32, drop: f32, decay: f32, drive: f32, tap: f32, gain: f32, pan: f32) {
+    let total = (decay * 4.0 * SR).to_u64()
+    let fall = std.f32.exp(-1.0 / (drop * SR))
+    let die = std.f32.exp(-1.0 / (decay * SR))
+    let left = gain * (1.0 - pan)
+    let right = gain * (1.0 + pan)
+    let bend = 1.0
+    let env = 1.0
+    let phase = 0.0
+    let i = at % b.frames
+    for n in 0..total {
+        let v = sine(phase)
+        if drive > 0.0 { v = v * (1.0 + drive) / (1.0 + drive * v.abs()) }
+        v *= env
+        if n < 140 { v += tap * b.rng.range_f32(-1.0, 1.0) * (1.0 - n.to_f32() / 140.0) }
+        // No click where the sound begins or ends.
+        v *= std.f32.min(n.to_f32() / 48.0, 1.0) * std.f32.min((total - n).to_f32() / 960.0, 1.0)
+        b.put(i, v, left, right)
+        phase = wrap1(phase + (low + (high - low) * bend) / SR)
+        bend *= fall
+        env *= die
+        i += 1
+        if i == b.frames { i = 0 }
+    }
+}
+
+/// A burst of noise between `from` and `to` Hz: snares, hats, claps, shakers and cymbals.
+fn Band.hiss(mut b: Band, at: u64, attack: f32, decay: f32, from: f32, to: f32, gain: f32, pan: f32) {
+    let rise = std.f32.max(attack * SR, 24.0)
+    let total = (rise + decay * 4.5 * SR).to_u64()
+    let die = std.f32.exp(-1.0 / (decay * SR))
+    let below = std.f32.min(from * std.f32.TAU / SR, 0.9)
+    let above = std.f32.min(to * std.f32.TAU / SR, 0.9)
+    let left = gain * (1.0 - pan)
+    let right = gain * (1.0 + pan)
+    let base = 0.0
+    let base2 = 0.0
+    let top = 0.0
+    let top2 = 0.0
+    let env = 1.0
+    let i = at % b.frames
+    for n in 0..total {
+        let x = b.rng.range_f32(-1.0, 1.0)
+        base += (x - base) * below
+        let high = x - base
+        base2 += (high - base2) * below
+        top += (high - base2 - top) * above
+        top2 += (top - top2) * above
+        let lift = if n.to_f32() < rise {
+            n.to_f32() / rise
+        } else {
+            env *= die
+            env
+        }
+        b.put(i, top2 * lift * std.f32.min((total - n).to_f32() / 480.0, 1.0), left, right)
+        i += 1
+        if i == b.frames { i = 0 }
+    }
+}
+
+/// Struck metal or wood: two tones that are not in tune with each other.
+fn Band.clank(mut b: Band, at: u64, hz: f32, ratio: f32, decay: f32, gain: f32, pan: f32) {
+    let total = (decay * 4.5 * SR).to_u64()
+    let die = std.f32.exp(-1.0 / (decay * SR))
+    let left = gain * (1.0 - pan)
+    let right = gain * (1.0 + pan)
+    let one = 0.0
+    let two = 0.0
+    let env = 1.0
+    let i = at % b.frames
+    for n in 0..total {
+        let v = sine(one) + 0.6 * sine(two) + 0.2 * sine(wrap1(one * 2.0))
+        let edge = std.f32.min(n.to_f32() / 48.0, 1.0) * std.f32.min((total - n).to_f32() / 480.0, 1.0)
+        b.put(i, v * env * edge, left, right)
+        one = wrap1(one + hz / SR)
+        two = wrap1(two + hz * ratio / SR)
+        env *= die
+        i += 1
+        if i == b.frames { i = 0 }
+    }
+}
+
+fn Band.kick(mut b: Band, at: u64, gain: f32) { b.thump(at, 170.0, 52.0, 0.022, 0.11, 1.4, 0.35, gain, 0.0) }
+
+fn Band.snare(mut b: Band, at: u64, gain: f32) {
+    b.hiss(at, 0.0, 0.055, 700.0, 6500.0, gain * 0.9, 0.03)
+    b.thump(at, 260.0, 185.0, 0.02, 0.045, 0.3, 0.0, gain * 0.6, 0.03)
+}
+
+fn Band.clap(mut b: Band, at: u64, gain: f32) {
+    b.hiss(at, 0.0, 0.008, 800.0, 3200.0, gain, -0.1)
+    b.hiss(at + 560, 0.0, 0.008, 800.0, 3200.0, gain * 0.9, 0.12)
+    b.hiss(at + 1150, 0.0, 0.07, 700.0, 2800.0, gain, 0.0)
+}
+
+fn Band.hat(mut b: Band, at: u64, decay: f32, gain: f32, pan: f32) {
+    b.hiss(at, 0.0, decay, 5500.0, 9500.0, gain, pan)
+}
+
+/// A short echo that goes round the loop, so that it has no beginning or end.
+fn Band.echo(mut b: Band, delay: u64, again: f32, tone: f32, level: f32) {
+    let left: Vec<f32> = Vec.filled(delay, 0.0)
+    let right: Vec<f32> = Vec.filled(delay + 331, 0.0)
+    let dl = 0.0
+    let dr = 0.0
+    let a: u64 = 0
+    let c: u64 = 0
+    // Start a second early, so the echoes of the end are already sounding at the start.
+    let early = std.num.min(b.frames, 96000)
+    let i = b.frames - early
+    for n in 0..(early + b.frames) {
+        let x = b.wet[i]
+        let l = left[a]
+        let r = right[c]
+        dl += (l - dl) * tone
+        dr += (r - dr) * tone
+        left[a] = x + dr * again
+        right[c] = x + dl * again
+        a = if a + 1 == delay { 0 } else { a + 1 }
+        c = if c + 1 == delay + 331 { 0 } else { c + 1 }
+        if n >= early {
+            b.mix[i * 2] = b.mix[i * 2] + l * level
+            b.mix[i * 2 + 1] = b.mix[i * 2 + 1] + r * level
+        }
+        i += 1
+        if i == b.frames { i = 0 }
+    }
+}
+
+// Mastering.
+
+/// A two-pole filter section.
+@derive(Copy)
+struct Section {
+    b0: f32
+    b1: f32
+    b2: f32
+    a1: f32
+    a2: f32
+    x1: f32 = 0.0
+    x2: f32 = 0.0
+    y1: f32 = 0.0
+    y2: f32 = 0.0
+}
+
+@inline
+fn Section.step(mut s: Section, x: f32) -> f32 {
+    let y = s.b0 * x + s.b1 * s.x1 + s.b2 * s.x2 - s.a1 * s.y1 - s.a2 * s.y2
+    s.x2 = s.x1
+    s.x1 = x
+    s.y2 = s.y1
+    s.y1 = y
+    y
+}
+
+/// How loud a stereo loop sounds, in LUFS: the ear's weighting of ITU-R BS.1770, without gating.
+fn loudness(mix: [f32]) -> f32 {
+    let total: f64 = 0.0
+    for side in 0..2 {
+        let shelf = Section { b0: 1.5351249, b1: -2.6916962, b2: 1.1983928, a1: -1.6906593, a2: 0.7324808 }
+        let low_cut = Section { b0: 1.0, b1: -2.0, b2: 1.0, a1: -1.9900475, a2: 0.9900723 }
+        let sum: f64 = 0.0
+        let frames = mix.len() / 2
+        for i in 0..frames {
+            let y = low_cut.step(shelf.step(mix[i * 2 + side]))
+            sum += (y * y).to_f64()
+        }
+        total += sum / frames.to_f64()
+    }
+    -0.691 + 3.0103 * std.f32.log2(total.to_f32() + 1.0e-12)
+}
+
+/// Holds a sample under the ceiling, bending gently from a little below it.
+@inline
+fn soft_limit(x: f32) -> f32 {
+    let knee: f32 = 0.55
+    let over = x.abs() - knee
+    if over <= 0.0 { return x }
+    let room = TRACK_CEILING - knee
+    x.signum() * (knee + room * over / (room + over))
+}
+
+/// Takes out rumble and fizz, then brings the loop to the loudness all tracks share.
+fn Band.master(move b: Band) -> audio.Buffer {
+    let frames = b.frames
+    for side in 0..2 {
+        let low = 0.0
+        let top = 0.0
+        let bass = 0.0
+        let body = 0.0
+        // Once over the end first, so the filters are already moving at the start of the loop.
+        let i = frames - 9600
+        for n in 0..(9600 + frames) {
+            let x = b.mix[i * 2 + side]
+            low += (x - low) * 0.0052
+            top += (x - low - top) * 0.74
+            // Less weight below 200 Hz and more above 2 kHz, so that a phone speaker gets the tune.
+            bass += (top - bass) * 0.025
+            let lean = top - 0.45 * bass
+            body += (lean - body) * 0.28
+            if n >= 9600 { b.mix[i * 2 + side] = lean + 0.4 * (lean - body) }
+            i += 1
+            if i == frames { i = 0 }
+        }
+    }
+    let gain = std.f32.exp((TRACK_LOUDNESS - loudness(b.mix)) * 0.11512925)
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    for i in 0..(frames * 2) { out[i] = soft_limit(b.mix[i] * gain) }
+    // The limiter takes a little away from the peaks; give it back.
+    let again = std.f32.exp((TRACK_LOUDNESS - loudness(out)) * 0.11512925)
+    for i in 0..(frames * 2) { out[i] = soft_limit(b.mix[i] * gain * again) }
+    audio.Buffer { sample_rate: audio.SR, samples: out }
+}

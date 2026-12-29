@@ -36,7 +36,7 @@ pub fn draw_trophy(mut p: Pen) {
     p.save()
     p.shift(0.0, -222.0)
     p.zoom(1.5, 1.5)
-    draw_ball(mut p, 0.2)
+    draw_ball(mut p, CLASSIC_BALL, 0.2)
     p.restore()
     // The bowl.
     p.begin()

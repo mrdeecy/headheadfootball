@@ -1,0 +1,315 @@
+/// What the stadium throws in the air: paper from a row of cannons along the pitch, and more of it
+/// falling from above.
+///
+/// Every piece is worked out from the time since its blast, so only the blasts are stored.
+namespace thfc
+
+const BLASTS: u64 = 5
+/// Cannons in the first volley, from goal to goal. The second fires from the spaces between them.
+const CANNONS: u32 = 8
+const FIRST_X: f32 = 90.0
+const CANNON_GAP: f32 = (VIEW_W - 180.0) / 7.0
+/// Pieces from each cannon in the first volley and in the second, and how many fall from above.
+const EACH_FIRST: f32 = 32.0
+const EACH_SECOND: f32 = 16.0
+const FALLING: f32 = 150.0
+const CALM_FALLING: f32 = 70.0
+const SECOND_VOLLEY: f32 = 0.4
+/// Seconds the paper stays when nothing sweeps it away, and seconds it takes to shrink to nothing.
+const LIFE: f32 = 6.5
+const SHRINK: f32 = 0.45
+/// A blast this close on the heels of another is thinner, so that the two together stay affordable.
+const CLOSE: f32 = 2.5
+const ENCORE: f32 = 0.55
+/// Where blast follows blast the grass would be buried, so only one piece in this many stays on it,
+/// and no longer than this.
+const KEPT: u32 = 4
+const REST: f32 = 0.8
+/// Pieces shallower than this lie, and fly, behind the players.
+const BEHIND: f32 = 0.33
+/// How many pieces share one fill.
+const PER_FILL: u32 = 8
+
+@repr(C)
+@derive(Copy)
+pub struct Blast {
+    /// Seconds since it went off; less than none when there is no blast.
+    age: f32
+    /// The age at which its pieces start to shrink away.
+    ends: f32
+    seed: u32
+    shirt: u32
+    trim: u32
+    /// How much of a full blast it is.
+    share: f32
+    /// The age from which paper on the grass is cleared, so that later blasts have room to land.
+    thins: f32
+}
+
+const NO_BLAST: Blast = Blast { age: -1.0, ends: 0.0, seed: 0, shirt: 0, trim: 0, share: 0.0, thins: 0.0 }
+
+/// The paper in the air and on the grass.
+@repr(C)
+@derive(Copy)
+pub struct Confetti {
+    blasts: [Blast; 5]
+    next: u32
+}
+
+pub const NO_CONFETTI: Confetti = Confetti { blasts: [NO_BLAST; 5], next: 0 }
+
+@repr(u32)
+@derive(Copy, Eq, Show)
+enum Cut {
+    Square
+    Disc
+    Curl
+}
+
+/// One piece of paper as it is at one moment.
+@repr(C)
+@derive(Copy)
+struct Scrap {
+    x: f32
+    y: f32
+    /// Half its length, and how far round it has tumbled: 1 is flat to the eye, 0 edge on, and
+    /// less than that shows the back.
+    size: f32
+    flip: f32
+    turn: f32
+    /// How far a curl is bent, sideways.
+    bend: f32
+    cut: Cut
+    /// 0 and 1 are the scorer's colours, 2 gold and 3 white.
+    colour: u32
+    /// The height of the grass it will lie on.
+    floor: f32
+}
+
+/// Celebrates a goal at one end of the pitch.
+pub fn Fx.party(mut f: Fx, kit: Kit) {
+    let seed = f.roll(0.0, 1000000.0).to_u32()
+    f.paper.start(kit, seed)
+}
+
+fn Confetti.start(mut c: Confetti, kit: Kit, seed: u32) {
+    let share: f32 = 1.0
+    let thins = LIFE
+    for i in 0..BLASTS {
+        if c.blasts[i].age < 0.0 { continue }
+        if c.blasts[i].age < CLOSE { share = ENCORE }
+        c.blasts[i].thins = std.f32.min(c.blasts[i].thins, c.blasts[i].age)
+        thins = 0.0
+    }
+    c.blasts[c.next.to_u64()] = Blast {
+        age: 0.0, ends: LIFE, seed, shirt: kit.shirt, trim: kit.trim, share, thins,
+    }
+    c.next = (c.next + 1) % BLASTS.to_u32()
+}
+
+fn Confetti.advance(mut c: Confetti, dt: f32) {
+    for i in 0..BLASTS {
+        if c.blasts[i].age < 0.0 { continue }
+        c.blasts[i].age += dt
+        if c.blasts[i].age >= c.blasts[i].ends + SHRINK { c.blasts[i] = NO_BLAST }
+    }
+}
+
+/// Makes everything that is out start to shrink away within `wait` seconds.
+fn Confetti.sweep(mut c: Confetti, wait: f32) {
+    for i in 0..BLASTS {
+        if c.blasts[i].age >= 0.0 { c.blasts[i].ends = std.f32.min(c.blasts[i].ends, c.blasts[i].age + wait) }
+    }
+}
+
+/// How many pieces leave the cannons in each volley, and how many there are in all.
+fn Blast.counts(b: Blast, calm: bool) -> (u32, u32, u32) {
+    if calm { return (0, 0, (CALM_FALLING * b.share).to_u32()) }
+    let first = (EACH_FIRST * b.share).to_u32() * CANNONS
+    let second = first + (EACH_SECOND * b.share).to_u32() * (CANNONS - 1)
+    (first, second, second + (FALLING * b.share).to_u32())
+}
+
+/// Spreads item `i` evenly over 0 to 1, however many there are.
+fn spread(i: u32, step: f32, from: f32) -> f32 {
+    let v = i.to_f32() * step + from
+    v - std.f32.floor(v)
+}
+
+/// How deep into the picture piece `i` flies: 0 is the furthest and smallest, 1 the nearest.
+fn Blast.depth(b: Blast, i: u32) -> f32 { spread(i, 0.754878, (b.seed % 997).to_f32() / 997.0) }
+
+/// Piece `i` of a blast now. `margin` is how far past the goals the picture reaches. Nothing until
+/// the piece has been thrown.
+fn Blast.scrap(b: Blast, i: u32, margin: f32, calm: bool) -> Option<Scrap> {
+    let (first, second, _) = b.counts(calm)
+    let depth = b.depth(i)
+    let floor = GROUND - 52.0 + 164.0 * depth
+    let r = std.rand.seeded(b.seed.to_u64() * 7919 + i.to_u64())
+    let cut: Cut = if i % 9 == 4 { .Curl } else if i % 4 == 1 { .Disc } else { .Square }
+    let size = r.range_f32(9.0, 14.0) * (0.65 + 0.9 * depth)
+    let phase = r.range_f32(0.0, std.f32.TAU)
+    let beat = r.range_f32(2.6, 5.0)
+    let reach = r.range_f32(16.0, 46.0) * (if calm { 0.4 } else { 1.0 })
+    let tumble = if calm { r.range_f32(1.0, 2.2) } else { r.range_f32(5.0, 13.0) }
+    let roll = r.range_f32(-2.2, 2.2) * (if calm { 0.3 } else { 1.0 })
+    let lean = r.unit_f32()
+    let lift = r.unit_f32()
+    // Where the paper is `u` seconds after it was thrown, before the air makes it sway.
+    let u: f32 = 0.0
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    let lands: f32 = 0.0
+    if i < second {
+        let late = i >= first
+        let n = if late { CANNONS - 1 } else { CANNONS }
+        let at = if late { i - first } else { i }
+        u = b.age - (if late { SECOND_VOLLEY } else { 0.0 }) - r.range_f32(0.0, 0.07)
+        if u <= 0.0 { return .None }
+        let from = FIRST_X + CANNON_GAP * ((at % n).to_f32() + (if late { 0.5 } else { 0.0 }))
+        // Each cannon's pieces are spread over its fan, which is wider the higher it goes.
+        let j = at / n
+        let high = spread(j, 0.618034, r.unit_f32() * 0.12)
+        let side = spread(j, 0.414214, lean * 0.2) * 2.0 - 1.0
+        let to_x = from + side * (110.0 + 250.0 * high)
+        let to_y = 540.0 - 710.0 * std.f32.pow(high, 0.95)
+        // The air soon stops it, and then it floats down.
+        let drag = r.range_f32(2.7, 5.6)
+        let sink = r.range_f32(150.0, 300.0)
+        lands = (floor - to_y) / sink + 1.0 / drag
+        let t = std.f32.min(u, lands)
+        let gone = 1.0 - std.f32.exp(-drag * t)
+        x = from + (to_x - from) * gone
+        y = GROUND - 4.0 + (to_y - GROUND + 4.0) * gone + sink * (t - gone / drag)
+    } else {
+        let j = i - second
+        let (_, _, all) = b.counts(calm)
+        // They come one after another, each somewhere else across the width.
+        u = b.age - j.to_f32() / (all - second).to_f32() * (if calm { 1.2 } else { 2.9 })
+        if u <= 0.0 { return .None }
+        let sink = if calm { r.range_f32(165.0, 210.0) } else { r.range_f32(190.0, 340.0) }
+        // With less motion some start lower down, or few would reach the grass before the kick-off.
+        let top: f32 = if calm { -30.0 + 400.0 * lift } else { -100.0 - 40.0 * lift }
+        lands = (floor - top) / sink
+        x = -margin + (VIEW_W + 2.0 * margin) * spread(j, 0.618034, lean * 0.03)
+        y = top + sink * std.f32.min(u, lands)
+    }
+    let t = std.f32.min(u, lands)
+    let loose = std.f32.smoothstep(0.15, 0.9, t)
+    let down = std.f32.smoothstep(lands - 0.3, lands, u)
+    x += std.f32.sin(beat * t + phase) * reach * loose
+    y += std.f32.sin(2.0 * beat * t + 2.0 * phase) * reach * (if calm { 0.1 } else { 0.3 }) * loose * (1.0 - down)
+    // Lying on the grass it is seen at a slant.
+    let lie: f32 = if i % 2 == 0 { 0.5 } else { -0.5 }
+    let flip = std.f32.lerp(std.f32.cos(tumble * t + phase), lie, down)
+    let turn = phase * 3.0 + roll * t + 0.6 * std.f32.sin(beat * t + phase) * loose
+    let bend = std.f32.sin((if calm { 2.0 } else { 8.0 }) * t + phase)
+    let small = 1.0 - std.f32.smoothstep(b.ends, b.ends + SHRINK, b.age)
+    // Cleared off the grass, if this blast is one of several.
+    let gone = std.f32.max(b.age - u + lands, b.thins) + (if i % KEPT == 0 { REST } else { 0.0 })
+    small *= 1.0 - std.f32.smoothstep(gone, gone + SHRINK, b.age)
+    // Those starting in mid air come into view gently.
+    if calm { small *= std.f32.smoothstep(0.0, 0.5, u) }
+    .Some(Scrap {
+        x, y: std.f32.min(y, floor), size: size * small, flip, turn, bend, cut, colour: (i + i / 8) % 4, floor,
+    })
+}
+
+/// Draws the paper behind the players, or the paper in front of them. Pieces of one colour are
+/// filled a few at a time: a fill each is slow, and so is one shape as wide as the pitch.
+pub fn Fx.draw_paper(f: Fx, mut p: Pen, front: bool) {
+    // Only the widest windows show the scenery past the goals.
+    let margin: f32 = if f.near >= NEAREST - 0.01 { 270.0 } else { 40.0 }
+    for i in 0..BLASTS { if f.paper.blasts[i].age >= 0.0 { f.paper.blasts[i].draw(mut p, front, margin, f.calm) } }
+}
+
+priv fn Blast.draw(b: Blast, mut p: Pen, front: bool, margin: f32, calm: bool) {
+    let (_, _, all) = b.counts(calm)
+    let out = Vec<Scrap>.with_capacity(all.to_u64())
+    for i in 0..all {
+        if (b.depth(i) >= BEHIND) != front { continue }
+        if b.scrap(i, margin, calm) is .Some(s) { if s.size > 0.2 { out.push(s) } }
+    }
+    if front && !calm && b.age < 0.2 { draw_muzzles(mut p, b.age / 0.2) }
+    for colour in 0..4 {
+        let rgb: u32 = match colour { 0 => b.shirt, 1 => b.trim, 2 => 0xFFD23E, _ => WHITE }
+        // Further off, a little dimmer.
+        let lit = if front { paper_colour(rgb) } else { darker(paper_colour(rgb), 0.07) }
+        for back in [false, true] {
+            let ink = if back { darker(lit, if colour == 3 { 0.14 } else { 0.2 }) } else { lit }
+            let held: u32 = 0
+            for k in 0..out.len() {
+                let s = out[k]
+                if s.colour != colour || (s.flip < 0.0) != back { continue }
+                if held == 0 { p.begin() }
+                cut_out(mut p, s)
+                held += 1
+                if held == PER_FILL {
+                    p.fill(ink)
+                    held = 0
+                }
+            }
+            if held > 0 { p.fill(ink) }
+        }
+    }
+}
+
+/// A colour as paper shows it: a near-black shirt is lifted, or its pieces would look like dirt.
+fn paper_colour(rgb: u32) -> u32 {
+    if (rgb >> 16) + ((rgb >> 8) & 255) + (rgb & 255) < 210 { lighter(rgb, 0.22) } else { rgb }
+}
+
+/// Adds one piece to the shape being built. All go round the same way, so that pieces which overlap
+/// do not make holes in each other.
+fn cut_out(mut p: Pen, s: Scrap) {
+    let (sn, cs) = std.f32.sin_cos(s.turn)
+    let thin = std.f32.max(s.flip.abs(), 0.12)
+    match s.cut {
+        .Square => {
+            let ax = cs * s.size * 0.8
+            let ay = sn * s.size * 0.8
+            let bx = -sn * s.size * thin
+            let by = cs * s.size * thin
+            p.at(s.x - ax - bx, s.y - ay - by)
+            p.line(s.x + ax - bx, s.y + ay - by)
+            p.line(s.x + ax + bx, s.y + ay + by)
+            p.line(s.x - ax + bx, s.y - ay + by)
+        }
+        .Disc => {
+            let r = s.size * 0.88
+            p.at(s.x + cs * r, s.y + sn * r)
+            p.arc(s.x, s.y, r, r * thin, s.turn, 0.0, std.f32.TAU)
+        }
+        .Curl => {
+            // A ribbon bent into an S, twisting as it tumbles.
+            let long = s.size * 2.3
+            let w = s.size * (0.16 + 0.22 * thin)
+            let ax = cs * long
+            let ay = sn * long
+            let kx = -sn * s.size * 1.3 * s.bend
+            let ky = cs * s.size * 1.3 * s.bend
+            let nx = -sn * w
+            let ny = cs * w
+            let x = s.x
+            let y = s.y
+            p.at(x - ax - nx, y - ay - ny)
+            p.quad(x - ax * 0.5 + kx - nx, y - ay * 0.5 + ky - ny, x - nx, y - ny)
+            p.quad(x + ax * 0.5 - kx - nx, y + ay * 0.5 - ky - ny, x + ax - nx, y + ay - ny)
+            p.line(x + ax + nx, y + ay + ny)
+            p.quad(x + ax * 0.5 - kx + nx, y + ay * 0.5 - ky + ny, x + nx, y + ny)
+            p.quad(x - ax * 0.5 + kx + nx, y - ay * 0.5 + ky + ny, x - ax + nx, y - ay + ny)
+        }
+    }
+}
+
+/// The flash at the mouth of each cannon.
+fn draw_muzzles(mut p: Pen, k: f32) {
+    p.begin()
+    for i in 0..CANNONS {
+        let x = FIRST_X + CANNON_GAP * i.to_f32()
+        let r = 18.0 + 40.0 * k
+        p.at(x + r, GROUND - 4.0)
+        p.arc(x, GROUND - 4.0, r, r * 0.7, 0.0, 0.0, std.f32.TAU)
+    }
+    p.glaze(0xFFF3C0, 0.8 * (1.0 - k))
+}

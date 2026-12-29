@@ -16,13 +16,15 @@ pub struct Face {
     pub look_y: f32
     /// Above a half, the eyes squeeze shut with joy.
     pub glee: f32
+    /// Above a half, they are screwed up tight instead.
+    pub wince: f32
     /// How far loose hair has swung.
     pub sway_x: f32
     pub sway_y: f32
 }
 
 pub const CALM: Face = Face {
-    smile: 0.5, open: 0.0, eye: 1.0, brow: 0.0, look_x: 0.4, look_y: 0.0, glee: 0.0, sway_x: 0.0, sway_y: 0.0,
+    smile: 0.5, open: 0.0, eye: 1.0, brow: 0.0, look_x: 0.4, look_y: 0.0, glee: 0.0, wince: 0.0, sway_x: 0.0, sway_y: 0.0,
 }
 
 @derive(Copy)
@@ -69,6 +71,204 @@ fn skull(mut p: Pen, top: f32, jaw: f32) {
     p.cubic(-jaw, 56.0, -57.0, 34.0, -57.0, -2.0)
     p.cubic(-57.0, -34.0, -top, -56.0, 0.0, -56.0)
     p.close()
+}
+
+/// One lock of hair or one feeler, from its root through a bend to its tip.
+fn strand(mut p: Pen, root: Peak, bend: Peak, tip: Peak, w: f32, rgb: u32) {
+    p.begin()
+    p.at(root.x, root.y)
+    p.quad(bend.x, bend.y, tip.x, tip.y)
+    p.stroke(INK, w + 5.0)
+    p.stroke(rgb, w - 4.0)
+}
+
+/// A braid hanging from `(x, y)`, which swings more towards its end.
+fn braid(mut p: Pen, x: f32, y: f32, hair: u32, sx: f32, sy: f32) {
+    let list: [Blob; 4] = [
+        blob(x, y, 13.0), blob(x - 3.0 + sx * 0.25, y + 16.0 + sy * 0.2, 12.5),
+        blob(x - 4.0 + sx * 0.6, y + 31.0 + sy * 0.5, 11.5), blob(x - 3.0 + sx, y + 45.0 + sy * 0.8, 9.5),
+    ]
+    // The tuft, the braid, then the tie round it.
+    p.begin()
+    p.at(x - 7.0 + sx, y + 51.0 + sy * 0.8)
+    p.quad(x - 10.0 + sx * 1.2, y + 62.0 + sy, x - 2.0 + sx * 1.3, y + 71.0 + sy)
+    p.quad(x + 6.0 + sx * 1.2, y + 62.0 + sy, x + 2.0 + sx, y + 51.0 + sy * 0.8)
+    p.close()
+    p.fill(hair)
+    p.stroke(INK, 5.0)
+    for b in list { p.dot(b.x, b.y, b.r + 2.6, INK) }
+    for b in list {
+        p.dot(b.x, b.y, b.r - 2.2, hair)
+        p.begin()
+        p.at(b.x - b.r * 0.7, b.y - 2.0)
+        p.quad(b.x, b.y + 6.0, b.x + b.r * 0.7, b.y - 2.0)
+        p.trace(darker(hair, 0.35), 0.8, 2.6)
+    }
+    p.begin()
+    p.at(x - 11.0 + sx, y + 52.0 + sy * 0.8)
+    p.line(x + 6.0 + sx, y + 52.0 + sy * 0.8)
+    p.stroke(INK, 11.0)
+    p.stroke(0xE8483F, 5.5)
+}
+
+/// The King's beard: three broad locks, each held in a gold ring.
+fn royal_beard(mut p: Pen, hair: u32, sx: f32, sy: f32) {
+    p.begin()
+    p.at(-27.0, 14.0)
+    p.cubic(-42.0, 20.0, -48.0, 33.0, -41.0 + sx * 0.3, 45.0)
+    p.quad(-38.0 + sx * 0.5, 54.0, -28.0 + sx * 0.8, 60.0 + sy * 0.5)
+    p.quad(-19.0 + sx * 0.5, 59.0, -12.0 + sx * 0.4, 54.0)
+    p.quad(-7.0 + sx * 0.6, 64.0, 11.0 + sx, 71.0 + sy * 0.6)
+    p.quad(25.0 + sx * 0.6, 65.0, 29.0 + sx * 0.4, 54.0)
+    p.quad(37.0 + sx * 0.5, 61.0, 47.0 + sx * 0.8, 59.0 + sy * 0.5)
+    p.quad(61.0 + sx * 0.3, 49.0, 61.0, 36.0)
+    p.quad(62.0, 28.0, 55.0, 20.0)
+    p.quad(44.0, 32.0, 26.0, 28.0)
+    p.quad(8.0, 32.0, -8.0, 24.0)
+    p.quad(-22.0, 24.0, -27.0, 14.0)
+    p.close()
+    p.blend(0.0, 24.0, 0.0, 70.0, lighter(hair, 0.6), 1.0, darker(hair, 0.12), 1.0)
+    p.stroke(INK, 5.0)
+    // Waves in the hair.
+    p.begin()
+    p.at(-31.0, 25.0)
+    p.quad(-38.0, 36.0, -30.0 + sx * 0.4, 45.0)
+    p.at(-17.0, 33.0)
+    p.quad(-21.0, 42.0, -13.0 + sx * 0.4, 48.0)
+    p.at(53.0, 37.0)
+    p.quad(55.0, 43.0, 48.0 + sx * 0.4, 47.0)
+    p.trace(darker(hair, 0.3), 0.85, 3.4)
+    // The rings that gather the side locks and the point.
+    let rings: [(Peak, Peak); 3] = [
+        (peak(-34.0 + sx * 0.6, 50.0 + sy * 0.3), peak(-19.0 + sx * 0.6, 54.0 + sy * 0.3)),
+        (peak(3.0 + sx * 0.9, 62.0 + sy * 0.5), peak(18.0 + sx * 0.9, 62.0 + sy * 0.5)),
+        (peak(37.0 + sx * 0.6, 53.0 + sy * 0.3), peak(52.0 + sx * 0.6, 49.0 + sy * 0.3)),
+    ]
+    for (a, b) in rings {
+        p.begin()
+        p.at(a.x, a.y)
+        p.quad((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 + 3.0, b.x, b.y)
+        p.stroke(INK, 11.0)
+        p.stroke(0xFFC82E, 6.0)
+    }
+}
+
+/// The King's moustache, curled up at both ends.
+fn royal_moustache(mut p: Pen, hair: u32, sy: f32) {
+    let lift = sy * 0.25
+    p.begin()
+    p.at(28.0, 22.0)
+    p.quad(43.0, 15.0, 54.0, 24.0)
+    p.quad(60.0, 28.0, 62.0, 20.0 + lift)
+    p.quad(62.0, 14.0 + lift, 57.0, 15.0 + lift)
+    p.cubic(66.0, 3.0 + lift, 77.0, 16.0 + lift, 70.0, 28.0 + lift)
+    p.cubic(63.0, 38.0, 42.0, 35.0, 28.0, 28.0)
+    p.cubic(14.0, 35.0, -10.0, 40.0, -19.0, 28.0 + lift)
+    p.cubic(-27.0, 15.0 + lift, -15.0, 2.0 + lift, -6.0, 14.0 + lift)
+    p.quad(-12.0, 13.0 + lift, -12.0, 20.0 + lift)
+    p.quad(-10.0, 28.0, -1.0, 24.0)
+    p.quad(13.0, 15.0, 28.0, 22.0)
+    p.close()
+    p.fill(lighter(hair, 0.55))
+    p.stroke(INK, 4.2)
+    p.begin()
+    p.at(23.0, 25.0)
+    p.quad(10.0, 33.0, -8.0, 30.0)
+    p.at(34.0, 25.0)
+    p.quad(46.0, 33.0, 60.0, 30.0)
+    p.trace(darker(hair, 0.22), 0.8, 2.8)
+}
+
+/// The King's crown: red velvet under gold arches, an orb and a cross on top, stones in the band.
+fn royal_crown(mut p: Pen, sx: f32, sy: f32) {
+    p.save()
+    p.shift(-1.0 + sx * 0.15, -45.0 + sy * 0.15)
+    p.turn(0.07 + sx * 0.004)
+    p.begin()
+    p.at(-40.0, -10.0)
+    p.cubic(-52.0, -42.0, -20.0, -50.0, 0.0, -38.0)
+    p.cubic(20.0, -50.0, 52.0, -42.0, 40.0, -10.0)
+    p.close()
+    p.blend(0.0, -46.0, 0.0, -10.0, 0xF0405A, 1.0, 0x97102E, 1.0)
+    p.stroke(INK, 5.0)
+    // The arches, and the points of the crown in front of the velvet.
+    p.begin()
+    p.at(-41.0, -10.0)
+    p.cubic(-44.0, -38.0, -20.0, -46.0, 0.0, -38.0)
+    p.cubic(20.0, -46.0, 44.0, -38.0, 41.0, -10.0)
+    p.at(0.0, -16.0)
+    p.line(0.0, -40.0)
+    p.stroke(INK, 11.0)
+    p.stroke(0xFFC82E, 5.5)
+    p.begin()
+    p.at(-48.0, -6.0)
+    p.line(-45.0, -30.0)
+    p.line(-32.0, -16.0)
+    p.line(-16.0, -20.0)
+    p.line(0.0, -37.0)
+    p.line(16.0, -20.0)
+    p.line(32.0, -16.0)
+    p.line(45.0, -30.0)
+    p.line(48.0, -6.0)
+    p.close()
+    p.blend(0.0, -36.0, 0.0, -6.0, 0xFFF08A, 1.0, 0xF2B02A, 1.0)
+    p.stroke(INK, 4.6)
+    // The orb and the cross.
+    p.begin()
+    p.at(0.0, -48.0)
+    p.line(0.0, -63.0)
+    p.at(-7.0, -57.0)
+    p.line(7.0, -57.0)
+    p.stroke(INK, 10.0)
+    p.stroke(0xFFD23E, 4.4)
+    p.oval(0.0, -43.0, 8.0, 8.0)
+    p.fill(0xFFD23E)
+    p.stroke(INK, 4.4)
+    p.dot(-2.5, -46.0, 2.4, WHITE)
+    // The band.
+    p.begin()
+    p.at(-47.0, 9.0)
+    p.line(-49.0, -9.0)
+    p.quad(0.0, -26.0, 49.0, -9.0)
+    p.line(47.0, 9.0)
+    p.quad(0.0, -9.0, -47.0, 9.0)
+    p.close()
+    p.blend(0.0, -20.0, 0.0, 9.0, 0xFFE466, 1.0, 0xE8960F, 1.0)
+    p.stroke(INK, 5.0)
+    p.begin()
+    p.at(-44.0, 3.0)
+    p.quad(0.0, -13.0, 44.0, 3.0)
+    p.trace(0xB86A10, 0.8, 3.0)
+    p.tilted(0.0, -9.0, 7.0, 7.5, 0.0)
+    p.fill(0x3E8CF0)
+    p.stroke(INK, 3.4)
+    for i in 0..2 {
+        let s = i.to_f32() * 2.0 - 1.0
+        p.tilted(s * 27.0, -4.0, 6.0, 6.0, 0.0)
+        p.fill(0xE8304A)
+        p.stroke(INK, 3.2)
+        p.dot(s * 45.0, -31.0, 4.6, INK)
+        p.dot(s * 45.0, -31.0, 2.4, 0xFFF3B0)
+    }
+    p.dot(-2.0, -11.5, 2.2, WHITE)
+    p.restore()
+}
+
+/// A horn on a helmet. `way` is the side it curves to.
+fn horn(mut p: Pen, x: f32, y: f32, way: f32) {
+    p.begin()
+    p.at(x, y + 13.0)
+    p.cubic(x + way * 26.0, y + 14.0, x + way * 44.0, y - 14.0, x + way * 36.0, y - 48.0)
+    p.cubic(x + way * 28.0, y - 26.0, x + way * 18.0, y - 14.0, x, y - 13.0)
+    p.close()
+    p.blend(0.0, y - 48.0, 0.0, y + 10.0, 0xFFFFFF, 1.0, 0xE2CDA0, 1.0)
+    p.stroke(INK, 5.0)
+    p.begin()
+    p.at(x + way * 13.0, y - 11.0)
+    p.quad(x + way * 19.0, y, x + way * 16.0, y + 11.0)
+    p.at(x + way * 24.0, y - 18.0)
+    p.quad(x + way * 31.0, y - 8.0, x + way * 30.0, y + 2.0)
+    p.trace(0xA98A58, 0.8, 3.2)
 }
 
 fn head_back(mut p: Pen, who: u32, hair: u32, f: Face) {
@@ -120,6 +320,54 @@ fn head_back(mut p: Pen, who: u32, hair: u32, f: Face) {
                 blob(-42.0, -64.0, 23.0), blob(-14.0, -72.0, 22.0), blob(16.0, -70.0, 21.0), blob(42.0, -56.0, 19.0),
                 blob(58.0, -34.0, 15.0), blob(-48.0, -20.0, 26.0),
             ], hair, sx * 0.7, sy * 0.6)
+        }
+        8 => {
+            // The neckerchief and its two loose ends.
+            for i in 0..2 {
+                let y = 62.0 + i.to_f32() * 9.0
+                strand(mut p, peak(-20.0, 52.0), peak(-34.0 + sx * 0.3, y - 2.0), peak(-46.0 + sx * 0.8, y + 6.0 + sy * 0.4), 13.0, 0xE8483F)
+            }
+            p.tilted(4.0, 52.0, 32.0, 13.0, 0.0)
+            p.fill(0xE8483F)
+            p.stroke(INK, 5.0)
+        }
+        9 => {
+            for i in 0..2 {
+                let side = i.to_f32() * 2.0 - 1.0
+                let (x, y) = (4.0 + side * 34.0 + sx * 1.1, -96.0 - side * 4.0 + sy * 0.9)
+                strand(mut p, peak(side * 15.0, -48.0), peak(side * 13.0 + sx * 0.2, -78.0), peak(x, y), 10.0, star(who).skin)
+                p.dot(x, y, 13.0, INK)
+                p.dot(x, y, 8.8, hair)
+                p.oval(x - 2.6, y - 3.4, 3.6, 2.8)
+                p.glaze(WHITE, 0.8)
+            }
+        }
+        10 => {
+            // The long locks at the back, each with a bead.
+            for i in 0..6 {
+                let k = i.to_f32()
+                let (x, y) = (-72.0 + k * 9.0 + sx * 1.2, 40.0 + k * 9.0 - (k * k) * 0.6 + sy)
+                strand(mut p, peak(-34.0 + k * 3.0, -34.0), peak(-78.0 + k * 9.0 + sx * 0.4, -14.0), peak(x, y), 16.0, hair)
+                p.dot(x, y - 2.0, 7.4, INK)
+                p.dot(x, y - 2.0, 4.6, if i % 2 == 0 { 0xFFC83A } else { 0x37D3E6 })
+            }
+        }
+        11 => {
+            horn(mut p, 40.0 + sx * 0.05, -44.0 + sy * 0.05, 1.0)
+            braid(mut p, 50.0, 34.0, darker(hair, 0.12), sx * 0.7, sy * 0.7)
+        }
+        12 => {
+            // A silver mane down the back of the neck.
+            p.begin()
+            p.at(-30.0, -46.0)
+            p.cubic(-58.0, -48.0, -72.0, -16.0, -66.0, 10.0)
+            p.quad(-66.0 + sx * 0.4, 30.0, -82.0 + sx, 34.0 + sy * 0.8)
+            p.quad(-72.0 + sx * 0.7, 46.0 + sy * 0.4, -60.0 + sx * 0.4, 44.0)
+            p.quad(-64.0 + sx * 0.6, 58.0 + sy * 0.4, -74.0 + sx, 62.0 + sy * 0.7)
+            p.quad(-52.0 + sx * 0.4, 70.0, -34.0, 50.0)
+            p.close()
+            p.fill(darker(hair, 0.1))
+            p.stroke(INK, 5.0)
         }
         _ => {}
     }
@@ -298,6 +546,142 @@ fn head_front(mut p: Pen, who: u32, s: Star, f: Face) {
             p.stroke(INK, 3.4)
             p.restore()
         }
+        8 => {
+            // Short hair at the side, then the hat: a tall soft crown over a stiff band.
+            puff(mut p, [blob(-51.0, 4.0, 10.0), blob(-53.0, -10.0, 11.0)], hair, 0.0, 0.0)
+            let list: [Blob; 6] = [
+                blob(-44.0, -72.0, 21.0), blob(-30.0, -96.0, 24.0), blob(2.0, -106.0, 26.0), blob(34.0, -98.0, 23.0),
+                blob(50.0, -76.0, 20.0), blob(2.0, -78.0, 34.0),
+            ]
+            for b in list { p.dot(b.x + sx * 0.6, b.y + sy * 0.4, b.r + 2.6, INK) }
+            p.begin()
+            p.at(-52.0, -26.0)
+            p.quad(-50.0 + sx * 0.2, -50.0, -56.0 + sx * 0.5, -70.0 + sy * 0.3)
+            p.line(60.0 + sx * 0.5, -78.0 + sy * 0.3)
+            p.quad(52.0 + sx * 0.2, -56.0, 54.0, -38.0)
+            p.close()
+            p.fill(0xFFFFFF)
+            p.stroke(INK, 5.0)
+            for b in list { p.dot(b.x + sx * 0.6, b.y + sy * 0.4, b.r - 2.4, 0xFFFFFF) }
+            p.begin()
+            for i in 0..4 {
+                let k = i.to_f32() * 24.0 - 34.0
+                p.at(k * 0.95 + sx * 0.1, -46.0)
+                p.quad(k + sx * 0.3, -64.0, k * 1.12 + sx * 0.5, -82.0 + sy * 0.3)
+            }
+            p.trace(0xB9C2E0, 0.9, 4.0)
+            p.begin()
+            p.at(-55.0, -22.0)
+            p.quad(0.0, -46.0, 56.0, -34.0)
+            p.stroke(INK, 28.0)
+            p.stroke(0xFFFFFF, 18.0)
+            p.begin()
+            p.at(-54.0, -17.0)
+            p.quad(0.0, -41.0, 55.0, -29.0)
+            p.trace(0xC6CDE6, 0.9, 4.0)
+        }
+        9 => {
+            // Spots on a bald head.
+            p.tilted(-34.0, -30.0, 9.0, 6.5, -0.7)
+            p.glaze(0x4FA63E, 0.75)
+            p.tilted(-22.0, -43.0, 5.5, 4.0, -0.5)
+            p.glaze(0x4FA63E, 0.75)
+            p.tilted(-45.0, -13.0, 4.5, 6.0, 0.0)
+            p.glaze(0x4FA63E, 0.75)
+        }
+        10 => {
+            // Locks swept back from the brow.
+            p.begin()
+            p.at(-52.0, 0.0)
+            p.cubic(-64.0, -40.0, -36.0, -68.0, 2.0, -66.0)
+            p.cubic(34.0, -66.0, 52.0, -54.0, 56.0, -32.0)
+            p.quad(26.0, -50.0, -8.0, -42.0)
+            p.quad(-32.0, -30.0, -38.0, 0.0)
+            p.close()
+            p.fill(hair)
+            p.stroke(INK, 5.0)
+            p.begin()
+            for i in 0..4 {
+                let k = i.to_f32()
+                p.at(44.0 - k * 20.0, -46.0 + k * 1.0)
+                p.quad(24.0 - k * 22.0, -62.0 + k * 3.0, -4.0 - k * 15.0, -58.0 + k * 10.0)
+            }
+            p.trace(lighter(hair, 0.35), 0.75, 3.6)
+            for i in 0..3 {
+                let k = i.to_f32()
+                let (x, y) = (-62.0 + k * 6.0 + sx, 46.0 + k * 13.0 + sy * 0.9)
+                strand(mut p, peak(-46.0 + k * 3.0, -6.0), peak(-66.0 + k * 6.0 + sx * 0.3, 18.0), peak(x, y), 15.0, lighter(hair, 0.1))
+                p.dot(x, y - 2.0, 7.4, INK)
+                p.dot(x, y - 2.0, 4.6, if i == 1 { 0x37D3E6 } else { 0xFFC83A })
+            }
+            // Headphones over the top, with a big near cup.
+            p.begin()
+            p.at(-36.0, -4.0)
+            p.cubic(-50.0, -60.0, -24.0, -80.0, 4.0, -78.0)
+            p.cubic(30.0, -76.0, 46.0, -66.0, 52.0, -48.0)
+            p.stroke(INK, 17.0)
+            p.stroke(0xF4F7FF, 8.5)
+            p.begin()
+            p.at(-28.0, -65.0)
+            p.quad(-12.0, -78.0, 8.0, -77.0)
+            p.stroke(0xFF5A7A, 8.5)
+            p.tilted(-37.0, 9.0, 19.0, 24.0, 0.0)
+            p.fill(0xF4F7FF)
+            p.stroke(INK, 5.0)
+            p.tilted(-38.0, 9.0, 11.5, 15.5, 0.0)
+            p.fill(0xFF5A7A)
+            p.stroke(INK, 4.0)
+            p.tilted(-41.0, 3.0, 3.4, 5.0, 0.3)
+            p.glaze(WHITE, 0.75)
+        }
+        11 => {
+            puff(mut p, [blob(-50.0, 16.0, 11.0), blob(-52.0, 0.0, 12.0), blob(-50.0, -14.0, 12.0)], hair, 0.0, 0.0)
+            braid(mut p, -48.0, 32.0, hair, sx * 0.9, sy * 0.8)
+            // The helmet: a steel dome, a gold rib and band, and the near horn.
+            p.begin()
+            p.at(-57.0, -18.0)
+            p.cubic(-60.0, -58.0, -32.0, -80.0, 2.0, -80.0)
+            p.cubic(36.0, -80.0, 60.0, -62.0, 58.0, -32.0)
+            p.quad(0.0, -48.0, -57.0, -18.0)
+            p.close()
+            p.blend(0.0, -80.0, 0.0, -24.0, 0xDCE6F2, 1.0, 0x8496AE, 1.0)
+            p.stroke(INK, 5.0)
+            p.begin()
+            p.at(-40.0, -46.0)
+            p.quad(-30.0, -66.0, -10.0, -71.0)
+            p.trace(WHITE, 0.85, 5.0)
+            p.begin()
+            p.at(14.0, -78.0)
+            p.quad(22.0, -60.0, 22.0, -42.0)
+            p.stroke(INK, 14.0)
+            p.stroke(0xF2B83C, 7.0)
+            p.begin()
+            p.at(-55.0, -22.0)
+            p.quad(0.0, -48.0, 56.0, -34.0)
+            p.stroke(INK, 19.0)
+            p.stroke(0xF2B83C, 10.5)
+            for i in 0..6 {
+                let k = i.to_f32() / 5.0
+                p.dot(std.f32.lerp(-46.0, 48.0, k), -25.0 - 40.0 * k * (1.0 - k) - 10.0 * k, 2.8, 0xFFF0B8)
+            }
+            horn(mut p, -36.0, -46.0, -1.0)
+            p.oval(-35.0, -46.0, 9.0, 13.0)
+            p.fill(0xF2B83C)
+            p.stroke(INK, 4.6)
+        }
+        12 => {
+            // A wave of silver at the temple, then the crown.
+            p.begin()
+            p.at(-40.0, -44.0)
+            p.quad(-60.0, -32.0, -57.0, -10.0)
+            p.quad(-58.0 + sx * 0.2, 2.0, -66.0 + sx * 0.4, 6.0 + sy * 0.3)
+            p.quad(-48.0 + sx * 0.2, 10.0, -44.0, -8.0)
+            p.quad(-42.0, -28.0, -26.0, -42.0)
+            p.close()
+            p.fill(lighter(hair, 0.25))
+            p.stroke(INK, 4.4)
+            royal_crown(mut p, sx, sy)
+        }
         _ => {
             // Cropped sides, then the fin.
             p.begin()
@@ -352,9 +736,11 @@ fn eye_ball(mut p: Pen, x: f32, y: f32, rx: f32, ry: f32, skin: u32, f: Face) {
         p.begin()
         p.rect(x - rx * 1.4, y - ry2 * 1.4, rx * 2.8, edge - (y - ry2 * 1.4))
         p.fill(darker(skin, 0.14))
+        // The lashes stop inside the eye. Further down they would be cut off, and a closed eye would look blank.
+        let lash = std.f32.min(edge, y + ry2 * 0.12)
         p.begin()
-        p.at(x - rx * 1.2, edge)
-        p.quad(x, edge + ry * 0.18, x + rx * 1.2, edge)
+        p.at(x - rx * 1.2, lash)
+        p.quad(x, lash + ry * (0.18 + 0.5 * shut), x + rx * 1.2, lash)
         p.stroke(INK, 4.0)
     }
     p.restore()
@@ -424,6 +810,11 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
         4 => (42.0, 22.0),
         5 => (34.0, 42.0),
         6 => (49.0, 50.0),
+        8 => (36.0, 44.0),
+        9 => (50.0, 18.0),
+        10 => (36.0, 34.0),
+        11 => (38.0, 40.0),
+        12 => (44.0, 52.0),
         _ => (36.0, 30.0),
     }
     head_back(mut p, who, s.hair, f)
@@ -436,7 +827,7 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
     p.fill(s.skin)
     p.tilted(20.0, -36.0, 34.0, 15.0, 0.12)
     p.glaze(lighter(s.skin, 0.7), 0.4)
-    let blush: f32 = match who { 3 | 5 => 0.18, 6 => 0.32, _ => 0.24 }
+    let blush: f32 = match who { 3 | 5 => 0.18, 6 => 0.32, 9 | 10 => 0.14, 11 => 0.36, 12 => 0.34, _ => 0.24 }
     p.oval(-4.0, 24.0, 13.0, 9.0)
     p.glaze(0xF0524A, blush)
     p.oval(50.0, 24.0, 9.0, 9.0)
@@ -497,7 +888,18 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
         ], s.hair, f.sway_x * 0.15, f.sway_y * 0.25)
     }
 
-    if f.glee > 0.5 {
+    if who == 12 { royal_beard(mut p, s.hair, f.sway_x * 0.7, f.sway_y * 0.6) }
+
+    if f.wince > 0.5 {
+        p.begin()
+        p.at(-3.0, -13.0)
+        p.line(18.0, -3.0)
+        p.line(-3.0, 6.0)
+        p.at(51.0, -12.0)
+        p.line(34.0, -3.0)
+        p.line(51.0, 5.0)
+        p.stroke(INK, 6.0)
+    } else if f.glee > 0.5 {
         p.begin()
         p.at(-6.0, 3.0)
         p.quad(8.0, -20.0, 21.0, 2.0)
@@ -509,11 +911,11 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
         eye_ball(mut p, 8.0, -3.0, 15.0, 19.0, s.skin, f)
     }
 
-    let mouth_y: f32 = if who == 2 { 36.0 } else { 33.0 }
+    let mouth_y: f32 = if who == 2 { 36.0 } else if who == 12 { 37.0 } else { 33.0 }
     mouth(mut p, f, 25.0, mouth_y)
 
     // Nose, over the inner edges of the eyes.
-    let nose: f32 = if who == 4 { 1.35 } else if who == 1 { 0.95 } else if who == 2 { 1.25 } else { 1.0 }
+    let nose: f32 = if who == 4 { 1.35 } else if who == 1 { 0.95 } else if who == 2 || who == 8 || who == 12 { 1.25 } else if who == 9 { 0.7 } else { 1.0 }
     p.tilted(29.0, 13.0, 9.5 * nose, 7.5 * nose, -0.12)
     p.fill(if who == 6 { 0xFF6B3D } else { mix(s.skin, 0xF0524A, 0.22) })
     p.stroke(INK, 3.6)
@@ -534,6 +936,22 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
         p.stroke(INK, 3.8)
     }
 
+    if who == 8 {
+        // A thin moustache with waxed curls.
+        let lift = f.sway_y * 0.2
+        p.begin()
+        p.at(28.0, 25.0)
+        p.quad(14.0, 32.0, 3.0, 28.0 + lift)
+        p.cubic(-7.0, 24.0 + lift, -5.0, 12.0 + lift, 3.0, 16.0 + lift)
+        p.at(29.0, 25.0)
+        p.quad(42.0, 32.0, 51.0, 28.0 + lift)
+        p.cubic(61.0, 23.0 + lift, 58.0, 12.0 + lift, 51.0, 16.0 + lift)
+        p.stroke(INK, 7.0)
+        p.stroke(s.hair, 3.2)
+    }
+
+    if who == 12 { royal_moustache(mut p, s.hair, f.sway_y) }
+
     head_front(mut p, who, s, f)
 
     let (brow, thick): (u32, f32) = match who {
@@ -544,6 +962,11 @@ pub fn draw_head(mut p: Pen, who: u32, f: Face) {
         4 => (0x4FA834, 8.0),
         5 => (0x3A2030, 8.0),
         6 => (0x4A5B6B, 8.0),
+        8 => (0x4A3040, 6.0),
+        9 => (0x3F8C34, 5.5),
+        10 => (0x2E1D3E, 7.0),
+        11 => (0xC8912A, 7.5),
+        12 => (0xE4E8F4, 10.0),
         _ => (0x3A46B8, 7.0),
     }
     brows(mut p, brow, thick, f, if who == 4 { -23.0 } else if who == 2 { -20.0 } else { -26.0 })

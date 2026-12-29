@@ -1,0 +1,1477 @@
+/// How each player's own power looks: its picture and what it does on the pitch. Everything here is
+/// worked out from the time and the match, except the bursts, which `Fx` keeps.
+namespace thfc
+
+const WOOL: u32 = 0xB98CF0
+const STEAM_WHITE: u32 = 0xF4F8FF
+const FLAME_RED: u32 = 0xF2481F
+const FLAME: u32 = 0xFF9A1F
+const FLAME_CORE: u32 = 0xFFE66A
+const IRON: u32 = 0x3A3550
+const ECHO_BLUE: u32 = 0x6FE8FF
+const BLINK_PINK: u32 = 0xFF4FA8
+const FIZZ: u32 = 0x8BE04A
+
+/// This is a player's own power rather than one of those in the bubbles.
+pub fn is_own(k: Power) -> bool { own_seconds(k) > 0.0 }
+
+// Pictures.
+
+/// A closed shape of `n` points round the origin, alternately `far` and `near` out.
+fn star_path(mut p: Pen, x: f32, y: f32, n: u32, far: f32, near: f32, turn: f32) {
+    p.begin()
+    for i in 0..(n * 2) {
+        let (s, c) = std.f32.sin_cos(turn + i.to_f32() * std.f32.PI / n.to_f32())
+        let r = if i % 2 == 0 { far } else { near }
+        if i == 0 { p.at(x + s * r, y - c * r) } else { p.line(x + s * r, y - c * r) }
+    }
+    p.close()
+}
+
+/// The current shape in white with a dark edge.
+fn icon_body(mut p: Pen) {
+    p.stroke(INK, 6.5)
+    p.fill(WHITE)
+}
+
+/// The picture for a star or for a player's own power, about 40 across, round the origin.
+pub fn draw_own_icon(mut p: Pen, k: Power) {
+    match k {
+        .Star => {
+            star_path(mut p, 0.0, 1.5, 5, 23.0, 11.0, 0.0)
+            icon_body(mut p)
+        }
+        .Steam => {
+            // A little locomotive running to the right, puffing.
+            p.oval(-6.0, -20.0, 6.0, 5.0)
+            icon_body(mut p)
+            // The cab, the boiler and the funnel in one.
+            p.begin()
+            p.at(-22.0, -13.0)
+            p.line(-5.0, -13.0)
+            p.line(-5.0, -3.0)
+            p.line(5.0, -3.0)
+            p.line(3.0, -16.0)
+            p.line(17.0, -16.0)
+            p.line(15.0, -3.0)
+            p.quad(22.0, -2.0, 22.0, 6.0)
+            p.line(22.0, 13.0)
+            p.line(-19.0, 13.0)
+            p.line(-19.0, -8.0)
+            p.line(-22.0, -8.0)
+            p.close()
+            icon_body(mut p)
+            p.box(-14.5, -7.5, 6.5, 8.0, INK)
+            for i in 0..2 {
+                let x: f32 = if i == 0 { -10.0 } else { 11.0 }
+                p.oval(x, 14.0, 7.5, 7.5)
+                icon_body(mut p)
+                p.dot(x, 14.0, 2.8, INK)
+            }
+        }
+        .Tangle => {
+            // A ball of yarn with its end trailing.
+            p.begin()
+            p.at(6.0, 13.0)
+            p.quad(12.0, 23.0, 21.0, 15.0)
+            icon_line(mut p, 3.5)
+            p.oval(-3.0, -2.0, 17.0, 17.0)
+            icon_body(mut p)
+            p.begin()
+            p.at(-17.0, -10.0)
+            p.quad(0.0, -9.0, 9.0, 11.0)
+            p.at(-19.0, 0.0)
+            p.quad(-6.0, 1.0, 0.0, 14.0)
+            p.at(-8.0, -17.0)
+            p.quad(7.0, -13.0, 13.0, 2.0)
+            p.stroke(INK, 2.8)
+        }
+        .Cannon => {
+            // A cannon on its wheel.
+            p.begin()
+            p.at(-19.0, 1.0)
+            p.line(11.0, -19.0)
+            p.line(21.0, -5.0)
+            p.line(-9.0, 14.0)
+            p.quad(-22.0, 17.0, -19.0, 1.0)
+            p.close()
+            icon_body(mut p)
+            p.oval(-2.0, 12.0, 9.5, 9.5)
+            icon_body(mut p)
+            p.dot(-2.0, 12.0, 3.2, INK)
+        }
+        .Blink => {
+            star_path(mut p, -5.0, 3.0, 4, 21.0, 6.0, 0.0)
+            icon_body(mut p)
+            star_path(mut p, 13.0, -13.0, 4, 11.0, 3.6, 0.0)
+            icon_body(mut p)
+        }
+        .MixUp => {
+            // Two arrows going opposite ways.
+            for pass in 0..2 {
+                for i in 0..2 {
+                    let way: f32 = if i == 0 { 1.0 } else { -1.0 }
+                    let y = -way * 9.5
+                    p.begin()
+                    p.at(-way * 16.0, y)
+                    p.line(way * 6.0, y)
+                    if pass == 0 { p.stroke(INK, 12.5) } else { p.stroke(WHITE, 6.5) }
+                    p.arrow(way * 12.0, y, if pass == 0 { 11.0 } else { 8.0 }, way, 0.0, if pass == 0 { INK } else { WHITE })
+                }
+            }
+        }
+        .Stomp => {
+            // A heavy boot coming down and the ground cracking under it.
+            p.begin()
+            p.at(-12.0, -21.0)
+            p.line(3.0, -21.0)
+            p.line(3.0, -6.0)
+            p.quad(17.0, -4.0, 17.0, 8.0)
+            p.line(-12.0, 8.0)
+            p.close()
+            icon_body(mut p)
+            p.begin()
+            p.at(-22.0, 15.0)
+            p.line(-10.0, 15.0)
+            p.line(-4.0, 22.0)
+            p.line(3.0, 14.0)
+            p.line(10.0, 19.0)
+            p.line(22.0, 15.0)
+            icon_line(mut p, 4.0)
+        }
+        .Magnet => {
+            p.begin()
+            p.at(-17.0, -19.0)
+            p.line(-17.0, 2.0)
+            p.cubic(-17.0, 26.0, 17.0, 26.0, 17.0, 2.0)
+            p.line(17.0, -19.0)
+            p.line(6.0, -19.0)
+            p.line(6.0, 2.0)
+            p.cubic(6.0, 11.0, -6.0, 11.0, -6.0, 2.0)
+            p.line(-6.0, -19.0)
+            p.close()
+            icon_body(mut p)
+            p.begin()
+            p.at(-17.0, -8.0)
+            p.line(-6.0, -8.0)
+            p.at(6.0, -8.0)
+            p.line(17.0, -8.0)
+            p.stroke(INK, 3.6)
+        }
+        .Kaboom => {
+            // A jagged blast with a heart of its own.
+            let far: [f32; 9] = [23.0, 18.0, 24.0, 19.0, 22.0, 20.0, 24.0, 18.0, 22.0]
+            p.begin()
+            for i in 0..18 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * std.f32.PI / 9.0 + 0.1)
+                let r: f32 = if i % 2 == 0 { far[i / 2] } else { 12.5 }
+                if i == 0 { p.at(s * r, -c * r) } else { p.line(s * r, -c * r) }
+            }
+            p.close()
+            icon_body(mut p)
+            star_path(mut p, 0.0, 0.0, 6, 10.0, 5.0, 0.4)
+            p.fill(darker(power_colour(.Kaboom), 0.1))
+        }
+        .HotBall => {
+            p.begin()
+            p.at(2.0, -23.0)
+            p.cubic(4.0, -12.0, 18.0, -6.0, 16.0, 8.0)
+            p.cubic(15.0, 26.0, -16.0, 26.0, -16.0, 8.0)
+            p.cubic(-16.0, -1.0, -12.0, -6.0, -9.0, -11.0)
+            p.quad(-7.0, -3.0, -2.0, -2.0)
+            p.quad(-7.0, -13.0, 2.0, -23.0)
+            p.close()
+            icon_body(mut p)
+            p.begin()
+            p.at(0.0, 0.0)
+            p.cubic(12.0, 12.0, 8.0, 19.0, 0.0, 19.0)
+            p.cubic(-9.0, 19.0, -10.0, 11.0, 0.0, 0.0)
+            p.fill(power_colour(.HotBall))
+        }
+        .Moon => {
+            p.begin()
+            p.at(4.0, -21.0)
+            p.cubic(-26.0, -24.0, -28.0, 22.0, 3.0, 21.0)
+            p.cubic(12.0, 21.0, 18.0, 16.0, 20.0, 9.0)
+            p.cubic(-6.0, 18.0, -14.0, -11.0, 4.0, -21.0)
+            p.close()
+            icon_body(mut p)
+            star_path(mut p, 11.0, -7.0, 5, 10.0, 4.4, 0.0)
+            icon_body(mut p)
+        }
+        .Dance => {
+            // Round again: a circling arrow about a play sign.
+            for pass in 0..2 {
+                p.begin()
+                p.arc(0.0, 1.0, 17.0, 17.0, 0.0, -0.9, 4.0)
+                if pass == 0 { p.stroke(INK, 11.0) } else { p.stroke(WHITE, 5.5) }
+                p.arrow(-9.0, -14.0, if pass == 0 { 11.0 } else { 8.0 }, 0.85, -0.52, if pass == 0 { INK } else { WHITE })
+            }
+            p.begin()
+            p.at(-5.0, -7.0)
+            p.line(10.0, 1.0)
+            p.line(-5.0, 9.0)
+            p.close()
+            p.stroke(INK, 5.0)
+            p.fill(WHITE)
+        }
+        .Viking => {
+            // A helmet with two horns.
+            for i in 0..2 {
+                let s: f32 = if i == 0 { -1.0 } else { 1.0 }
+                p.begin()
+                p.at(s * 11.0, -1.0)
+                p.cubic(s * 23.0, -3.0, s * 23.0, -12.0, s * 20.0, -22.0)
+                p.cubic(s * 16.0, -13.0, s * 14.0, -11.0, s * 7.0, -10.0)
+                p.close()
+                icon_body(mut p)
+            }
+            p.begin()
+            p.at(-15.0, 10.0)
+            p.cubic(-15.0, -20.0, 15.0, -20.0, 15.0, 10.0)
+            p.close()
+            icon_body(mut p)
+            p.begin()
+            p.slab(-18.0, 8.0, 36.0, 10.0, 3.0)
+            icon_body(mut p)
+            for i in 0..3 { p.dot(-9.0 + i.to_f32() * 9.0, 13.0, 2.2, INK) }
+        }
+        .Gate => {
+            // A portcullis with pointed ends, under a bar.
+            p.begin()
+            p.slab(-21.0, -21.0, 42.0, 10.0, 3.0)
+            icon_body(mut p)
+            p.begin()
+            for i in 0..3 {
+                let x = (i.to_f32() - 1.0) * 13.0
+                p.at(x, -11.0)
+                p.line(x, 14.0)
+            }
+            p.at(-17.0, -1.0)
+            p.line(17.0, -1.0)
+            p.at(-17.0, 9.0)
+            p.line(17.0, 9.0)
+            p.stroke(INK, 10.0)
+            p.stroke(WHITE, 4.0)
+            for i in 0..3 {
+                let x = (i.to_f32() - 1.0) * 13.0
+                p.begin()
+                p.at(x - 6.0, 13.0)
+                p.line(x + 6.0, 13.0)
+                p.line(x, 24.0)
+                p.close()
+                p.stroke(INK, 4.0)
+                p.fill(WHITE)
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A little four-pointed glint.
+fn glint(mut p: Pen, x: f32, y: f32, r: f32, rgb: u32, a: f32) {
+    if r < 0.6 { return }
+    p.begin()
+    p.at(x, y - r)
+    p.quad(x, y, x + r, y)
+    p.quad(x, y, x, y + r)
+    p.quad(x, y, x - r, y)
+    p.quad(x, y, x, y - r)
+    p.glaze(rgb, a)
+}
+
+// The star bubble.
+
+/// The gold bubble: it looks bigger than the others, but is no easier to touch.
+pub fn draw_star_bubble(mut p: Pen) {
+    p.oval(0.0, 0.0, PICKUP_R + 5.0, PICKUP_R + 5.0)
+    p.glow(-7.0, -12.0, 4.0, 50.0, 0xFFF6B0, 1.0, 0xF59E00, 1.0)
+    p.stroke(INK, 5.0)
+    p.oval(0.0, 0.0, PICKUP_R - 1.0, PICKUP_R - 1.0)
+    p.trace(0xFFF3A0, 1.0, 4.0)
+    p.oval(0.0, 0.0, PICKUP_R - 6.0, PICKUP_R - 6.0)
+    p.trace(0xC9740A, 0.75, 2.4)
+    p.save()
+    p.zoom(1.16, 1.16)
+    draw_own_icon(mut p, .Star)
+    p.restore()
+    p.tilted(-16.0, -24.0, 11.0, 5.0, -0.6)
+    p.glaze(WHITE, 0.9)
+    glint(mut p, 22.0, -23.0, 11.0, WHITE, 1.0)
+    glint(mut p, -24.0, 22.0, 6.0, WHITE, 0.9)
+}
+
+/// The glow, the two rings of rays and the glints round a star that floats. `size` is how far it has
+/// popped in and `shown` fades it as it goes.
+pub fn draw_star_rays(mut p: Pen, time: f32, size: f32, shown: f32, calm: bool) {
+    let beat = if calm { 0.0 } else { std.f32.sin(time * 4.0) }
+    p.oval(0.0, 0.0, 76.0 * size, 76.0 * size)
+    p.glow(0.0, 0.0, 30.0, 76.0, 0xFFF08A, 0.75 * shown, 0xFFD21A, 0.0)
+    for i in 0..16 {
+        let long = i % 2 == 0
+        let a = i.to_f32() * std.f32.TAU / 16.0 + if calm { 0.0 } else { time * 0.6 }
+        let (s, c) = std.f32.sin_cos(a)
+        let far = (if long { 72.0 + 6.0 * beat } else { 60.0 - 4.0 * beat }) * size
+        // A wedge, dark-edged so that it shows against a bright sky.
+        p.begin()
+        p.at(c * 42.0 * size - s * 5.0, s * 42.0 * size + c * 5.0)
+        p.line(c * far, s * far)
+        p.line(c * 42.0 * size + s * 5.0, s * 42.0 * size - c * 5.0)
+        p.close()
+        p.trace(0x8A4B00, 0.7 * shown, 4.0)
+        p.glaze(if long { 0xFFE24A } else { 0xFFF7C8 }, shown)
+    }
+    for i in 0..3 {
+        let u = if calm { 0.5 } else { std.f32.fract(time * 0.8 + i.to_f32() / 3.0) }
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 2.2 + 0.5 + if calm { 0.0 } else { std.f32.floor(time * 0.8 + i.to_f32() / 3.0) * 1.9 })
+        glint(mut p, c * 58.0 * size, s * 58.0 * size, 13.0 * std.f32.sin(u * std.f32.PI), WHITE, shown)
+    }
+}
+
+/// The gold rim that marks a badge as won from a star.
+pub fn draw_star_rim(mut p: Pen) {
+    p.oval(0.0, 0.0, PICKUP_R + 5.0, PICKUP_R + 5.0)
+    p.stroke(INK, 10.0)
+    p.stroke(0xFFD21A, 5.0)
+    for i in 0..3 {
+        let (s, c) = std.f32.sin_cos(-0.5 + i.to_f32() * std.f32.TAU / 3.0)
+        star_path(mut p, c * 43.0, s * 43.0, 5, 9.0, 4.2, 0.0)
+        p.stroke(INK, 5.0)
+        p.fill(0xFFE24A)
+    }
+}
+
+// On the pitch.
+
+/// How strongly an effect shows: it warns in its last second, without flashing when `calm`.
+fn warning(left: f32, calm: bool) -> f32 {
+    if left > 1.0 { 1.0 } else if calm { 0.6 } else { 0.6 + 0.4 * std.f32.sin(left * 22.0) }
+}
+
+/// Where the head is, in a player's own space.
+fn head_at(r: Rig) -> (f32, f32) {
+    let lean = std.f32.clamp(r.at[J_LEAN], -0.6, 0.6)
+    (r.at[J_HIP_X] + r.at[J_HEAD_X] + std.f32.sin(lean) * 82.0, r.at[J_HIP_Y] + r.at[J_HEAD_Y] + 40.0)
+}
+
+/// Where the near and the far boot are, in a player's own space.
+fn boots(who: Player, r: Rig) -> [(f32, f32); 2] {
+    let near = (r.at[J_NEAR_X], r.at[J_NEAR_Y])
+    if who.kick_t >= 0.0 {
+        let (fx, fy) = Player { x: 0.0, y: 0.0, face: 1.0, ..who }.foot()
+        near = (fx, std.f32.min(fy, -8.0))
+    }
+    [near, (r.at[J_FAR_X], r.at[J_FAR_Y])]
+}
+
+/// A round puff of steam or smoke with a soft edge.
+fn soft_puff(mut p: Pen, x: f32, y: f32, r: f32, rgb: u32, a: f32) {
+    p.oval(x, y, r, r)
+    p.trace(INK, a * 0.55, 3.0)
+    p.glaze(rgb, a)
+}
+
+/// A small cloud of steam: three lumps with one edge round them.
+fn steam_cloud(mut p: Pen, x: f32, y: f32, r: f32, a: f32) {
+    let lumps: [(f32, f32, f32); 3] = [(-0.75, 0.18, 0.7), (0.72, 0.22, 0.64), (0.02, -0.22, 0.95)]
+    for i in 0..3 {
+        let (dx, dy, k) = lumps[i]
+        p.oval(x + dx * r, y + dy * r, r * k, r * k)
+        p.trace(INK, a * 0.6, 4.5)
+    }
+    for i in 0..3 {
+        let (dx, dy, k) = lumps[i]
+        p.oval(x + dx * r, y + dy * r, r * k, r * k)
+        p.glaze(STEAM_WHITE, a)
+    }
+}
+
+/// The ground effects of both players' powers, drawn before either of them. `u` is how far the
+/// picture is between two steps.
+pub fn draw_own_under(mut p: Pen, m: Match, u: f32, time: f32, calm: bool) {
+    let t = if calm { 0.0 } else { time }
+    for i in 0..2 {
+        let who = m.players[i]
+        if who.own_t <= 0.0 { continue }
+        let x = std.f32.lerp(who.px, who.x, u)
+        let y = std.f32.lerp(who.py, who.y, u)
+        let on = warning(who.own_t, calm)
+        p.save()
+        p.shift(x, y)
+        p.zoom(who.size * who.face, who.size)
+        // Forward speed: ahead is always to the right from here.
+        let pace = who.vx * who.face
+        match who.own {
+            .Steam => under_steam(mut p, pace, STEAM_REACH / who.size, on, t),
+            .Cannon => under_cannon(mut p, who.own_n, on),
+            .Blink => under_blink(mut p, who.own_n, on, t),
+            .MixUp => ground_ring(mut p, FIZZ, on, 58.0),
+            .Stomp => under_stomp(mut p, on, t),
+            .Magnet => ground_ring(mut p, 0xFF5A5A, on, 62.0),
+            .Kaboom => under_kaboom(mut p, own_seconds(.Kaboom) - who.own_t, calm),
+            .HotBall => ground_ring(mut p, FLAME_RED, on, 58.0),
+            .Moon => under_moon(mut p, who.grounded, on, t),
+            .Viking => under_viking(mut p, who.x, pace, who.grounded, on, t),
+            .Tangle => ground_ring(mut p, 0xD29BFF, on, 58.0),
+            .Dance => ground_ring(mut p, 0x4FE6FF, on, 62.0),
+            .Gate => ground_ring(mut p, 0xFFD23E, on, 60.0),
+            _ => {}
+        }
+        p.restore()
+    }
+    for i in 0..2 {
+        let who = m.players[i]
+        if who.dance_t <= 0.0 && who.safe_t <= 0.0 { continue }
+        p.save()
+        p.shift(std.f32.lerp(who.px, who.x, u), std.f32.lerp(who.py, who.y, u))
+        p.zoom(who.size, who.size)
+        if who.dance_t > 0.0 { under_turntable(mut p, who, t, calm) }
+        if who.safe_t > 0.0 { safe_outline(mut p, who.safe_t) }
+        p.restore()
+    }
+    for i in 0..2 {
+        let who = m.players[i]
+        if who.using(.Magnet) && who.frozen_t <= 0.0 { magnet_field(mut p, who, m.ball, u, t, calm) }
+    }
+}
+
+/// A bright ring on the grass under a player with a power.
+fn ground_ring(mut p: Pen, rgb: u32, on: f32, wide: f32) {
+    p.oval(0.0, 2.0, wide, 11.0)
+    p.glaze(rgb, 0.35 * on)
+    p.trace(INK, 0.5 * on, 9.0)
+    p.trace(lighter(rgb, 0.25), on, 5.0)
+}
+
+fn under_steam(mut p: Pen, pace: f32, reach: f32, on: f32, t: f32) {
+    ground_ring(mut p, 0xFFB04A, on, 62.0)
+    // Arrows on the grass, as far ahead as the rival is flipped over.
+    for i in 0..3 {
+        let x = reach - i.to_f32() * 62.0
+        let lit = 0.45 + 0.55 * std.f32.fract(t * 2.0 + i.to_f32() / 3.0)
+        p.begin()
+        p.at(x - 22.0, -9.0)
+        p.line(x, 3.0)
+        p.line(x - 22.0, 15.0)
+        p.trace(INK, 0.5 * on, 12.0)
+        p.trace(0xFFB04A, on * lit, 6.5)
+    }
+    let k = std.f32.smoothstep(120.0, 420.0, pace.abs())
+    if k <= 0.01 { return }
+    let way: f32 = if pace > 0.0 { -1.0 } else { 1.0 }
+    // A train of cloud left behind, and the lines of a charge.
+    for i in 0..6 {
+        let run = std.f32.fract(t * 2.2 + i.to_f32() / 6.0)
+        let r = 9.0 + 17.0 * run
+        steam_cloud(mut p, way * (46.0 + 160.0 * run), -10.0 - r * 0.5 - 22.0 * run, r * k, on * (1.0 - run * run))
+    }
+    for i in 0..3 {
+        let run = std.f32.fract(t * 3.1 + i.to_f32() * 0.37)
+        let y = -38.0 - i.to_f32() * 46.0
+        let near = way * (56.0 + run * 50.0)
+        p.begin()
+        p.at(near, y)
+        p.line(near + way * (40.0 + 56.0 * k), y)
+        p.trace(0xFFE1B0, on * k * (1.0 - run * 0.6), 9.0 - run * 4.0)
+    }
+}
+
+/// The ring under a loaded cannon, with a ball for each shot left.
+fn under_cannon(mut p: Pen, shots: u32, on: f32) {
+    ground_ring(mut p, FLAME, on, 58.0)
+    for i in 0..CANNON_SHOTS {
+        let x = i.to_f32() * 34.0 - 17.0
+        p.dot(x, 27.0, 13.0, INK)
+        p.dot(x, 27.0, 9.5, if i < shots { FLAME } else { 0x55456E })
+        if i < shots { p.dot(x - 3.0, 24.0, 3.0, FLAME_CORE) }
+    }
+}
+
+/// The ring under a player who can blink, with a mark for each go left.
+fn under_blink(mut p: Pen, goes: u32, on: f32, t: f32) {
+    ground_ring(mut p, BLINK_PINK, on, 60.0)
+    for i in 0..BLINKS {
+        let x = (i.to_f32() - 1.0) * 30.0
+        star_path(mut p, x, 27.0, 4, 14.0, 5.0, 0.0)
+        p.stroke(INK, 6.0)
+        p.fill(if i < goes { BLINK_PINK } else { 0x55456E })
+        if i < goes { glint(mut p, x, 27.0, 7.0 + 2.0 * std.f32.sin(t * 5.0 + i.to_f32()), WHITE, 1.0) }
+    }
+}
+
+fn under_stomp(mut p: Pen, on: f32, t: f32) {
+    let run = std.f32.fract(t * 1.4)
+    p.oval(0.0, 2.0, 50.0 + 40.0 * run, 8.0 + 5.0 * run)
+    p.trace(0xFFC45A, on * (1.0 - run), 5.0)
+    ground_ring(mut p, 0xE0812F, on, 60.0)
+}
+
+/// The blast behind the queen, `age` seconds after it went off.
+fn under_kaboom(mut p: Pen, age: f32, calm: bool) {
+    let grow = if calm { 1.0 } else { pop_in(age * 2.2) }
+    let fade = 1.0 - std.f32.smoothstep(0.45, 0.8, age)
+    p.save()
+    p.shift(0.0, -88.0)
+    let layers: [(f32, u32); 3] = [(196.0, 0xE8381F), (152.0, FLAME), (108.0, FLAME_CORE)]
+    for i in 0..3 {
+        let (r, rgb) = layers[i]
+        star_path(mut p, 0.0, 0.0, 11, r * grow, r * grow * 0.62, i.to_f32() * 0.28)
+        p.trace(INK, fade, 8.0)
+        p.glaze(rgb, fade)
+    }
+    if !calm {
+        for i in 0..2 {
+            let k = std.f32.clamp(age * 1.9 - i.to_f32() * 0.22, 0.0, 1.0)
+            if k <= 0.0 || k >= 1.0 { continue }
+            let out = 90.0 + 420.0 * (1.0 - (1.0 - k) * (1.0 - k))
+            p.oval(0.0, 0.0, out, out * 0.82)
+            p.trace(INK, 0.5 * (1.0 - k), 22.0 * (1.0 - k) + 6.0)
+            p.trace(0xFFF0B0, 1.0 - k, 22.0 * (1.0 - k))
+        }
+    }
+    // Lumps of smoke thrown outwards.
+    for i in 0..9 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * std.f32.TAU / 9.0 + 0.35)
+        let out = 90.0 + 130.0 * std.f32.smoothstep(0.0, 0.7, age)
+        soft_puff(mut p, c * out, s * out * 0.8, 12.0 + 24.0 * std.f32.smoothstep(0.1, 0.6, age), 0xFFF1DA, fade * std.f32.smoothstep(0.05, 0.2, age))
+    }
+    p.restore()
+}
+
+fn under_moon(mut p: Pen, grounded: bool, on: f32, t: f32) {
+    for i in 0..3 {
+        let run = std.f32.fract(t * 0.9 + i.to_f32() / 3.0)
+        p.oval(0.0, 4.0 + run * 26.0, 66.0 - run * 34.0, 13.0 - run * 6.0)
+        p.trace(0x6A5CFF, on * (1.0 - run), 7.0)
+    }
+    p.oval(0.0, 2.0, 70.0, 15.0)
+    p.glow(0.0, 2.0, 0.0, 70.0, 0xE8F0FF, 0.9 * on, 0x8C7CFF, 0.0)
+    p.oval(0.0, 2.0, 62.0, 12.0)
+    p.trace(0xD6E4FF, on, 4.5)
+    if grounded { return }
+    // Light streaming down while in the air.
+    for i in 0..3 {
+        let run = std.f32.fract(t * 2.0 + i.to_f32() * 0.33)
+        let x = (i.to_f32() - 1.0) * 24.0
+        p.begin()
+        p.at(x, 10.0 + run * 40.0)
+        p.line(x, 34.0 + run * 52.0)
+        p.trace(0xD6E4FF, on * (1.0 - run), 6.0)
+    }
+}
+
+/// A record lit up under the dancer's feet and, on each beat, two coloured spotlights on them.
+fn under_turntable(mut p: Pen, who: Player, t: f32, calm: bool) {
+    let on = std.f32.min(who.dance_t * 4.0, 1.0)
+    let live = who.dancing()
+    let odd = who.beat() % 2 == 1
+    for i in 0..2 {
+        if !live && !calm { break }
+        let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+        let rgb: u32 = if (i == 0) != (odd && !calm) { BLINK_PINK } else { ECHO_BLUE }
+        // A cone of light from above, with a pool where it falls.
+        p.begin()
+        p.at(side * 150.0 - 16.0, -430.0)
+        p.line(side * 150.0 + 16.0, -430.0)
+        p.line(-side * 8.0 + 74.0, 0.0)
+        p.line(-side * 8.0 - 74.0, 0.0)
+        p.close()
+        p.glaze(rgb, 0.3 * on)
+        p.begin()
+        p.at(side * 150.0 - 18.0, -444.0)
+        p.line(side * 150.0 + 18.0, -444.0)
+        p.line(side * 146.0 + 12.0, -420.0)
+        p.line(side * 146.0 - 12.0, -420.0)
+        p.close()
+        p.fill(IRON)
+        p.stroke(INK, 5.0)
+    }
+    let rgb: u32 = if odd { ECHO_BLUE } else { BLINK_PINK }
+    p.oval(0.0, 3.0, 92.0, 21.0)
+    p.glaze(0x1E1636, 0.92 * on)
+    p.trace(INK, on, 9.0)
+    p.trace(rgb, (if live { 1.0 } else { 0.45 }) * on, 5.0)
+    p.oval(0.0, 3.0, 66.0, 14.0)
+    p.trace(0x8C7CC0, on, 2.5)
+    p.oval(0.0, 3.0, 45.0, 9.5)
+    p.trace(0x8C7CC0, on, 2.5)
+    p.oval(0.0, 3.0, 24.0, 5.5)
+    p.glaze(rgb, on)
+    p.begin()
+    p.arc(0.0, 3.0, 78.0, 17.5, 0.0, t * 7.0, t * 7.0 + 0.9)
+    p.arc(0.0, 3.0, 56.0, 12.0, 0.0, t * 7.0 + 3.0, t * 7.0 + 3.7)
+    p.trace(WHITE, 0.8 * on, 3.0)
+}
+
+/// A soft white rim about a player whom no power can hold just now.
+fn safe_outline(mut p: Pen, left: f32) {
+    let on = std.f32.min(left * 4.0, 1.0)
+    p.oval(0.0, -86.0, 76.0, 100.0)
+    p.glow(0.0, -86.0, 40.0, 100.0, WHITE, 0.0, WHITE, 0.55 * on)
+    p.trace(WHITE, 0.9 * on, 6.0)
+}
+
+/// A gold-green glow about a giant, and dust kicked up by heavy steps.
+fn under_viking(mut p: Pen, x: f32, pace: f32, grounded: bool, on: f32, t: f32) {
+    let beat = 1.0 + 0.04 * std.f32.sin(t * 6.0)
+    p.oval(0.0, -100.0, 108.0 * beat, 142.0 * beat)
+    p.glow(0.0, -96.0, 40.0, 140.0, 0xFFE24A, 0.85 * on, 0x3FBF5A, 0.0)
+    for i in 0..3 {
+        let run = std.f32.fract(t * 0.9 + i.to_f32() / 3.0)
+        p.oval(0.0, 2.0 - run * 40.0, 70.0 - run * 16.0, 12.0 - run * 4.0)
+        p.trace(0xFFE24A, on * (1.0 - run), 5.0)
+    }
+    if !grounded || pace.abs() < 90.0 { return }
+    // Tied to the ground covered, so that the dust comes with the steps.
+    let step = std.f32.rem_euclid(x / 80.0, 1.0)
+    let way: f32 = if pace > 0.0 { -1.0 } else { 1.0 }
+    for i in 0..3 {
+        let out = 26.0 + 44.0 * step + i.to_f32() * 14.0
+        soft_puff(mut p, way * out, -6.0 - 14.0 * step - i.to_f32() * 4.0, 6.0 + 9.0 * step - i.to_f32(), 0xFFF0D0, 0.9 * (1.0 - step) * on)
+    }
+}
+
+/// Arcs of force from a magnet's feet to the ball, with beads drawn along them to the feet.
+fn magnet_field(mut p: Pen, who: Player, ball: Ball, u: f32, t: f32, calm: bool) {
+    let x = std.f32.lerp(who.px, who.x, u) + who.face * 30.0 * who.size
+    let y = std.f32.lerp(who.py, who.y, u) - 14.0
+    let bx = std.f32.lerp(ball.px, ball.x, u)
+    let by = std.f32.lerp(ball.py, ball.y, u)
+    let dx = bx - x
+    let dy = by - y
+    let d = std.f32.hypot(dx, dy)
+    if d > 900.0 || d < 1.0 { return }
+    let on = warning(who.own_t, calm) * (1.0 - 0.45 * d / 900.0)
+    let nx = -dy / d
+    let ny = dx / d
+    let wide = std.f32.min(d * 0.32, 90.0) * (1.0 + if calm { 0.0 } else { 0.18 * std.f32.sin(t * 8.0) })
+    for i in 0..3 {
+        let bow = (i.to_f32() - 1.0) * wide
+        let cx = x + dx * 0.5 + nx * bow
+        let cy = y + dy * 0.5 + ny * bow
+        p.begin()
+        p.at(x, y)
+        p.quad(cx, cy, bx, by)
+        p.trace(INK, 0.55 * on, 9.0)
+        p.trace(if i == 1 { 0xFFF2F2 } else { 0xFF5A5A }, on, 4.5)
+        for k in 0..3 {
+            let v = 1.0 - if calm { (k.to_f32() + 0.5) / 3.0 } else { std.f32.fract(t * 1.5 + k.to_f32() / 3.0 + i.to_f32() * 0.11) }
+            let a = 1.0 - v
+            let px = a * a * x + 2.0 * a * v * cx + v * v * bx
+            let py = a * a * y + 2.0 * a * v * cy + v * v * by
+            p.oval(px, py, 6.0, 6.0)
+            p.trace(INK, on, 4.0)
+            p.glaze(if k % 2 == 0 { 0xFF5A5A } else { 0x6FB4FF }, on)
+        }
+    }
+}
+
+/// What a power puts on a player, whether their own or the rival's, drawn over them in their own
+/// space: feet at the origin, facing right.
+pub fn draw_own_over(mut p: Pen, who: Player, r: Rig, time: f32, calm: bool) {
+    let t = if calm { 0.0 } else { time }
+    if who.own_t > 0.0 {
+        let on = warning(who.own_t, calm)
+        match who.own {
+            .Steam => over_steam(mut p, who, r, on, t),
+            .Cannon => over_cannon(mut p, who, r, on, t),
+            .Blink => over_sparkle(mut p, r, on, t, BLINK_PINK),
+            .Stomp => over_stomp(mut p, who, r, on, t),
+            .Magnet => over_magnet(mut p, who, r, on, t),
+            .Moon => over_moon(mut p, r, on, t),
+            .Viking => over_sparkle(mut p, r, on, t, 0xFFE24A),
+            _ => {}
+        }
+    }
+    if who.tangled_t > 0.0 { over_wool(mut p, who.tangled_t, t, calm) }
+    if who.mixed_t > 0.0 { over_mix_up(mut p, r, who.mixed_t, t, calm) }
+    if who.burn_t > 0.0 { over_burnt(mut p, who, r, t) }
+    if who.dance_t > 0.0 && who.dancing() { over_notes(mut p, r, t, calm) }
+    if who.down_t > 0.0 { over_stars(mut p, r, t) }
+    if who.drift_t > 0.0 { over_weightless(mut p, r, who.drift_t, t, calm) }
+    if r.by == Power.Kaboom && r.struck < 1.8 { over_soot(mut p, r, t) }
+}
+
+/// Notes thrown off a dancer.
+fn over_notes(mut p: Pen, r: Rig, t: f32, calm: bool) {
+    let (hx, hy) = head_at(r)
+    for i in 0..4 {
+        let run = if calm { 0.3 + 0.12 * i.to_f32() } else { std.f32.fract(t * 1.3 + i.to_f32() * 0.25) }
+        let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let x = hx + side * (68.0 + 46.0 * run)
+        let y = hy + 26.0 - 96.0 * run - (i / 2).to_f32() * 22.0
+        let a = 1.0 - run * run * run
+        p.begin()
+        p.at(x + 7.0, y)
+        p.line(x + 7.0, y - 26.0)
+        p.quad(x + 13.0, y - 21.0, x + 18.0, y - 16.0)
+        p.trace(INK, a, 9.0)
+        p.trace(if i % 2 == 0 { BLINK_PINK } else { ECHO_BLUE }, a, 4.0)
+        p.tilted(x, y, 9.0, 7.0, -0.4)
+        p.trace(INK, a, 5.0)
+        p.glaze(if i % 2 == 0 { BLINK_PINK } else { ECHO_BLUE }, a)
+    }
+}
+
+/// Stars going round the head of one who sits dazed.
+fn over_stars(mut p: Pen, r: Rig, t: f32) {
+    let (hx, hy) = head_at(r)
+    let top = hy - 78.0
+    for i in 0..4 {
+        let a = t * 5.0 + i.to_f32() * std.f32.TAU / 4.0
+        let (s, c) = std.f32.sin_cos(a)
+        star_path(mut p, hx + c * 60.0, top + s * 16.0, 5, 15.0, 6.5, a)
+        p.stroke(INK, 5.0)
+        p.fill(0xFFE24A)
+    }
+}
+
+/// Glints and a little moon over one who weighs almost nothing.
+fn over_weightless(mut p: Pen, r: Rig, left: f32, t: f32, calm: bool) {
+    let on = warning(left, calm)
+    let (hx, hy) = head_at(r)
+    p.save()
+    p.shift(hx + 62.0, hy - 76.0 + std.f32.sin(t * 2.4) * 6.0)
+    p.begin()
+    p.at(4.0, -18.0)
+    p.cubic(-22.0, -20.0, -24.0, 19.0, 3.0, 18.0)
+    p.cubic(11.0, 18.0, 16.0, 13.0, 18.0, 7.0)
+    p.cubic(-5.0, 15.0, -12.0, -9.0, 4.0, -18.0)
+    p.close()
+    p.trace(INK, on, 6.0)
+    p.glaze(0xF4F1C8, on)
+    p.restore()
+    for i in 0..5 {
+        let run = std.f32.fract(t * 0.7 + i.to_f32() * 0.2)
+        let x = (i.to_f32() - 2.0) * 34.0
+        let y = 4.0 - run * 150.0 - (i % 2).to_f32() * 20.0
+        let size = 11.0 * std.f32.sin(run * std.f32.PI)
+        glint(mut p, x, y, size + 3.0, INK, 0.6 * on)
+        glint(mut p, x, y, size, 0xC9D8FF, on)
+    }
+}
+
+/// Soot on the face and smoke off the hair of one who was blown up.
+fn over_soot(mut p: Pen, r: Rig, t: f32) {
+    let (hx, hy) = head_at(r)
+    let a = 1.0 - std.f32.smoothstep(1.2, 1.8, r.struck)
+    let marks: [(f32, f32, f32); 4] = [(-24.0, 16.0, 13.0), (30.0, 22.0, 9.0), (-8.0, -30.0, 11.0), (38.0, -20.0, 7.0)]
+    for i in 0..4 {
+        let (x, y, size) = marks[i]
+        p.tilted(hx + x, hy + y, size, size * 0.6, -0.5 + i.to_f32() * 0.4)
+        p.glaze(0x2A2036, 0.62 * a)
+    }
+    for i in 0..3 {
+        let run = std.f32.fract(t * 1.3 + i.to_f32() / 3.0)
+        soft_puff(mut p, hx - 16.0 + i.to_f32() * 17.0, hy - 58.0 - 52.0 * run, 8.0 + 11.0 * run, 0x6E667F, a * (1.0 - run))
+    }
+}
+
+/// What joins the two players: a war cry, and boots pulled off to a magnet.
+pub fn draw_held_between(mut p: Pen, m: Match, kits: [Kit; 2], u: f32, time: f32, calm: bool) {
+    let t = if calm { 0.0 } else { time }
+    for i in 0..2 {
+        let who = m.players[i]
+        let by = m.players[1 - i]
+        let x = std.f32.lerp(who.px, who.x, u)
+        let y = std.f32.lerp(who.py, who.y, u)
+        let ox = std.f32.lerp(by.px, by.x, u)
+        let oy = std.f32.lerp(by.py, by.y, u)
+        if who.flee_t > 0.0 {
+            // Rings of the cry, going after the one who runs.
+            let way: f32 = if x > ox { 1.0 } else { -1.0 }
+            let from = oy - HEAD_UP * by.size
+            for k in 0..3 {
+                let run = if calm { (k.to_f32() + 0.5) / 3.0 } else { std.f32.fract(t * 2.0 + k.to_f32() / 3.0) }
+                let out = 70.0 + 170.0 * run
+                let mid: f32 = if way > 0.0 { 0.0 } else { std.f32.PI }
+                p.begin()
+                p.arc(ox, from, out, out, 0.0, mid - 0.75, mid + 0.75)
+                p.trace(INK, 0.8 * (1.0 - run), 15.0 - 6.0 * run)
+                p.trace(0xFFE24A, 1.0 - run * run, 8.0 - 3.0 * run)
+            }
+        }
+        if who.bare_t > 0.0 {
+            // A horseshoe magnet over its owner's head, with both boots hanging from it.
+            let top = oy - HEAD_UP * by.size - HEAD_R * by.size - 92.0
+            let age = BARE_SECONDS - who.bare_t
+            let k = if calm { 1.0 } else { std.f32.smoothstep(0.0, 0.45, age) }
+            p.save()
+            p.shift(ox, top)
+            p.turn(if calm { 0.0 } else { std.f32.sin(t * 3.0) * 0.07 })
+            p.zoom(1.5, 1.5)
+            p.fade(std.f32.min(who.bare_t * 3.0, 1.0))
+            draw_own_icon(mut p, .Magnet)
+            p.restore()
+            for j in 0..2 {
+                let side: f32 = if j == 0 { -1.0 } else { 1.0 }
+                let hx = ox + side * 20.0
+                let hy = top + 58.0 + if calm { 0.0 } else { std.f32.sin(t * 5.0 + side) * 3.0 }
+                let fx = x + side * 14.0
+                let bx = std.f32.lerp(fx, hx, k)
+                let by_ = std.f32.lerp(y - 8.0, hy, k) - std.f32.sin(k * std.f32.PI) * 120.0
+                if k >= 1.0 {
+                    p.begin()
+                    p.at(ox + side * 17.0, top + 30.0)
+                    p.line(hx, hy - 12.0)
+                    p.stroke(INK, 3.5)
+                }
+                p.save()
+                p.shift(bx, by_)
+                p.turn(if k < 1.0 { k * side * 9.0 } else { side * 1.45 })
+                p.zoom(1.7, 1.7)
+                boot(mut p, kits[i].boots, false)
+                p.restore()
+            }
+        }
+    }
+}
+
+/// Steam out of the ears and off the heels.
+fn over_steam(mut p: Pen, who: Player, r: Rig, on: f32, t: f32) {
+    let (hx, hy) = head_at(r)
+    for i in 0..4 {
+        let run = std.f32.fract(t * 1.7 + i.to_f32() / 4.0 + 0.1)
+        let size = 11.0 + 15.0 * run
+        steam_cloud(mut p, hx - 58.0 - 46.0 * run, hy - 6.0 - 62.0 * run * run - 12.0 * run, size, on * (1.0 - run * run * run))
+        // And a thinner jet from the far ear, over the brow.
+        soft_puff(mut p, hx + 34.0 + 26.0 * run, hy - 66.0 - 48.0 * run, size * 0.75, STEAM_WHITE, on * (1.0 - run * run))
+    }
+    for (fx, fy) in boots(who, r) {
+        let run = std.f32.fract(t * 2.6 + fx * 0.01)
+        soft_puff(mut p, fx - 18.0 - 24.0 * run, fy - 2.0 - 14.0 * run, 8.0 + 10.0 * run, STEAM_WHITE, on * (1.0 - run * run))
+    }
+}
+
+/// A smoking, glowing boot with its fuse burning.
+fn over_cannon(mut p: Pen, who: Player, r: Rig, on: f32, t: f32) {
+    let both = boots(who, r)
+    let (x, y) = both[0]
+    p.oval(x + 3.0, y - 2.0, 34.0, 28.0)
+    p.glow(x + 3.0, y - 2.0, 6.0, 34.0, FLAME_CORE, 0.85 * on, FLAME_RED, 0.0)
+    p.oval(x + 3.0, y - 1.0, 23.0, 15.0)
+    p.trace(FLAME, on, 4.0)
+    for i in 0..3 {
+        let run = std.f32.fract(t * 1.5 + i.to_f32() / 3.0)
+        soft_puff(mut p, x - 8.0 - 36.0 * run, y - 14.0 - 34.0 * run, 5.0 + 9.0 * run, 0x8D869E, on * (1.0 - run))
+    }
+    let tip_x = x - 30.0
+    let tip_y = y - 26.0
+    p.begin()
+    p.at(x - 12.0, y - 7.0)
+    p.quad(x - 30.0, y - 10.0, tip_x, tip_y)
+    p.stroke(INK, 7.0)
+    p.stroke(0xE8D2A0, 3.0)
+    star_path(mut p, tip_x, tip_y, 6, 13.0 + 3.0 * std.f32.sin(t * 31.0), 5.0, t * 6.0)
+    p.trace(FLAME_RED, on, 4.0)
+    p.glaze(FLAME_CORE, on)
+}
+
+/// A few glints circling the body, clear of the face.
+fn over_sparkle(mut p: Pen, r: Rig, on: f32, t: f32, rgb: u32) {
+    let (hx, _) = head_at(r)
+    for i in 0..5 {
+        let a = t * 1.8 + i.to_f32() * std.f32.TAU / 5.0
+        let (s, c) = std.f32.sin_cos(a)
+        let x = hx + c * 80.0
+        let y = -52.0 + s * 34.0
+        let size = 10.0 + 4.0 * std.f32.sin(a * 3.0)
+        glint(mut p, x, y, size + 3.0, INK, 0.6 * on)
+        glint(mut p, x, y, size, rgb, on)
+        glint(mut p, x, y, size * 0.5, WHITE, on)
+    }
+}
+
+/// Charged boots: a glow and jumping sparks.
+fn over_stomp(mut p: Pen, who: Player, r: Rig, on: f32, t: f32) {
+    let tick = std.f32.floor(t * 14.0)
+    let both = boots(who, r)
+    for i in 0..2 {
+        let (x, y) = both[i]
+        p.oval(x + 3.0, y, 28.0, 20.0)
+        p.glow(x + 3.0, y, 4.0, 28.0, 0xFFF4A0, 0.75 * on, 0xFF9A1F, 0.0)
+        p.begin()
+        for k in 0..3 {
+            let a = k.to_f32() * 2.1 + tick * 1.7 + i.to_f32() * 1.3
+            let (s, c) = std.f32.sin_cos(a)
+            p.at(x + c * 20.0, y - s.abs() * 16.0)
+            p.line(x + c * 28.0 - s * 6.0, y - s.abs() * 24.0 - 4.0)
+            p.line(x + c * 36.0, y - s.abs() * 28.0)
+        }
+        p.trace(INK, on, 7.0)
+        p.trace(0xFFE24A, on, 3.5)
+    }
+}
+
+/// Rings of force spreading from the front of the feet.
+fn over_magnet(mut p: Pen, who: Player, r: Rig, on: f32, t: f32) {
+    let both = boots(who, r)
+    let (x, y) = both[0]
+    for i in 0..3 {
+        let run = 1.0 - std.f32.fract(t * 1.8 + i.to_f32() / 3.0)
+        let out = 20.0 + 34.0 * run
+        p.begin()
+        p.arc(x + 8.0, y - 2.0, out, out, 0.0, -1.15, 0.75)
+        p.trace(INK, on * (1.0 - run) * 0.8, 9.0)
+        p.trace(if i % 2 == 0 { 0xFF5A5A } else { 0x8FC8FF }, on * (1.0 - run * run), 4.5)
+    }
+}
+
+/// A space helmet of glass and a few stars in orbit.
+fn over_moon(mut p: Pen, r: Rig, on: f32, t: f32) {
+    let (hx, hy) = head_at(r)
+    p.oval(hx + 2.0, hy - 14.0, 90.0, 94.0)
+    p.glaze(0xD6ECFF, 0.13 * on)
+    p.trace(INK, 0.55 * on, 7.0)
+    p.trace(0xE4F4FF, 0.9 * on, 3.5)
+    p.begin()
+    p.arc(hx + 2.0, hy - 14.0, 78.0, 82.0, 0.0, 3.6, 4.5)
+    p.trace(WHITE, 0.9 * on, 8.0)
+    for i in 0..4 {
+        let a = t * 1.4 + i.to_f32() * std.f32.TAU / 4.0
+        let (s, c) = std.f32.sin_cos(a)
+        star_path(mut p, c * 92.0, -48.0 + s * 26.0, 5, 11.0, 5.0, a)
+        p.trace(INK, on, 5.0)
+        p.glaze(0xFFE66A, on)
+    }
+}
+
+/// Strands of wool wound round the body and legs. They work loose in the last second.
+fn over_wool(mut p: Pen, left: f32, t: f32, calm: bool) {
+    let age = TANGLE_SECONDS - left
+    let loose = 1.0 - std.f32.min(left, 1.0)
+    let wound = if calm { 1.0 } else { std.f32.min(age * 3.5, 1.0) }
+    // The end trails behind and the ball it came off lies ahead.
+    let wave = std.f32.sin(t * 5.0) * 7.0
+    p.begin()
+    p.at(-32.0, -30.0)
+    p.cubic(-56.0, -44.0 + wave, -54.0, 2.0, -84.0, -4.0 - wave * 0.4)
+    p.at(30.0, -18.0)
+    p.quad(44.0, 6.0 + wave * 0.5, 60.0, -14.0)
+    p.stroke(INK, 9.0)
+    p.stroke(WOOL, 4.5)
+    // From the feet up to the brow, one turn fewer the more of it has been wriggled off.
+    let bands: [(f32, f32, f32); 8] = [(-4.0, 34.0, 0.1), (-20.0, 40.0, -0.16), (-36.0, 44.0, 0.18), (-52.0, 42.0, -0.2), (-70.0, 52.0, 0.16),
+        (-92.0, 66.0, -0.22), (-164.0, 60.0, 0.2), (-178.0, 48.0, -0.16)]
+    let turns = 2.0 + 6.0 * std.f32.min(left / TANGLE_SECONDS * 1.25, 1.0)
+    for i in 0..8 {
+        let (y, wide, tilt) = bands[i]
+        if wound * turns < i.to_f32() + 0.5 { continue }
+        let slip = loose * (6.0 + i.to_f32() * 3.0) * (if i % 2 == 0 { 1.0 } else { -1.0 })
+        p.begin()
+        p.arc(slip * 0.6, y + loose * (i.to_f32() + 2.0) * 2.0, wide + loose * 14.0, 11.0, tilt + slip * 0.02, -0.15, std.f32.PI * (1.15 - 0.35 * loose))
+        p.stroke(INK, 15.0)
+        p.stroke(if i % 2 == 0 { WOOL } else { lighter(WOOL, 0.28) }, 9.0)
+    }
+    p.save()
+    p.shift(62.0, -16.0)
+    p.turn(age * if calm { 0.0 } else { 2.5 })
+    p.oval(0.0, 0.0, 16.0, 16.0)
+    p.fill(WOOL)
+    p.stroke(INK, 5.0)
+    p.begin()
+    p.at(-13.0, -7.0)
+    p.quad(0.0, -6.0, 8.0, 12.0)
+    p.at(-15.0, 2.0)
+    p.quad(-4.0, 2.0, 1.0, 15.0)
+    p.at(-5.0, -15.0)
+    p.quad(9.0, -10.0, 14.0, 4.0)
+    p.stroke(darker(WOOL, 0.35), 2.6)
+    p.restore()
+}
+
+/// Arrows and stars going the wrong way round above the head, and bubbles from the flask.
+fn over_mix_up(mut p: Pen, r: Rig, left: f32, t: f32, calm: bool) {
+    let on = warning(left, calm)
+    let (hx, hy) = head_at(r)
+    let top = hy - 90.0
+    p.oval(hx, top, 66.0, 17.0)
+    p.trace(INK, 0.5 * on, 8.0)
+    p.trace(FIZZ, on, 4.0)
+    for i in 0..4 {
+        let a = t * 3.6 + i.to_f32() * std.f32.TAU / 4.0 + 0.4
+        let (s, c) = std.f32.sin_cos(a)
+        let x = hx + c * 66.0
+        let y = top + s * 17.0
+        if i % 2 == 0 {
+            let way: f32 = if i == 0 { 1.0 } else { -1.0 }
+            p.arrow(x, y, 17.0, way, 0.0, INK)
+            p.arrow(x, y, 12.0, way, 0.0, FIZZ)
+        } else {
+            star_path(mut p, x, y, 5, 13.0, 6.0, a)
+            p.trace(INK, on, 5.0)
+            p.glaze(0xFFE66A, on)
+        }
+    }
+    for i in 0..5 {
+        let run = std.f32.fract(t * 0.8 + i.to_f32() * 0.21)
+        let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let x = side * (48.0 + 10.0 * std.f32.sin(run * 9.0 + i.to_f32()))
+        let y = -10.0 - run * 110.0
+        let size = 5.0 + (i % 3).to_f32() * 3.0
+        p.oval(x, y, size, size)
+        p.trace(INK, on * (1.0 - run), 4.0)
+        p.glaze(FIZZ, 0.85 * on * (1.0 - run))
+        p.dot(x - size * 0.3, y - size * 0.3, size * 0.3, WHITE)
+    }
+}
+
+/// Steam off a boot that has touched the hot ball.
+fn over_burnt(mut p: Pen, who: Player, r: Rig, t: f32) {
+    let a = std.f32.min(who.burn_t * 4.0, 1.0)
+    let age = 1.0 - std.f32.min(who.burn_t * 2.2, 1.0)
+    let both = boots(who, r)
+    for i in 0..2 {
+        let (x, y) = both[i]
+        p.oval(x + 3.0, y, 24.0, 16.0)
+        p.glaze(FLAME_RED, 0.5 * a)
+        for k in 0..3 {
+            let run = std.f32.fract(age + k.to_f32() / 3.0 + i.to_f32() * 0.17)
+            soft_puff(mut p, x - 6.0 + std.f32.sin(run * 7.0 + t) * 10.0, y - 8.0 - 62.0 * run, 6.0 + 9.0 * run, STEAM_WHITE, a * (1.0 - run * 0.8))
+        }
+    }
+}
+
+// Round the ball.
+
+/// One tongue of fire from `(x, y)`, reaching `long` the way `(dx, dy)` points.
+fn tongue(mut p: Pen, x: f32, y: f32, dx: f32, dy: f32, long: f32, wide: f32, lick: f32) {
+    let ax = -dy * wide
+    let ay = dx * wide
+    let tx = x + dx * long - dy * lick
+    let ty = y + dy * long + dx * lick
+    p.begin()
+    p.at(x + ax, y + ay)
+    p.quad(x + dx * long * 0.55 + ax * 0.9, y + dy * long * 0.55 + ay * 0.9, tx, ty)
+    p.quad(x + dx * long * 0.45 - ax * 0.8, y + dy * long * 0.45 - ay * 0.8, x - ax, y - ay)
+    p.close()
+}
+
+/// The way fire and smoke stream from the ball: up when it is still, back when it flies.
+fn wake(b: Ball) -> (f32, f32) {
+    let dx = -b.vx
+    let dy = -b.vy - 260.0
+    let d = std.f32.max(std.f32.hypot(dx, dy), 1.0)
+    (dx / d, dy / d)
+}
+
+/// Seconds left of the longest hot ball, or zero.
+fn heat_left(m: Match) -> f32 {
+    let left: f32 = 0.0
+    for i in 0..2 {
+        if m.players[i].using(.HotBall) { left = std.f32.max(left, m.players[i].own_t) }
+    }
+    left
+}
+
+/// What streams off the ball, drawn behind it. The ball is at `(x, y)`.
+pub fn draw_ball_aura(mut p: Pen, m: Match, x: f32, y: f32, time: f32, calm: bool) {
+    let b = m.ball
+    let t = if calm { 0.0 } else { time }
+    let hot = heat_left(m)
+    if hot > 0.0 { ball_fire(mut p, b, x, y, warning(hot, calm), t) }
+    if b.shell_t > 0.0 { ball_smoke(mut p, b, x, y, std.f32.min(b.shell_t * 4.0, 1.0), t) }
+}
+
+fn ball_fire(mut p: Pen, b: Ball, x: f32, y: f32, on: f32, t: f32) {
+    let (dx, dy) = wake(b)
+    let fast = std.f32.smoothstep(100.0, 1400.0, b.speed())
+    // The haze reaches as far as the heat burns, so that nobody is hit by nothing.
+    let reach = b.r + HEAT * (0.97 + 0.03 * std.f32.sin(t * 9.0))
+    p.oval(x, y, reach, reach)
+    p.glow(x, y, b.r, reach, FLAME, 0.42 * on, FLAME_RED, 0.12 * on)
+    p.oval(x, y, reach, reach)
+    p.trace(FLAME, 0.45 * on, 4.0)
+    p.oval(x, y, b.r * 2.0, b.r * 2.0)
+    p.glow(x, y, b.r * 0.8, b.r * 2.0, FLAME, 0.8 * on, FLAME_RED, 0.0)
+    for layer in 0..2 {
+        let shrink: f32 = if layer == 0 { 1.0 } else { 0.62 }
+        for i in 0..5 {
+            let k = i.to_f32() - 2.0
+            let flick = std.f32.sin(t * 19.0 + i.to_f32() * 2.3)
+            let long = b.r * (2.6 + 1.6 * fast - k.abs() * 0.42 + 0.3 * flick) * shrink
+            tongue(mut p, x - dy * k * b.r * 0.4, y + dx * k * b.r * 0.4, dx, dy, long, b.r * 0.42 * shrink, b.r * 0.3 * flick)
+            if layer == 0 {
+                p.trace(INK, 0.8 * on, 6.0)
+                p.glaze(FLAME_RED, on)
+            } else {
+                p.glaze(if i % 2 == 0 { FLAME_CORE } else { FLAME }, on)
+            }
+        }
+    }
+    for i in 0..4 {
+        let run = std.f32.fract(t * 2.4 + i.to_f32() * 0.27)
+        let side = std.f32.sin(i.to_f32() * 2.6) * b.r
+        glint(mut p, x + dx * b.r * (1.2 + 3.0 * run) - dy * side, y + dy * b.r * (1.2 + 3.0 * run) + dx * side, 8.0 * (1.0 - run), FLAME_CORE, on)
+    }
+}
+
+/// The smoke and fire left by a cannonball.
+fn ball_smoke(mut p: Pen, b: Ball, x: f32, y: f32, on: f32, t: f32) {
+    let v = std.f32.max(b.speed(), 1.0)
+    let dx = -b.vx / v
+    let dy = -b.vy / v
+    for i in 0..6 {
+        let k = 5.0 - i.to_f32()
+        let out = b.r * (1.6 + k * 0.95)
+        let side = std.f32.sin(k * 2.4 + t * 14.0) * b.r * 0.22
+        soft_puff(mut p, x + dx * out - dy * side, y + dy * out + dx * side, b.r * (0.5 + k * 0.1), mix(0xFFB84A, 0x9A94AE, k / 3.0), on * (1.0 - k * 0.13))
+    }
+    for i in 0..3 {
+        let k = i.to_f32() - 1.0
+        tongue(mut p, x - dy * k * b.r * 0.55, y + dx * k * b.r * 0.55, dx, dy, b.r * (2.6 - k.abs() + 0.3 * std.f32.sin(t * 23.0 + k)), b.r * 0.45, 0.0)
+        p.glaze(if i == 1 { FLAME_CORE } else { FLAME }, on)
+    }
+}
+
+/// What the ball turns into, drawn over it: an iron cannonball, glowing at the edge.
+pub fn draw_ball_cover(mut p: Pen, b: Ball, x: f32, y: f32) {
+    if b.shell_t <= 0.0 { return }
+    let on = std.f32.min(b.shell_t * 4.0, 1.0)
+    p.save()
+    p.shift(x, y)
+    p.fade(on)
+    p.oval(0.0, 0.0, b.r + 2.0, b.r + 2.0)
+    p.glow(-b.r * 0.35, -b.r * 0.4, 2.0, b.r * 1.5, 0x8E88AC, 1.0, IRON, 1.0)
+    p.stroke(INK, 7.0)
+    p.stroke(FLAME, 3.0)
+    p.turn(b.angle)
+    p.begin()
+    p.arc(0.0, 0.0, b.r * 0.94, b.r * 0.34, 0.0, 0.0, std.f32.PI)
+    p.stroke(INK, 4.0)
+    for i in 0..3 { p.dot((i.to_f32() - 1.0) * b.r * 0.5, b.r * (0.32 - (i.to_f32() - 1.0).abs() * 0.07), 3.0, 0xC9C4DE) }
+    p.turn(-b.angle)
+    p.tilted(-b.r * 0.36, -b.r * 0.45, b.r * 0.28, b.r * 0.15, -0.6)
+    p.glaze(WHITE, 0.85)
+    p.restore()
+}
+
+/// The word for what has just hit a player.
+pub fn struck_word(k: Power) -> str {
+    match k {
+        .Steam => "WHOOPS!",
+        .Tangle => "TANGLED!",
+        .Cannon => "OOF!",
+        .Blink => "SWAPPED!",
+        .MixUp => "WRONG WAY!",
+        .Stomp => "FLOORED!",
+        .Magnet => "NO BOOTS!",
+        .Kaboom => "KABLAM!",
+        .HotBall => "HOT!",
+        .Moon => "FLOATING!",
+        .Dance => "DANCE!",
+        .Viking => "EEK!",
+        .Gate => "LOCKED OUT!",
+        _ => "",
+    }
+}
+
+/// The colour for letters about a power: brighter than its own, which is often too dark for them.
+pub fn bright_colour(k: Power) -> u32 {
+    match k {
+        .Steam => 0xEAF6FF,
+        .Tangle => 0xD29BFF,
+        .Cannon => 0xFFB83D,
+        .Blink => 0xFF7CC4,
+        .MixUp => 0xC9F03C,
+        .Stomp => 0xFFD23F,
+        .Magnet => 0x7CC0FF,
+        .Kaboom => 0xFF7468,
+        .HotBall => 0xFF9440,
+        .Moon => 0xB9B4FF,
+        .Dance => 0x4FE6FF,
+        .Viking => 0x8CF07A,
+        .Gate => 0xF2A5FF,
+        _ => lighter(power_colour(k), 0.25),
+    }
+}
+
+// The castle gate.
+
+/// How high the gate is: no jump goes over it.
+const GATE_TALL: f32 = 462.0
+
+/// The portcullis in front of the goal of `side`, seen at a slant. `down` runs from 0 to 1 as it
+/// falls, and `age` is the seconds since it was let go. The `near` half goes over the players.
+pub fn draw_gate(mut p: Pen, side: u32, down: f32, age: f32, near: bool) {
+    let way: f32 = if side == 0 { 1.0 } else { -1.0 }
+    let x = if side == 0 { GATE_AT } else { VIEW_W - GATE_AT }
+    // The far post stands a little up the pitch and towards its own goal.
+    let fx = x - way * 56.0
+    let fy = GROUND - 26.0
+    let nx = x + way * 56.0
+    let ny = GROUND + 20.0
+    let drop = -(1.0 - down * down) * (GATE_TALL + 260.0)
+    p.save()
+    p.shift(0.0, drop)
+    // The chains it hangs on, up out of the picture.
+    for i in 0..2 {
+        let cx = if i == 0 { fx } else { nx }
+        let cy = (if i == 0 { fy } else { ny }) - GATE_TALL - 44.0
+        if (i == 1) != near { continue }
+        p.begin()
+        p.at(cx, cy)
+        p.line(cx, -90.0 - drop)
+        p.stroke(INK, 8.0)
+        p.stroke(0x8D869E, 3.0)
+        for k in 0..12 {
+            let y = cy - 14.0 - k.to_f32() * 27.0
+            p.oval(cx, y, 6.5, 10.0)
+            p.trace(INK, 1.0, 6.0)
+            p.trace(0x8D869E, 1.0, 2.6)
+        }
+    }
+    // Upright bars with points, and the cross bars of this half.
+    let first: u32 = if near { 3 } else { 0 }
+    let last: u32 = if near { 5 } else { 3 }
+    for i in first..last {
+        let k = i.to_f32() / 4.0
+        let bx = std.f32.lerp(fx, nx, k)
+        let by = std.f32.lerp(fy, ny, k)
+        let from = if i == 0 { 0.0 } else { (i.to_f32() - 1.0) / 4.0 }
+        p.begin()
+        if i > 0 {
+            let ax = std.f32.lerp(fx, nx, from)
+            let ay = std.f32.lerp(fy, ny, from)
+            for row in 0..5 {
+                let up = 66.0 + row.to_f32() * 96.0
+                p.at(ax, ay - up)
+                p.line(bx, by - up)
+            }
+        }
+        p.at(bx, by - 26.0)
+        p.line(bx, by - GATE_TALL)
+        p.stroke(INK, 14.0)
+        p.stroke(IRON, 8.0)
+        p.begin()
+        p.at(bx - 2.0, by - 34.0)
+        p.line(bx - 2.0, by - GATE_TALL)
+        p.trace(0xB8B2D4, 0.9, 2.4)
+        p.begin()
+        p.at(bx - 9.0, by - 30.0)
+        p.line(bx + 9.0, by - 30.0)
+        p.line(bx, by + 2.0)
+        p.close()
+        p.stroke(INK, 7.0)
+        p.fill(0xC9C4DE)
+        for row in 0..5 { p.dot(bx, by - 66.0 - row.to_f32() * 96.0, 3.4, 0xE8E4F4) }
+    }
+    if near { gate_top(mut p, fx, fy - GATE_TALL, nx, ny - GATE_TALL) }
+    p.restore()
+    // Dust where it lands.
+    if age > 0.2 && age < 0.65 {
+        puffs(mut p, if near { nx } else { fx }, if near { ny } else { fy }, 1.0, 0.0, age - 0.2, 1.5)
+    }
+}
+
+/// The stone bar along the top, with a gold crown on it.
+fn gate_top(mut p: Pen, ax: f32, ay: f32, bx: f32, by: f32) {
+    let way: f32 = if bx > ax { 1.0 } else { -1.0 }
+    let lx = ax - way * 22.0
+    let ly = ay - 7.0
+    let rx = bx + way * 22.0
+    let ry = by + 7.0
+    p.begin()
+    p.at(lx, ly - 46.0)
+    p.line(rx, ry - 46.0)
+    p.line(rx, ry + 6.0)
+    p.line(lx, ly + 6.0)
+    p.close()
+    p.stroke(INK, 8.0)
+    p.fill(0xA9A3BD)
+    p.begin()
+    p.at(lx, ly - 21.0)
+    p.line(rx, ry - 21.0)
+    for i in 1..4 {
+        let k = i.to_f32() / 4.0
+        let x = std.f32.lerp(lx, rx, k)
+        let y = std.f32.lerp(ly, ry, k)
+        p.at(x, y - if i == 2 { 21.0 } else { 46.0 })
+        p.line(x, y + if i == 2 { 6.0 } else { -21.0 })
+    }
+    p.trace(INK, 0.6, 3.0)
+    let cx = (lx + rx) * 0.5
+    let cy = (ly + ry) * 0.5 - 46.0
+    p.begin()
+    p.at(cx - 27.0, cy + 2.0)
+    p.line(cx - 32.0, cy - 36.0)
+    p.line(cx - 14.0, cy - 19.0)
+    p.line(cx, cy - 43.0)
+    p.line(cx + 14.0, cy - 19.0)
+    p.line(cx + 32.0, cy - 36.0)
+    p.line(cx + 27.0, cy + 2.0)
+    p.close()
+    p.stroke(INK, 7.0)
+    p.fill(0xFFD21A)
+    p.dot(cx, cy - 8.0, 5.5, 0xE8381F)
+}
+
+// Bursts, which `Fx` keeps while they last.
+
+/// The colour of the earth thrown up in a stadium.
+fn clod_of(stage: u32) -> u32 {
+    match stage { 0 => 0x6FA64A, 1 => 0x3F9A78, 2 => 0xD9A860, 3 => 0xDCEBFF, _ => 0x7A78C0 }
+}
+
+/// Reacts to something a player's own power did.
+pub fn Fx.own_event(mut f: Fx, e: Event, stage: u32) {
+    match e.what {
+        .Barge => {
+            f.toss(Mote { kind: .Pow, x: e.x, y: e.y + 36.0, span: 0.34, size: 92.0, rgb: 0xFFB04A, ..NO_MOTE })
+            f.ring(e.x, e.y, 130.0, WHITE)
+            f.stars(e.x, e.y, 6, 0xFFD23E)
+            f.dust(e.x, GROUND, 10, 0.9, STEAM_WHITE)
+            f.jolt(0.55)
+        }
+        .Fire => {
+            f.toss(Mote { kind: .Pow, x: e.x, y: e.y, span: 0.26, size: 74.0, rgb: FLAME, ..NO_MOTE })
+            f.sparks(e.x, e.y, 16, 1.0, FLAME_CORE)
+            f.dust(e.x, e.y + 16.0, 8, 0.6, 0xC9C3D8)
+            f.jolt(0.55)
+        }
+        .Smash => {
+            f.toss(Mote { kind: .Pow, x: e.x, y: e.y, span: 0.4, size: 120.0, rgb: FLAME_RED, ..NO_MOTE })
+            f.ring(e.x, e.y, 150.0, FLAME_CORE)
+            f.stars(e.x, e.y, 9, 0xFFD23E)
+            f.sparks(e.x, e.y, 16, 0.9, FLAME)
+            f.jolt(0.75)
+        }
+        .Blink => if e.force < 0.75 {
+            // Where she was: a shape left behind that fades.
+            f.toss(Mote { kind: .Ghost, x: e.x, y: e.y, span: 0.45, size: 1.0, rgb: BLINK_PINK, ..NO_MOTE })
+            f.toss(Mote { kind: .Pow, x: e.x, y: e.y, span: 0.24, size: 64.0, rgb: BLINK_PINK, ..NO_MOTE })
+        } else {
+            f.toss(Mote { kind: .Pow, x: e.x, y: e.y + 34.0, span: 0.34, size: 104.0, rgb: BLINK_PINK, ..NO_MOTE })
+            f.ring(e.x, e.y, 120.0, 0xFFC2DE)
+            f.sparks(e.x, e.y, 12, 0.6, 0xFFC2DE)
+            // From where she was to where she is, which is where the rival went.
+            for i in 0..MOTES {
+                let was = f.motes[i]
+                if was.kind == Grain.Ghost && was.age < 0.05 {
+                    f.toss(Mote { kind: .Swirl, x: was.x, y: was.y, span: 0.5, size: e.x, turn: e.y, ..NO_MOTE })
+                    break
+                }
+            }
+        },
+        .Stomp => {
+            for way in [-1.0_f32, 1.0] {
+                f.toss(Mote { kind: .Wave, x: e.x, y: GROUND, span: STOMP_REACH / STOMP_SPEED, size: STOMP_REACH * way, rgb: if stage == 3 { 0xDCEBFF } else { 0xF2D49A }, ..NO_MOTE })
+            }
+            for _ in 0..14 {
+                let off = f.roll(-1.0, 1.0)
+                let m = Mote {
+                    kind: .Clod, x: e.x + off * 170.0, y: GROUND - 6.0, vx: off * 190.0, vy: -f.roll(220.0, 520.0),
+                    span: f.roll(0.45, 0.8), size: f.roll(6.0, 12.0), spin: f.roll(-9.0, 9.0), rgb: clod_of(stage), ..NO_MOTE
+                }
+                f.toss(m)
+            }
+            f.dust(e.x, GROUND, 12, 1.0, 0xFFF0D0)
+            f.jolt(0.65)
+        }
+        .Burn => {
+            f.sparks(e.x, e.y, 14, 0.5, FLAME)
+            f.dust(e.x, e.y + 16.0, 9, 0.6, STEAM_WHITE)
+            f.jolt(0.2)
+        }
+        .Beat => {
+            f.ring(e.x, e.y, 90.0, 0xFFC2DE)
+        }
+        .Tumble => {
+            f.dust(e.x, GROUND, 14, 0.9, 0xFFF0D0)
+            f.stars(e.x, e.y - HEAD_UP, 5, 0xFFD23E)
+            f.jolt(0.4)
+        }
+        _ => {}
+    }
+}
+
+/// A player's own power has just begun, at `(x, y)` on them. Other powers do nothing here.
+pub fn Fx.power_won(mut f: Fx, k: Power, x: f32, y: f32) {
+    if !is_own(k) { return }
+    let c = power_colour(k)
+    f.ring(x, y, 150.0, lighter(c, 0.35))
+    f.stars(x, y - 84.0, 6, lighter(c, 0.3))
+    match k {
+        .Kaboom => {
+            f.sparks(x, y, 26, 1.0, FLAME_CORE)
+            f.dust(x, GROUND, 14, 1.0, 0xFFF0D0)
+            f.jolt(0.95)
+        }
+        .Viking => {
+            f.ring(x, y + 30.0, 240.0, 0xFFE24A)
+            f.dust(x, GROUND, 12, 0.8, 0xFFF0D0)
+            f.jolt(0.35)
+        }
+        _ => {}
+    }
+}
+
+/// Draws the bursts that only the players' own powers use. `u` is how far through its life it is.
+fn draw_own_mote(mut p: Pen, m: Mote, u: f32) {
+    let fade = std.f32.min(1.0, 3.0 * (1.0 - u))
+    match m.kind {
+        .Pow => {
+            // A spiky flash that opens out to an outline, so that nothing behind it is hidden.
+            let r = m.size * (0.45 + 0.75 * (1.0 - (1.0 - u) * (1.0 - u)))
+            star_path(mut p, m.x, m.y, 10, r, r * 0.6, u * 0.8)
+            p.trace(INK, 0.8 * fade, 13.0 * (1.0 - u) + 3.0)
+            p.trace(m.rgb, fade, 10.0 * (1.0 - u) + 1.0)
+            p.glaze(lighter(m.rgb, 0.6), std.f32.max(0.8 - u * 3.0, 0.0))
+        }
+        .Ghost => {
+            let a = 0.7 * (1.0 - u)
+            p.oval(m.x, m.y - 50.0 * m.size, 54.0, 54.0)
+            p.glaze(m.rgb, a)
+            p.trace(WHITE, a, 5.0)
+            p.begin()
+            p.slab(m.x - 27.0, m.y + 4.0, 54.0, 70.0, 22.0)
+            p.glaze(m.rgb, a)
+            p.trace(WHITE, a, 5.0)
+        }
+        .Wave => {
+            // A crest running along the grass where the stomp floors: it keeps pace with the rules.
+            let way: f32 = if m.size < 0.0 { -1.0 } else { 1.0 }
+            let front = m.size * u
+            // Solid nearly all the way, so that it can be seen coming.
+            let solid = std.f32.min(1.0, 8.0 * (1.0 - u))
+            for i in 0..3 {
+                let x = m.x + front - way * i.to_f32() * 44.0
+                if (x - m.x) * way < 0.0 { continue }
+                let high = (96.0 - i.to_f32() * 24.0) * (1.0 - u * u * 0.5)
+                p.begin()
+                p.at(x - way * 38.0, m.y + 4.0)
+                p.quad(x - way * 6.0, m.y - high * 0.6, x + way * 4.0, m.y - high)
+                p.quad(x + way * 8.0, m.y - high * 0.3, x + way * 22.0, m.y + 4.0)
+                p.close()
+                p.trace(INK, solid, 8.0)
+                p.glaze(if i == 0 { lighter(m.rgb, 0.55) } else { m.rgb }, solid)
+            }
+        }
+        .Clod => {
+            star_path(mut p, m.x, m.y, 3, m.size, m.size * 0.68, m.turn)
+            p.trace(INK, fade, 5.0)
+            p.glaze(m.rgb, fade)
+        }
+        .Swirl => {
+            // Two ribbons winding from one place to the other: the two have traded.
+            for way in [-1.0_f32, 1.0] {
+                p.begin()
+                p.at(m.x, m.y)
+                p.cubic(std.f32.lerp(m.x, m.size, 0.33), m.y - 190.0 * way, std.f32.lerp(m.x, m.size, 0.67), m.turn + 190.0 * way, m.size, m.turn)
+                p.trace(INK, 0.7 * fade, 15.0 * (1.0 - u) + 4.0)
+                p.trace(if way > 0.0 { BLINK_PINK } else { ECHO_BLUE }, fade, 10.0 * (1.0 - u) + 1.0)
+            }
+        }
+        .Scorch => {
+            p.oval(m.x, m.y, m.size, m.size * 0.16)
+            p.glaze(0x1C1228, 0.6 * fade)
+            for i in 0..7 {
+                let a = i.to_f32() * std.f32.TAU / 7.0 + 0.3
+                let (sn, cs) = std.f32.sin_cos(a)
+                p.oval(m.x + cs * m.size, m.y + sn * m.size * 0.16, 9.0, 4.0)
+                p.glaze(0x1C1228, 0.55 * fade)
+            }
+        }
+        _ => {}
+    }
+}

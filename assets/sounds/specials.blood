@@ -1,0 +1,234 @@
+/// The sounds of the star and of the players' own powers: one for winning each, and one for each
+/// thing they do.
+namespace thfc
+
+/// The first of them in the list of sounds.
+const FIRST_OWN: u32 = 33
+
+/// The sound at `id`, at or past `FIRST_OWN`.
+fn own_sound_from(id: u32) -> Sound {
+    match id {
+        33 => .StarAppear, 34 => .SteamUp, 35 => .TangleUp, 36 => .CannonUp, 37 => .BlinkUp,
+        38 => .MixUpUp, 39 => .StompUp, 40 => .MagnetUp, 41 => .KaboomUp, 42 => .HotUp,
+        43 => .MoonUp, 44 => .ReplayUp, 45 => .VikingUp, 46 => .Barge, 47 => .Fire, 48 => .Smash,
+        49 => .Blink, 50 => .Stomp, 51 => .Burn, 54 => .Beat, 55 => .Tumble, 56 => .Yelp, 57 => .GateUp,
+        _ => .Burst,
+    }
+}
+
+fn own_sound_ms(s: Sound) -> f64 {
+    match s {
+        .StarAppear => 900.0,
+        .SteamUp => 560.0,
+        .TangleUp => 520.0,
+        .CannonUp => 560.0,
+        .BlinkUp => 440.0,
+        .MixUpUp => 580.0,
+        .StompUp => 480.0,
+        .MagnetUp => 560.0,
+        .KaboomUp => 750.0,
+        .HotUp => 560.0,
+        .MoonUp => 640.0,
+        .ReplayUp => 520.0,
+        .VikingUp => 680.0,
+        .Barge => 360.0,
+        .Fire => 520.0,
+        .Smash => 440.0,
+        .Blink => 240.0,
+        .Stomp => 420.0,
+        .Burn => 380.0,
+        .Burst => 300.0,
+        .Beat => 260.0,
+        .Tumble => 320.0,
+        .Yelp => 420.0,
+        .GateUp => 800.0,
+        _ => 0.0,
+    }
+}
+
+/// The sound for winning the power `k`; the ordinary bubbles answer `Take`.
+pub fn own_sound(k: Power) -> Sound {
+    match k {
+        .Steam => .SteamUp,
+        .Tangle => .TangleUp,
+        .Cannon => .CannonUp,
+        .Blink => .BlinkUp,
+        .MixUp => .MixUpUp,
+        .Stomp => .StompUp,
+        .Magnet => .MagnetUp,
+        .Kaboom => .KaboomUp,
+        .HotBall => .HotUp,
+        .Moon => .MoonUp,
+        .Dance => .ReplayUp,
+        .Viking => .VikingUp,
+        .Gate => .GateUp,
+        _ => .Take,
+    }
+}
+
+/// The sound of something a player's own power did, if it has one. A blink is heard once, where
+/// she arrives.
+pub fn own_cue(e: Event) -> Option<Sound> {
+    match e.what {
+        .Barge => .Some(.Barge),
+        .Fire => .Some(.Fire),
+        .Smash => .Some(.Smash),
+        .Blink => if e.force > 0.75 { .Some(.Blink) } else { .None },
+        .Stomp => .Some(.Stomp),
+        .Burn => .Some(.Burn),
+        .Beat => .Some(.Beat),
+        .Tumble => .Some(.Tumble),
+        _ => .None,
+    }
+}
+
+/// A run of bells, `step` milliseconds apart, spreading from side to side.
+fn bells(mut tr: audio.sfx.Track, start_ms: f64, step: f64, notes: [f64; 4], ms: f64, gain: f64) {
+    for i in 0..4 { tr.chime(at(start_ms + i.to_f64() * step), notes[i], ms, 0.3, (i.to_f32() - 1.5) * 0.15, gain) }
+}
+
+fn render_own(mut tr: audio.sfx.Track, s: Sound) {
+    match s {
+        .StarAppear => {
+            // The bubble's rising note, then a shower of bells and a high shimmer.
+            tr.glide_tone(0, 260.0, 520.0, 1040.0, 0.0, 0.0, 0.2)
+            bells(mut tr, 110.0, 75.0, [1046.5, 1318.5, 1568.0, 2093.0], 420.0, 0.26)
+            bells(mut tr, 440.0, 55.0, [2637.0, 2093.0, 3136.0, 2637.0], 210.0, 0.13)
+        }
+        .SteamUp => {
+            // Two toots of a little engine and a hiss.
+            for hz in [587.3f32, 740.0] {
+                slide(mut tr, 0.0, 150.0, Slide { from: hz * 0.96, to: hz, partials: 3, attack: 0.02, release: 0.04 }, -0.1, 0.13)
+                slide(mut tr, 200.0, 340.0, Slide { from: hz, to: hz * 0.99, partials: 3, attack: 0.02, release: 0.14 }, 0.1, 0.13)
+            }
+            burst(mut tr, 0.0, 540.0, 0.25, 0.5, 0.02, 0.2, 0.0, 0.3)
+        }
+        .TangleUp => {
+            // Plucks winding up, round and round.
+            for i in 0..6 {
+                let hz = 392.0 * (1.0 + 0.19 * i.to_f32())
+                slide(mut tr, i.to_f64() * 70.0, 130.0, Slide { from: hz, to: hz * 1.3, partials: 4, attack: 0.003, release: 0.06, fade: 0.8 }, if i % 2 == 0 { -0.25 } else { 0.25 }, 0.2)
+            }
+        }
+        .CannonUp => {
+            // A fuse catching, then two knocks on iron.
+            burst(mut tr, 0.0, 300.0, 0.3, 0.55, 0.01, 0.3, 0.0, 0.5)
+            tr.strike(at(240.0), .Metal, 390.0, 300.0, 0.6, -0.1, 0.8)
+            tr.strike(at(350.0), .Metal, 523.0, 200.0, 0.5, 0.1, 0.6)
+        }
+        .BlinkUp => {
+            slide(mut tr, 0.0, 200.0, Slide { from: 600.0, to: 2400.0, partials: 2, release: 0.05 }, -0.3, 0.14)
+            bells(mut tr, 150.0, 45.0, [1760.0, 2217.5, 2637.0, 3520.0], 130.0, 0.2)
+        }
+        .MixUpUp => {
+            // Two tunes going opposite ways, with bubbles.
+            slide(mut tr, 0.0, 540.0, Slide { from: 330.0, to: 880.0, wobble: 8.0, depth: 0.09, partials: 2 }, -0.4, 0.1)
+            slide(mut tr, 0.0, 540.0, Slide { from: 880.0, to: 330.0, wobble: 8.0, depth: 0.09, partials: 2 }, 0.4, 0.1)
+            for i in 0..5 {
+                let hz = 500.0 + 130.0 * ((i * 3) % 5).to_f32()
+                slide(mut tr, 40.0 + i.to_f64() * 95.0, 60.0, Slide { from: hz, to: hz * 2.1, attack: 0.004, release: 0.03 }, 0.0, 0.14)
+            }
+        }
+        .StompUp => {
+            tr.tap(0, 150.0, 0.45, 180.0, 0.7, -0.1, 0.7)
+            tr.tap(at(170.0), 120.0, 0.4, 300.0, 0.8, 0.1, 0.85)
+            tr.tap(at(170.0), 480.0, 0.5, 80.0, 0.5, 0.0, 0.4)
+            burst(mut tr, 170.0, 280.0, 0.04, 0.2, 0.004, 0.09, 0.0, 0.5)
+        }
+        .MagnetUp => {
+            // A hum that pulls upwards and clacks shut.
+            slide(mut tr, 0.0, 430.0, Slide { from: 180.0, to: 620.0, wobble: 26.0, depth: 0.08, partials: 5, attack: 0.06, release: 0.03 }, 0.0, 0.15)
+            tr.strike(at(430.0), .Metal, 880.0, 120.0, 0.7, 0.0, 0.5)
+        }
+        .KaboomUp => {
+            tr.tap(0, 190.0, 0.25, 500.0, 0.6, 0.0, 0.85)
+            tr.tap(0, 420.0, 0.4, 130.0, 0.5, 0.0, 0.5)
+            burst(mut tr, 0.0, 740.0, 0.03, 0.3, 0.003, 0.17, 0.0, 0.8)
+            slide(mut tr, 20.0, 300.0, Slide { from: 900.0, to: 200.0, partials: 3, attack: 0.004, fade: 0.8 }, 0.0, 0.16)
+        }
+        .HotUp => {
+            // A whoosh of flame and its crackle.
+            burst(mut tr, 0.0, 540.0, 0.05, 0.22, 0.12, 0.2, 0.0, 0.75)
+            slide(mut tr, 0.0, 420.0, Slide { from: 260.0, to: 780.0, wobble: 19.0, depth: 0.07, partials: 3, attack: 0.05, release: 0.15, fade: 0.5 }, 0.0, 0.12)
+            for i in 0..5 { burst(mut tr, 180.0 + i.to_f64() * 68.0, 24.0, 0.15, 0.5, 0.001, 0.004, (i.to_f32() - 2.0) * 0.2, 0.45) }
+        }
+        .MoonUp => {
+            slide(mut tr, 0.0, 620.0, Slide { from: 390.0, to: 1175.0, wobble: 6.0, depth: 0.035, attack: 0.08, release: 0.2 }, -0.15, 0.2)
+            slide(mut tr, 90.0, 540.0, Slide { from: 587.3, to: 1760.0, wobble: 7.0, depth: 0.03, attack: 0.1, release: 0.2 }, 0.2, 0.09)
+            tr.chime(at(380.0), 2349.3, 250.0, 0.25, 0.1, 0.14)
+        }
+        .ReplayUp => {
+            // A record scratched back and forth, then the same beep twice.
+            slide(mut tr, 0.0, 90.0, Slide { from: 300.0, to: 900.0, partials: 6, release: 0.02 }, -0.2, 0.14)
+            slide(mut tr, 100.0, 110.0, Slide { from: 900.0, to: 250.0, partials: 6, release: 0.02 }, 0.2, 0.14)
+            tr.chime(at(240.0), 1174.7, 150.0, 0.35, -0.2, 0.34)
+            tr.chime(at(370.0), 1174.7, 150.0, 0.35, 0.2, 0.2)
+        }
+        .VikingUp => {
+            // A war horn, short and proud, swelling up a fifth.
+            brass(mut tr, 0.0, 200.0, 220.0, 0.15)
+            brass(mut tr, 200.0, 470.0, 329.6, 0.16)
+            brass(mut tr, 200.0, 470.0, 164.8, 0.09)
+        }
+        .Barge => {
+            tr.tap(0, 210.0, 0.35, 220.0, 0.8, 0.0, 0.85)
+            burst(mut tr, 0.0, 200.0, 0.06, 0.3, 0.002, 0.05, 0.0, 0.6)
+            slide(mut tr, 40.0, 300.0, Slide { from: 740.0, to: 660.0, partials: 3, attack: 0.02, release: 0.1, fade: 0.4 }, 0.0, 0.12)
+        }
+        .Fire => {
+            tr.tap(0, 160.0, 0.3, 380.0, 0.7, 0.0, 0.85)
+            tr.tap(0, 390.0, 0.5, 120.0, 0.5, 0.0, 0.5)
+            burst(mut tr, 0.0, 500.0, 0.04, 0.3, 0.002, 0.11, 0.0, 0.75)
+        }
+        .Smash => {
+            tr.strike(0, .Metal, 320.0, 420.0, 0.7, 0.0, 0.8)
+            tr.tap(0, 240.0, 0.4, 160.0, 0.6, 0.0, 0.7)
+            burst(mut tr, 0.0, 180.0, 0.1, 0.4, 0.001, 0.04, 0.0, 0.5)
+        }
+        .Blink => {
+            slide(mut tr, 0.0, 130.0, Slide { from: 500.0, to: 2100.0, partials: 2, attack: 0.004, release: 0.02 }, 0.0, 0.17)
+            tr.chime(at(115.0), 2637.0, 120.0, 0.35, 0.0, 0.25)
+        }
+        .Stomp => {
+            tr.tap(0, 130.0, 0.4, 320.0, 0.8, 0.0, 0.9)
+            tr.tap(0, 360.0, 0.5, 90.0, 0.5, 0.0, 0.45)
+            burst(mut tr, 0.0, 400.0, 0.03, 0.16, 0.003, 0.1, 0.0, 0.8)
+        }
+        .Burn => {
+            // A sizzle and a yelp.
+            burst(mut tr, 0.0, 370.0, 0.3, 0.55, 0.005, 0.12, 0.0, 0.5)
+            slide(mut tr, 30.0, 200.0, Slide { from: 620.0, to: 1250.0, wobble: 24.0, depth: 0.05, partials: 3, release: 0.05, fade: 0.4 }, 0.0, 0.17)
+        }
+        .Burst => {
+            slide(mut tr, 0.0, 230.0, Slide { from: 420.0, to: 1500.0, partials: 3, attack: 0.003, fade: 0.6 }, 0.0, 0.2)
+            tr.tap(0, 520.0, 0.5, 110.0, 0.4, 0.0, 0.55)
+            tr.chime(at(90.0), 1760.0, 200.0, 0.3, 0.0, 0.2)
+        }
+        .Beat => {
+            // A drum and a clap.
+            tr.tap(0, 110.0, 0.35, 190.0, 0.7, 0.0, 0.9)
+            for i in 0..3 { burst(mut tr, 4.0 + i.to_f64() * 11.0, 13.0, 0.12, 0.45, 0.001, 0.005, 0.0, 0.55) }
+            burst(mut tr, 37.0, 180.0, 0.12, 0.4, 0.001, 0.035, 0.0, 0.5)
+        }
+        .Tumble => {
+            // Down on the grass with a thud, and a little bounce.
+            tr.tap(0, 140.0, 0.4, 220.0, 0.7, 0.0, 0.85)
+            burst(mut tr, 0.0, 210.0, 0.04, 0.2, 0.003, 0.06, 0.0, 0.6)
+            tr.tap(at(140.0), 200.0, 0.45, 140.0, 0.4, 0.0, 0.45)
+        }
+        .Yelp => {
+            // Eek, and eek again from further off.
+            slide(mut tr, 0.0, 170.0, Slide { from: 700.0, to: 1500.0, wobble: 22.0, depth: 0.05, partials: 3, attack: 0.01, release: 0.05 }, -0.1, 0.2)
+            slide(mut tr, 190.0, 225.0, Slide { from: 1450.0, to: 820.0, wobble: 18.0, depth: 0.08, partials: 3, attack: 0.012, release: 0.1, fade: 0.5 }, 0.15, 0.14)
+        }
+        .GateUp => {
+            // A chain running out, then the iron coming down.
+            for i in 0..6 { tr.strike(at(i.to_f64() * 31.0), .Metal, 1250.0 + 190.0 * ((i * 2) % 5).to_f64(), 45.0, 0.6, (i.to_f32() - 2.5) * 0.1, 0.3) }
+            tr.strike(at(200.0), .Metal, 196.0, 590.0, 0.7, -0.1, 0.68)
+            tr.strike(at(200.0), .Metal, 293.7, 500.0, 0.6, 0.1, 0.52)
+            tr.tap(at(200.0), 95.0, 0.4, 420.0, 0.7, 0.0, 0.68)
+            burst(mut tr, 200.0, 340.0, 0.04, 0.22, 0.002, 0.08, 0.0, 0.5)
+        }
+        _ => {}
+    }
+}

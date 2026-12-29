@@ -19,7 +19,7 @@ fn elbow(x0: f32, y0: f32, x1: f32, y1: f32, length: f32, way: f32) -> (f32, f32
     ((x0 + x1) * 0.5 - dy / d * slack * way, (y0 + y1) * 0.5 + dx / d * slack * way)
 }
 
-fn leg(mut p: Pen, hx: f32, hy: f32, fx: f32, fy: f32, turn: f32, kit: Kit, skin: u32, far: bool) {
+priv fn leg(mut p: Pen, hx: f32, hy: f32, fx: f32, fy: f32, turn: f32, kit: Kit, skin: u32, far: bool, bare: bool) {
     let shade: f32 = if far { 0.22 } else { 0.0 }
     let (s, c) = std.f32.sin_cos(turn)
     // The ankle sits at the back of the boot.
@@ -34,10 +34,39 @@ fn leg(mut p: Pen, hx: f32, hy: f32, fx: f32, fy: f32, turn: f32, kit: Kit, skin
     p.at(mx, my)
     p.line(ax, ay)
     p.stroke(darker(kit.trim, shade), 13.0)
-    // The boot.
     p.save()
     p.shift(fx, fy)
     p.turn(turn)
+    if bare { sock(mut p, kit.trim, shade) } else { boot(mut p, kit.boots, far) }
+    p.restore()
+}
+
+/// A foot with no boot on it: the sock, with a toe.
+fn sock(mut p: Pen, rgb: u32, shade: f32) {
+    p.begin()
+    p.at(-11.0, -9.0)
+    p.quad(-2.0, -11.0, 3.0, -3.0)
+    p.quad(18.0, -4.0, 17.0, 3.0)
+    p.quad(16.0, 8.0, 6.0, 8.0)
+    p.line(-7.0, 8.0)
+    p.quad(-14.0, 7.0, -11.0, -9.0)
+    p.close()
+    // White, to show at a glance that the boot is gone, with a band of the shirt's trim.
+    p.fill(darker(0xFFFFFF, shade))
+    p.stroke(INK, 4.6)
+    p.begin()
+    p.at(-9.0, -4.0)
+    p.quad(-3.0, -6.0, 1.0, -3.0)
+    p.stroke(darker(rgb, shade), 4.0)
+    p.begin()
+    p.at(9.0, -2.0)
+    p.quad(7.0, 3.0, 9.0, 7.0)
+    p.stroke(INK, 2.6)
+}
+
+/// A boot with its sole on the ground at the origin, toe to the right.
+pub fn boot(mut p: Pen, rgb: u32, far: bool) {
+    let shade: f32 = if far { 0.22 } else { 0.0 }
     p.begin()
     p.at(-15.0, -7.0)
     p.quad(-13.0, -13.0, -4.0, -12.0)
@@ -47,7 +76,7 @@ fn leg(mut p: Pen, hx: f32, hy: f32, fx: f32, fy: f32, turn: f32, kit: Kit, skin
     p.line(-12.0, 8.0)
     p.quad(-17.0, 8.0, -15.0, -7.0)
     p.close()
-    p.fill(darker(kit.boots, shade))
+    p.fill(darker(rgb, shade))
     p.stroke(INK, 4.6)
     p.begin()
     p.at(-13.0, 5.5)
@@ -59,12 +88,18 @@ fn leg(mut p: Pen, hx: f32, hy: f32, fx: f32, fy: f32, turn: f32, kit: Kit, skin
     p.at(7.0, -5.0)
     p.line(11.0, 0.0)
     p.trace(WHITE, 0.8, 2.4)
-    p.restore()
 }
 
-fn arm(mut p: Pen, sx: f32, sy: f32, hx: f32, hy: f32, kit: Kit, skin: u32, far: bool) {
+/// `grip` bends the elbow out to the side, for a hand brought up to the head.
+fn arm(mut p: Pen, sx: f32, sy: f32, hx: f32, hy: f32, kit: Kit, skin: u32, far: bool, grip: f32, size: f32) {
     let shade: f32 = if far { 0.22 } else { 0.0 }
-    let (ex, ey) = elbow(sx, sy, hx, hy, 46.0, if hx < sx { 1.0 } else { -1.0 })
+    let way: f32 = if hx < sx { 1.0 } else { -1.0 }
+    let (ex, ey) = elbow(sx, sy, hx, hy, 46.0, way)
+    if grip > 0.0 {
+        let (ox, oy) = elbow(sx, sy, hx, hy, 112.0, if far { 1.0 } else { -1.0 })
+        ex = std.f32.lerp(ex, ox, grip)
+        ey = std.f32.lerp(ey, oy, grip)
+    }
     limb(mut p, sx, sy, ex, ey, hx, hy, 12.0, darker(skin, shade))
     // The sleeve.
     p.begin()
@@ -72,10 +107,58 @@ fn arm(mut p: Pen, sx: f32, sy: f32, hx: f32, hy: f32, kit: Kit, skin: u32, far:
     p.line(std.f32.lerp(sx, ex, 0.62), std.f32.lerp(sy, ey, 0.62))
     p.stroke(INK, 22.0)
     p.stroke(darker(if kit.pattern == Pattern.Hoops { kit.trim } else { kit.shirt }, shade), 14.5)
-    p.oval(hx, hy, 9.5, 9.0)
+    if kit.pattern == Pattern.Ermine {
+        // A cuff of fur round the end of the sleeve.
+        let cx = std.f32.lerp(sx, ex, 0.62)
+        let cy = std.f32.lerp(sy, ey, 0.62)
+        let long = std.f32.max(std.f32.hypot(ex - sx, ey - sy), 1.0)
+        let ox = (sy - ey) / long * 7.0
+        let oy = (ex - sx) / long * 7.0
+        p.begin()
+        p.at(cx - ox, cy - oy)
+        p.line(cx + ox, cy + oy)
+        p.stroke(INK, 14.0)
+        p.stroke(darker(WHITE, shade), 7.5)
+        p.dot(cx, cy, 2.2, INK)
+    }
+    mitt(mut p, hx, hy, skin, shade, size)
+}
+
+fn mitt(mut p: Pen, hx: f32, hy: f32, skin: u32, shade: f32, size: f32) {
+    p.oval(hx, hy, 9.5 * size, 9.0 * size)
     p.fill(darker(skin, shade))
     p.stroke(INK, 4.4)
-    p.dot(hx + 6.0, hy - 5.0, 3.0, darker(skin, shade))
+    p.dot(hx + 6.0 * size, hy - 5.0 * size, 3.0 * size, darker(skin, shade))
+}
+
+/// The black tip of a tail on white fur.
+fn ermine_spot(mut p: Pen, x: f32, y: f32) {
+    p.begin()
+    p.at(x, y - 4.0)
+    p.quad(x + 5.0, y + 4.0, x, y + 3.0)
+    p.quad(x - 5.0, y + 4.0, x, y - 4.0)
+    p.close()
+    p.fill(INK)
+}
+
+/// A collar of white fur over the shoulders, wider than the shirt.
+fn fur_collar(mut p: Pen, kit: Kit) {
+    p.begin()
+    p.at(-29.0, -41.0)
+    p.quad(0.0, -54.0, 29.0, -41.0)
+    p.quad(34.0, -31.0, 26.0, -27.0)
+    p.quad(19.0, -21.0, 11.0, -27.0)
+    p.quad(3.0, -20.0, -5.0, -26.0)
+    p.quad(-13.0, -20.0, -19.0, -27.0)
+    p.quad(-27.0, -22.0, -31.0, -29.0)
+    p.quad(-34.0, -36.0, -29.0, -41.0)
+    p.close()
+    p.fill(WHITE)
+    p.stroke(INK, 4.2)
+    ermine_spot(mut p, -22.0, -35.0)
+    ermine_spot(mut p, -8.0, -32.0)
+    ermine_spot(mut p, 8.0, -32.0)
+    ermine_spot(mut p, 22.0, -35.0)
 }
 
 fn shirt_path(mut p: Pen) {
@@ -95,6 +178,16 @@ fn shirt(mut p: Pen, kit: Kit) {
     p.save()
     p.clip()
     match kit.pattern {
+        .Ermine => {
+            // A band of the trim above a hem of fur.
+            p.box(-34.0, -8.0, 68.0, 7.0, kit.trim)
+            p.box(-34.0, -1.0, 68.0, 22.0, WHITE)
+            p.begin()
+            p.at(-34.0, -1.0)
+            p.line(34.0, -1.0)
+            p.stroke(INK, 3.0)
+            for i in 0..5 { ermine_spot(mut p, -18.0 + i.to_f32() * 9.0, 3.5) }
+        }
         .Sash => {
             p.begin()
             p.at(-34.0, -40.0)
@@ -134,6 +227,43 @@ fn shirt(mut p: Pen, kit: Kit) {
             p.close()
             p.fill(kit.trim)
         }
+        .Buttons => {
+            // A cook's jacket: a flap across the front and two rows of buttons.
+            p.begin()
+            p.at(-8.0, -52.0)
+            p.quad(-2.0, -24.0, -6.0, 12.0)
+            p.trace(kit.trim, 0.8, 3.0)
+            for i in 0..3 {
+                let y = -32.0 + i.to_f32() * 13.0
+                p.dot(1.0, y, 3.6, kit.trim)
+                p.dot(16.0, y, 3.6, kit.trim)
+            }
+        }
+        .Rings => {
+            // A planet with its ring.
+            p.dot(5.0, -20.0, 11.0, kit.trim)
+            p.tilted(5.0, -20.0, 20.0, 6.0, -0.35)
+            p.stroke(kit.trim, 3.6)
+            p.begin()
+            p.at(-5.0, -16.0)
+            p.quad(6.0, -14.0, 15.0, -23.0)
+            p.stroke(kit.shirt, 3.0)
+        }
+        .Bars => {
+            // The bars of a sound meter.
+            let tall: [f32; 6] = [12.0, 22.0, 16.0, 28.0, 19.0, 10.0]
+            for i in 0..6 { p.box(-23.0 + i.to_f32() * 8.0, 0.0 - tall[i], 5.4, tall[i] + 14.0, kit.trim) }
+        }
+        .Chevron => {
+            for i in 0..2 {
+                let y = -34.0 + i.to_f32() * 15.0
+                p.begin()
+                p.at(-32.0, y - 6.0)
+                p.line(3.0, y + 13.0)
+                p.line(36.0, y - 6.0)
+                p.stroke(kit.trim, 6.5)
+            }
+        }
     }
     // Shade under the chin and down the back.
     p.oval(0.0, -50.0, 40.0, 20.0)
@@ -144,6 +274,56 @@ fn shirt(mut p: Pen, kit: Kit) {
     p.restore()
     shirt_path(mut p)
     p.stroke(INK, 5.0)
+    if kit.pattern == Pattern.Ermine { fur_collar(mut p, kit) }
+}
+
+/// How far each character's head, hat and hair reach in front of the middle of the head.
+fn head_reach(who: u32) -> f32 {
+    match who {
+        0 => 76.0,
+        2 => 68.0,
+        3 => 71.0,
+        7 => 75.0,
+        8 => 72.0,
+        11 => 80.0,
+        12 => 76.0,
+        _ => 60.0,
+    }
+}
+
+/// The middle of the head, in the player's own space.
+pub fn head_spot(who: u32, r: Rig) -> (f32, f32) {
+    let a = r.at
+    let tall = std.f32.clamp(a[J_SQUASH], 0.7, 1.35)
+    let s = std.f32.sin(std.f32.clamp(a[J_LEAN], -0.6, 0.6))
+    let x = a[J_HIP_X] + a[J_HEAD_X] + s * 82.0
+    let y = a[J_HIP_Y] + (a[J_HEAD_Y] + 40.0) * (0.5 + 0.5 * tall)
+    let prone = r.prone()
+    if prone > 0.0 {
+        // Lying on the face, the front of the head rests on the grass, and only a look lifts it.
+        let raise = std.f32.min(a[J_HEAD_X], 0.0)
+        x = std.f32.lerp(x, PLANK - head_reach(who) + raise, prone)
+    }
+    (x, y)
+}
+
+/// Where the near and far hands are, in the player's own space.
+pub fn hand_spots(who: u32, r: Rig) -> (f32, f32, f32, f32) {
+    let a = r.at
+    let nx = a[J_HAND_X] + a[J_HIP_X]
+    let ny = a[J_HAND_Y]
+    let fx = a[J_OTHER_X] + a[J_HIP_X]
+    let fy = a[J_OTHER_Y]
+    let grip = r.grip()
+    if grip > 0.0 {
+        let (x, y) = head_spot(who, r)
+        let (s, c) = std.f32.sin_cos(a[J_HEAD_TILT])
+        nx = std.f32.lerp(nx, x - 46.0 * c + 34.0 * s, grip)
+        ny = std.f32.lerp(ny, y - 46.0 * s - 34.0 * c, grip)
+        fx = std.f32.lerp(fx, x + 50.0 * c + 38.0 * s, grip)
+        fy = std.f32.lerp(fy, y + 50.0 * s - 38.0 * c, grip)
+    }
+    (nx, ny, fx, fy)
 }
 
 /// Draws a player at the origin of their own space, facing right.
@@ -172,8 +352,12 @@ pub fn draw_player(mut p: Pen, who: u32, kit: Kit, r: Rig, player: Player) {
     let shoulder_x = hx + s * up
     let shoulder_y = hy - c * up
 
-    arm(mut p, shoulder_x + 17.0, shoulder_y + 2.0, a[J_OTHER_X] + hx, a[J_OTHER_Y], kit, skin, true)
-    leg(mut p, hx + 9.0, hy + 6.0, a[J_FAR_X], a[J_FAR_Y], a[J_FAR_TURN], kit, skin, true)
+    let grip = r.grip()
+    let (near_x, near_y, far_x, far_y) = hand_spots(who, r)
+    let size = r.hand_size()
+    arm(mut p, shoulder_x + 17.0, shoulder_y + 2.0, far_x, far_y, kit, skin, true, grip, size)
+    let bare = player.bare_t > 0.0
+    leg(mut p, hx + 9.0, hy + 6.0, a[J_FAR_X], a[J_FAR_Y], a[J_FAR_TURN], kit, skin, true, bare)
 
     p.save()
     p.shift(hx, hy)
@@ -191,7 +375,7 @@ pub fn draw_player(mut p: Pen, who: u32, kit: Kit, r: Rig, player: Player) {
     p.stroke(INK, 5.0)
     p.restore()
 
-    leg(mut p, hx - 9.0, hy + 6.0, nx, ny, turn, kit, skin, false)
+    leg(mut p, hx - 9.0, hy + 6.0, nx, ny, turn, kit, skin, false, bare)
 
     p.save()
     p.shift(hx, hy)
@@ -209,12 +393,16 @@ pub fn draw_player(mut p: Pen, who: u32, kit: Kit, r: Rig, player: Player) {
     shirt(mut p, kit)
     p.restore()
 
+    let (head_x, head_y) = head_spot(who, r)
     p.save()
-    p.shift(hx + a[J_HEAD_X] + s * 82.0, hy + (a[J_HEAD_Y] + 40.0) * (0.5 + 0.5 * tall))
+    p.shift(head_x, head_y)
     p.turn(a[J_HEAD_TILT] + lean * 0.35)
     p.zoom(1.0 + (wide - 1.0) * 0.5, 1.0 + (tall - 1.0) * 0.5)
     draw_head(mut p, who, r.face())
     p.restore()
 
-    arm(mut p, shoulder_x - 16.0, shoulder_y + 4.0, a[J_HAND_X] + hx, a[J_HAND_Y], kit, skin, false)
+    // The far hand comes round in front of the head that it holds.
+    if grip > 0.7 { mitt(mut p, far_x, far_y, skin, 0.1, size) }
+    arm(mut p, shoulder_x - 16.0, shoulder_y + 4.0, near_x, near_y, kit, skin, false, grip, size)
+    r.draw_fuss(mut p, head_x, head_y)
 }

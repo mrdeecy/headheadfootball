@@ -1,0 +1,275 @@
+/// What a player does after scoring; `sulks.blood` has what the other one does.
+///
+/// A dance is two things that keep the same time: `joy_pose` sets targets for the joints, and
+/// `joy_move` carries the whole body about.
+namespace thfc
+
+/// How many celebrations there are. `Rig.dance` chooses one.
+pub const DANCES: u32 = 7
+
+// Seconds for one go round each dance that travels or jumps.
+const SLIDE_LOOP: f32 = 3.6
+const SPIN_LOOP: f32 = 2.2
+const BOW_LOOP: f32 = 3.0
+const ROBOT_BEAT: f32 = 0.36
+// The aeroplane flies this far each way, this fast.
+const SWOOP: f32 = 100.0
+const SWOOP_RATE: f32 = 1.7
+
+/// 0 before `a`, 1 after `b`, smooth between.
+fn ramp(a: f32, b: f32, x: f32) -> f32 { std.f32.smoothstep(a, b, x) }
+
+/// One arch from `a` to `b`, 0 outside it.
+fn arch(a: f32, b: f32, x: f32) -> f32 {
+    if x <= a || x >= b { 0.0 } else { std.f32.sin((x - a) / (b - a) * std.f32.PI) }
+}
+
+/// Both hands, near then far.
+fn hands(mut to: [f32; 25], ax: f32, ay: f32, bx: f32, by: f32) {
+    to[J_HAND_X] = ax
+    to[J_HAND_Y] = ay
+    to[J_OTHER_X] = bx
+    to[J_OTHER_Y] = by
+}
+
+/// Both feet flat on the ground.
+fn planted(mut to: [f32; 25]) {
+    to[J_NEAR_X] = -13.0
+    to[J_NEAR_Y] = -8.0
+    to[J_NEAR_TURN] = 0.0
+    to[J_FAR_X] = 14.0
+    to[J_FAR_Y] = -8.0
+    to[J_FAR_TURN] = 0.0
+}
+
+/// Down on both knees, boots tucked behind.
+fn kneel(mut to: [f32; 25]) {
+    to[J_HIP_Y] = -34.0
+    to[J_HEAD_Y] = -122.0
+    to[J_NEAR_X] = -31.0
+    to[J_NEAR_Y] = -25.0
+    to[J_NEAR_TURN] = 2.8
+    to[J_FAR_X] = -12.0
+    to[J_FAR_Y] = -25.0
+    to[J_FAR_TURN] = 2.8
+}
+
+/// Legs running on the spot or along the ground; `turn` counts strides.
+fn trot(mut to: [f32; 25], turn: f32) {
+    let (ax, ay, ar) = step_foot(turn, 22.0, 18.0)
+    let (bx, by, br) = step_foot(turn + 0.5, 22.0, 18.0)
+    to[J_NEAR_X] = ax - 9.0
+    to[J_NEAR_Y] = ay
+    to[J_NEAR_TURN] = ar * 0.6
+    to[J_FAR_X] = bx + 9.0
+    to[J_FAR_Y] = by
+    to[J_FAR_TURN] = br * 0.6
+}
+
+fn Rig.joy_pose(r: Rig, mut to: [f32; 25]) {
+    let t = r.mood_t
+    to[J_SMILE] = 1.0
+    to[J_OPEN] = 0.85
+    to[J_BROW] = 0.9
+    match r.dance % DANCES {
+        0 => bounce_pose(mut to, t),
+        1 => shimmy_pose(mut to, t),
+        2 => aeroplane_pose(mut to, t),
+        3 => knee_slide_pose(mut to, std.f32.rem_euclid(t, SLIDE_LOOP)),
+        4 => spin_pose(mut to, std.f32.rem_euclid(t, SPIN_LOOP)),
+        5 => robot_pose(mut to, t),
+        _ => bow_pose(mut to, std.f32.rem_euclid(t, BOW_LOOP)),
+    }
+}
+
+/// Bouncing with both fists in the air.
+fn bounce_pose(mut to: [f32; 25], t: f32) {
+    let hop = std.f32.sin(t * 11.0)
+    let up = std.f32.max(hop, 0.0)
+    to[J_HIP_Y] -= up * 10.0
+    to[J_HEAD_Y] -= up * 14.0
+    to[J_NEAR_Y] -= up * 12.0
+    to[J_FAR_Y] -= up * 12.0
+    to[J_SQUASH] = 1.0 + hop * 0.09
+    hands(mut to, -74.0 + hop * 5.0, -138.0 - hop * 16.0, 78.0 - hop * 5.0, -138.0 - hop * 16.0)
+}
+
+/// A side to side shimmy with a rolling pointing arm.
+fn shimmy_pose(mut to: [f32; 25], t: f32) {
+    let s = std.f32.sin(t * 8.0)
+    to[J_LEAN] = s * 0.20
+    to[J_HIP_X] = s * 9.0
+    to[J_HEAD_X] = -s * 8.0
+    to[J_HEAD_TILT] = s * 0.18
+    hands(mut to, -48.0 + s * 10.0, -92.0 - s * 52.0, 52.0 + s * 10.0, -92.0 + s * 52.0)
+    to[J_NEAR_Y] -= std.f32.max(s, 0.0) * 14.0
+    to[J_FAR_Y] -= std.f32.max(-s, 0.0) * 14.0
+}
+
+/// How far the aeroplane has flown in all, there and back.
+fn flown(t: f32) -> f32 {
+    let u = t * SWOOP_RATE
+    let half = std.f32.floor(u / std.f32.PI + 0.5)
+    SWOOP * (2.0 * half + std.f32.sin(u - half * std.f32.PI))
+}
+
+/// Aeroplane arms, banking as it swoops out and back.
+fn aeroplane_pose(mut to: [f32; 25], t: f32) {
+    let s = std.f32.sin(t * 5.0)
+    to[J_LEAN] = 0.14 + s * 0.10
+    to[J_HEAD_TILT] = s * 0.14
+    hands(mut to, -68.0, -74.0 - s * 30.0, 70.0, -74.0 + s * 30.0)
+    trot(mut to, flown(t) / 88.0)
+}
+
+/// A leap onto the knees, a long slide with fists pumping, then up and a trot back.
+fn knee_slide_pose(mut to: [f32; 25], u: f32) {
+    if u < 0.22 {
+        hands(mut to, -60.0, -96.0, 64.0, -96.0)
+        to[J_NEAR_Y] = -20.0
+        to[J_FAR_Y] = -26.0
+    } else if u < 2.25 {
+        kneel(mut to)
+        let pump = arch(1.15, 1.55, u) + arch(1.65, 2.05, u)
+        to[J_LEAN] = -0.34 + pump * 0.22
+        to[J_HEAD_TILT] = -0.16 + pump * 0.2
+        hands(mut to, -70.0 + pump * 30.0, -92.0 - pump * 48.0, 72.0 - pump * 30.0, -92.0 - pump * 48.0)
+    } else if u < 2.5 {
+        planted(mut to)
+        hands(mut to, -66.0, -132.0, 70.0, -132.0)
+    } else {
+        trot(mut to, ramp(2.5, 3.5, u) * 115.0 / 88.0)
+        let wave = std.f32.sin((u - 2.5) * 12.0)
+        hands(mut to, -34.0, -48.0, 46.0 + wave * 14.0, -136.0)
+    }
+}
+
+/// Crouch, spin high in the air, and land with arms wide.
+fn spin_pose(mut to: [f32; 25], u: f32) {
+    planted(mut to)
+    if u < 0.3 {
+        to[J_SQUASH] = 0.76
+        to[J_HIP_Y] = -33.0
+        to[J_HEAD_Y] = -112.0
+        hands(mut to, -46.0, -30.0, 48.0, -30.0)
+    } else if u < 1.15 {
+        to[J_SQUASH] = 1.12
+        to[J_NEAR_Y] = -24.0
+        to[J_NEAR_TURN] = 0.7
+        to[J_FAR_Y] = -18.0
+        to[J_FAR_TURN] = 0.4
+        hands(mut to, -74.0, -92.0, 78.0, -92.0)
+    } else {
+        let settle = ramp(1.15, 1.45, u)
+        to[J_SQUASH] = 0.82 + 0.18 * settle
+        to[J_NEAR_X] = -22.0
+        to[J_FAR_X] = 24.0
+        hands(mut to, -70.0, -140.0, 74.0, -140.0)
+        to[J_HEAD_TILT] = std.f32.sin((u - 1.15) * 9.0) * 0.14 * (1.0 - settle)
+    }
+}
+
+/// Stiff arms at right angles, one move to a beat.
+fn robot_pose(mut to: [f32; 25], t: f32) {
+    let beat = std.f32.floor(t / ROBOT_BEAT).to_u32() % 4
+    planted(mut to)
+    to[J_SMILE] = 0.6
+    to[J_OPEN] = 0.1
+    to[J_BROW] = 0.0
+    to[J_EYE] = 1.2
+    match beat {
+        0 => {
+            hands(mut to, -76.0, -74.0, 70.0, -128.0)
+            to[J_HEAD_TILT] = 0.22
+            to[J_HEAD_X] = 7.0
+        }
+        1 => {
+            hands(mut to, -70.0, -128.0, 80.0, -74.0)
+            to[J_HEAD_TILT] = -0.22
+            to[J_HEAD_X] = -7.0
+            to[J_NEAR_Y] = -24.0
+        }
+        2 => {
+            hands(mut to, -76.0, -78.0, 80.0, -78.0)
+            to[J_LEAN] = 0.14
+        }
+        _ => {
+            hands(mut to, -52.0, -34.0, 76.0, -120.0)
+            to[J_LEAN] = -0.14
+            to[J_FAR_Y] = -24.0
+        }
+    }
+}
+
+/// A flourish, a deep bow to the crowd, then up with both arms.
+fn bow_pose(mut to: [f32; 25], u: f32) {
+    planted(mut to)
+    let down = ramp(0.55, 0.8, u) * (1.0 - ramp(1.75, 2.0, u))
+    if u < 0.55 {
+        let wave = std.f32.sin(u * 16.0)
+        hands(mut to, -34.0, -46.0, 70.0 + wave * 18.0, -142.0)
+    } else if u < 2.0 {
+        hands(mut to, 14.0, -44.0, 72.0, -66.0)
+    } else {
+        hands(mut to, -68.0, -138.0, 72.0, -138.0)
+    }
+    to[J_LEAN] = 0.56 * down
+    to[J_HIP_X] = -10.0 * down
+    to[J_HEAD_X] = 14.0 * down
+    to[J_HEAD_Y] = -124.0 + 34.0 * down
+    to[J_HEAD_TILT] = 0.24 * down
+    if down > 0.5 {
+        to[J_EYE] = 0.0
+        to[J_OPEN] = 0.0
+    }
+}
+
+/// Where a celebration carries the whole body: forward, up (negative), the turn in radians about
+/// (0, -90), and the sideways scale, which passes through 0 to -1 as the player faces the other way.
+/// A loser is carried too, and it is (0, 0, 0, 1) for anybody else. With `calm` the moves are small
+/// and nobody spins.
+pub fn Rig.joy_move(r: Rig, calm: bool) -> (f32, f32, f32, f32) {
+    if r.mood == Mood.Gloom { return r.sulk_move(calm) }
+    if r.mood != Mood.Joy { return (0.0, 0.0, 0.0, 1.0) }
+    let t = r.mood_t
+    let (x, y, turn, wide): (f32, f32, f32, f32) = match r.dance % DANCES {
+        0 => {
+            // Higher than the legs alone, rocking each way in turn.
+            let up = std.f32.max(std.f32.sin(t * 11.0), 0.0)
+            (0.0, -30.0 * up, 0.11 * up * std.f32.signum(std.f32.sin(t * 5.5)), 1.0)
+        }
+        2 => {
+            let c = std.f32.cos(t * SWOOP_RATE)
+            (SWOOP * std.f32.sin(t * SWOOP_RATE), 0.0, 0.07 * std.f32.sin(t * 5.0), std.f32.clamp(c * 6.0, -1.0, 1.0))
+        }
+        3 => slide_move(std.f32.rem_euclid(t, SLIDE_LOOP)),
+        4 => {
+            let u = std.f32.rem_euclid(t, SPIN_LOOP)
+            let spin = std.f32.cos(std.f32.TAU * ramp(0.3, 1.15, u))
+            (0.0, -150.0 * arch(0.3, 1.15, u), 0.0, spin)
+        }
+        5 => {
+            // An about-turn every four beats.
+            let half = ROBOT_BEAT * 4.0
+            let u = std.f32.rem_euclid(t, half * 2.0)
+            let back = ramp(half - 0.14, half, u) - ramp(half * 2.0 - 0.14, half * 2.0, u)
+            (0.0, 0.0, 0.0, 1.0 - 2.0 * back)
+        }
+        6 => (0.0, -34.0 * arch(2.05, 2.5, std.f32.rem_euclid(t, BOW_LOOP)), 0.0, 1.0),
+        _ => (0.0, 0.0, 0.0, 1.0),
+    }
+    if calm { (x * 0.2, y * 0.2, turn * 0.2, 1.0) } else { (x, y, turn, wide) }
+}
+
+/// How wide the shadow under a player is, against a standing one: longer under one lying down.
+pub fn Rig.shadow_size(r: Rig, calm: bool) -> f32 { if calm { 1.0 } else { 1.0 + 0.8 * r.prone() } }
+
+fn slide_move(u: f32) -> (f32, f32, f32, f32) {
+    let slid = std.f32.clamp((u - 0.22) / 0.9, 0.0, 1.0)
+    let out = 15.0 * ramp(0.0, 0.22, u) + 100.0 * slid * (2.0 - slid)
+    let x = out * (1.0 - ramp(2.5, 3.5, u))
+    let y = -36.0 * arch(0.0, 0.22, u) - 28.0 * arch(2.25, 2.55, u)
+    // Turned about for the trot back.
+    let back = ramp(2.42, 2.56, u) - ramp(3.46, 3.6, u)
+    (x, y, 0.0, 1.0 - 2.0 * back)
+}

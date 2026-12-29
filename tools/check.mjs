@@ -1,9 +1,11 @@
-// Plays both modes and a cup match in a real Chrome with real key presses, takes pictures, and fails on any error.
+// Plays both modes, a cup match and a phone in a real Chrome with real keys and touches, takes pictures, and fails on
+// any error.
 // Usage: node tools/check.mjs [outDir]
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { launch, sleep } from './chrome.mjs'
+import { faultsInGuide } from './guide.mjs'
 
 const out = path.resolve(process.argv[2] ?? 'dist/check')
 fs.mkdirSync(out, { recursive: true })
@@ -13,14 +15,37 @@ const expect = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); i
 
 // Each mode has a browser of its own: a page in the background is paused.
 const browsers = []
+/** Looks at the page before every picture: is the canvas showing with nothing on it, and is the ball there? */
+const WATCH = `window.SEEN = { early: 0, ball: 0 }; requestAnimationFrame(function look() {
+  if (window.THFC?.frames) return
+  const c = document.querySelector('canvas'), b = document.querySelector('#loading')
+  if (c && getComputedStyle(c).opacity !== '0') SEEN.early++
+  if (b && getComputedStyle(b).display !== 'none') SEEN.ball++
+  requestAnimationFrame(look)
+})`
+/** Waits until something is so, and says for how many seconds, or null after `limit` seconds. */
+async function until(so, limit) {
+  const start = Date.now()
+  while (Date.now() - start < limit * 1000) {
+    if (await so()) return (Date.now() - start) / 1000
+    await sleep(100)
+  }
+  return null
+}
+
 /** One page, with helpers. Every page is checked for errors at the end. */
-async function open(name) {
-  const b = await launch({ width: 1920, height: 1080 })
+async function open(name, phone = false) {
+  const b = await launch(phone ? { width: 844, height: 390 } : { width: 1920, height: 1080 })
   browsers.push(b)
-  const p = await b.newPage(url)
-  await sleep(1200)
+  const p = await b.newPage(url, { phone, first: WATCH })
+  // The menu answers once it has run for a moment, and that takes longer while other browsers start.
+  await until(() => p.eval('window.THFC?.frames > 30'), 15)
+  await sleep(600)
+  const seen = await p.eval('SEEN')
+  expect(seen.early === 0 && seen.ball > 0 && await p.eval('getComputedStyle(document.querySelector("canvas")).opacity === "1"'),
+    `${name}: only the loading ball shows until the first picture (${JSON.stringify(seen)})`)
   return {
-    ...p, name,
+    ...p, name, crashGpu: b.crashGpu,
     see: n => p.shot(path.join(out, `${name}-${n}.png`)),
     tap: async (k, wait = 250) => { await p.press(k, 50); await sleep(wait) },
     playing: async () => !!(await p.eval('THFC.state() & 4')),
@@ -32,8 +57,11 @@ async function open(name) {
 async function untilOver(p, move, limit = 200) {
   const start = Date.now()
   let shots = 0
+  p.heard = []
   while (await p.playing() && Date.now() - start < limit * 1000) {
     await move()
+    const track = await p.eval('THFC.tracks()[0]')
+    if (p.heard.at(-1) !== track) p.heard.push(track)
     if (shots < 8 && Date.now() - start > 2000 + shots * 5200) await p.see(`play-${shots++}`)
   }
   await sleep(1500)
@@ -54,6 +82,11 @@ async function onePlayer(measured) {
   console.log('     1080p frame times (ms):', JSON.stringify(speed))
   // On a 144 Hz display gaps come in steps of 6.9 ms, so the slowest twentieth may take three steps (20.8 ms).
   expect(speed.fps > 57 && speed.p95 < 22, `1 player: at least 57 pictures a second at 1080p (${speed.fps}, p95 ${speed.p95} ms)`)
+  // Still alone: while other browsers start, one look at the page can take longer than the limit.
+  const full = await painted(p)
+  p.crashGpu().catch(() => {}); await sleep(300)
+  const back = await until(async () => await painted(p) > 50, 8)
+  expect(full > 50 && back !== null, `the picture comes back when the graphics card forgets it (${full} points, then ${await painted(p)} after ${back} s)`)
   measured()
   await p.press('Escape'); await sleep(400)
   expect(!(await p.playing()), '1 player: Esc pauses')
@@ -78,12 +111,28 @@ async function onePlayer(measured) {
     await p.press('KeyD', 350); await p.press('Space'); await p.press('KeyW', 150); await p.press('KeyA', 330)
   })
   expect(over, '1 player: the match ends in a result')
+  music(p)
   await p.see('result')
   await p.tap('Enter', 1500)
   expect(await p.playing(), '1 player: rematch')
   expect(await p.memory() === before, `1 player: memory does not grow (${before} bytes)`)
-  expect(await p.eval('THFC.sounds()') === 24, '1 player: all 24 sounds are ready')
+  // The main theme is music, so it is not among the sounds.
+  expect(await p.eval('THFC.sounds()') === 58, '1 player: all 50 sounds and the eight recordings are ready')
   return p
+}
+
+/** How many of 60 points along the pitch and the sky are neither black nor bare white. */
+const painted = p => p.eval(`(()=>{
+  const c=document.querySelector('canvas'),s=document.createElement('canvas');s.width=20;s.height=3
+  const q=s.getContext('2d',{willReadFrequently:true});[0.12,0.86,0.97].forEach((y,i)=>q.drawImage(c,0,c.height*y,c.width,2,0,i,20,1))
+  const d=q.getImageData(0,0,20,3).data;let n=0
+  for(let i=0;i<240;i+=4){const v=d[i]+d[i+1]+d[i+2];if(v>40&&v<750)n++}
+  return n})()`)
+
+/** Three pieces in a match, after the menu's theme if that was still fading out. */
+function music(p) {
+  const three = p.heard.slice(-3)
+  expect(new Set(three).size === 3 && (p.heard.length === 3 || p.heard.length === 4 && p.heard[0] === 0), `${p.name}: three pieces of music in the match (${p.heard})`)
 }
 
 /** The middle of the rematch button on the result screen, in the game's own 1600 by 900. */
@@ -156,6 +205,7 @@ async function cup() {
     await p.press('KeyD', 350); await p.press('Space'); await p.press('KeyW', 150); await p.press('KeyA', 330)
   })
   expect(over, 'cup: the match ends in a result')
+  music(p)
   await p.see('result')
   // After a win the draw comes next; after a defeat the same match starts again.
   await p.tap('Enter', 1800)
@@ -167,13 +217,95 @@ async function cup() {
   return p
 }
 
+const [LEFT, RIGHT, JUMP, KICK] = [1, 2, 4, 8]
+
+/** Every stadium and both styles of control, with several fingers at once. */
+async function phone() {
+  const p = await open('phone', true)
+  const side = await p.eval('THFC.side()')
+  const spot = (x, y) => at(p, x, y)
+  const tap = async (x, y, wait = 400) => { await p.touch(...await spot(x, y)); await sleep(wait) }
+  const land = async (id, x, y) => p.land(id, ...await spot(x, y))
+  const slide = async (id, x, y) => p.slide(id, ...await spot(x, y))
+  /** The buttons the fingers have pressed since this was last asked. */
+  const pressed = async () => { await sleep(120); return p.eval('(()=>{const f=THFC.fingers;THFC.fingers=0;return f})()') }
+  await tap(1040, 570, 1300)
+  await p.see('help')
+  await tap(535, 820, 1200)
+  let most = 0
+  for (let i = 0; i < 5; i++) {
+    await tap(560, 440, 1300)
+    if (i) await tap(981, 380)
+    if (i === 1) await p.see('setup')
+    await tap(800, 756, 1300)
+    expect(await p.playing(), `phone: a match starts in stadium ${i + 1}`)
+    await sleep(700)
+    await p.see(`stadium-${i + 1}`)
+    most = Math.max(most, await p.eval('THFC.tracks().length - 1'))
+    if (i < 4) { await tap(1532 + side, 62); await tap(1040, 526, 1300) }
+  }
+  expect(most > 0 && most <= 5, `phone: no more than five pieces of music are kept (${most})`)
+  await sleep(1800)
+  await pressed()
+  await land(1, 448 - side, 786)
+  expect(await pressed() === RIGHT, 'phone: the right button runs')
+  await land(2, 283 - side, 650); await land(3, 1300, 500)
+  expect(await pressed() === RIGHT + JUMP + KICK, 'phone: run, jump and kick at once')
+  await p.see('buttons')
+  await p.lift(3); await p.lift(2); await slide(1, 118 - side, 800); await sleep(100)
+  await pressed()
+  expect(await pressed() === LEFT, 'phone: a thumb slides to the other button')
+  await p.lift(1); await sleep(100)
+  await pressed()
+  await tap(1532 + side, 62)
+  expect(!(await p.playing()) && await pressed() === 0, 'phone: a tap on pause pauses, and is not a kick')
+  await tap(800, 764)
+  await p.see('pause')
+  await tap(...RESUME)
+  expect(await p.playing() && await pressed() === 0, 'phone: "keep playing" is not a kick')
+  await tap(1100, 400, 0)
+  expect(await pressed() === KICK, 'phone: swipe style, a tap kicks')
+  await land(1, 700, 600); await slide(1, 780, 600)
+  expect(await pressed() === RIGHT, 'phone: a swipe runs')
+  await land(2, 1200, 500); await slide(1, 785, 510)
+  expect(await pressed() === RIGHT + JUMP + KICK, 'phone: swipe, run, jump and kick at once')
+  await p.see('swipe')
+  await p.lift(2); await slide(1, 690, 560); await sleep(100)
+  await pressed()
+  expect(await pressed() === LEFT, 'phone: swiping back turns round')
+  await p.lift(1)
+  expect(await p.eval('localStorage.getItem("top-heavy-fc") & 16') === 16, 'phone: the style is remembered')
+  // The rest of the match in the swipe style, then out by touch.
+  const before = await p.memory()
+  const over = await untilOver(p, async () => {
+    await land(1, 600, 600); await slide(1, 680, 600); await sleep(350)
+    await tap(1200, 500, 60); await slide(1, 600, 590); await sleep(250); await p.lift(1)
+  })
+  expect(over, 'phone: the match ends in a result')
+  music(p)
+  await p.see('result')
+  await tap(...REMATCH, 1500)
+  expect(await p.playing() && await p.memory() === before, 'phone: rematch, and memory does not grow')
+  const shown = () => p.eval('!document.querySelector("#turn").hidden')
+  expect(!(await shown()), 'phone: no note while it is on its side')
+  await p.resize(390, 844); await sleep(500)
+  expect(await shown() && !(await p.playing()), 'phone: held upright it asks to be turned, and the match waits')
+  await p.see('upright')
+  await p.resize(844, 390); await sleep(500)
+  expect(!(await shown()), 'phone: the note goes when it is turned')
+  return p
+}
+
+const missing = faultsInGuide()
+expect(!missing.length, `agent.md names every file of the game${missing.map(m => `\n     ${m}`).join('')}`)
+
 try {
   // The second mode starts once the speed has been measured, so that it cannot slow it down.
   const quiet = Promise.withResolvers()
   const one = onePlayer(quiet.resolve)
   one.catch(quiet.reject)
   await quiet.promise
-  for (const p of await Promise.all([one, twoPlayers(), cup()])) {
+  for (const p of await Promise.all([one, twoPlayers(), cup(), phone()])) {
     expect(p.errors.length === 0, `${p.name}: no console errors ${p.errors.join(' | ')}`)
   }
 } finally { await Promise.all(browsers.map(b => b.close())) }

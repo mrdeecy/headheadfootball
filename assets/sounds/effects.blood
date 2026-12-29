@@ -1,0 +1,292 @@
+/// Every sound in the game. All are made by code at load time except the recordings, which the page
+/// holds itself: `Crowd`, `Cheer`, `Missed`, `GoalClip`, and the ball's four contacts `KickOne`,
+/// `KickTwo`, `Header` and `Grass`.
+namespace thfc
+
+/// The page asks for sounds by their position in this list.
+@repr(u32)
+@derive(Copy, Eq, Show)
+pub enum Sound {
+    Music
+    /// The owner's recording of a full stadium: `stadium-crowd.mp3`, which plays round and round.
+    Crowd
+    /// The left and the right player's kick, and the ball on a head or a body, each from another hit in
+    /// the owner's recording of a ball: `kick-one.wav`, `kick-two.wav`, `ball-head.wav`.
+    KickOne
+    KickTwo
+    Header
+    /// The ball against the edge of the pitch.
+    Bounce
+    Post
+    Whistle
+    FullTime
+    /// A real crowd that celebrates the winner of a match, cut from the owner's two recordings:
+    /// `victory-crowd.mp3`.
+    Cheer
+    /// The owner's recording of a crowd that groans "oooo": `missed-goal.mp3`.
+    Missed
+    Jump
+    Land
+    MenuMove
+    MenuPick
+    Count
+    Go
+    Net
+    Bump
+    Appear
+    Take
+    Freeze
+    Thaw
+    Fanfare
+    Shrink
+    Grow
+    Spring
+    ShieldUp
+    ShieldHit
+    ShieldDown
+    Firework
+    Popper
+    Horn
+    StarAppear
+    SteamUp
+    TangleUp
+    CannonUp
+    BlinkUp
+    MixUpUp
+    StompUp
+    MagnetUp
+    KaboomUp
+    HotUp
+    MoonUp
+    ReplayUp
+    VikingUp
+    Barge
+    Fire
+    Smash
+    Blink
+    Stomp
+    Burn
+    Burst
+    /// The owner's own clip for a goal: `goal-celebration.mp3`, which the page decodes.
+    GoalClip
+    /// A drum and clap on each beat that a rival has to dance to, a landing after a throw, somebody
+    /// who runs away, and the gate that falls and clangs shut.
+    Beat
+    Tumble
+    Yelp
+    GateUp
+    /// The ball on the grass, from the same recording as the kicks: `ball-grass.wav`.
+    Grass
+}
+
+pub const SOUND_COUNT: u32 = 59
+
+pub fn sound_from(id: u32) -> Sound {
+    match id {
+        0 => .Music, 1 => .Crowd, 2 => .KickOne, 3 => .KickTwo, 4 => .Header, 5 => .Bounce,
+        6 => .Post, 7 => .Whistle, 8 => .FullTime, 9 => .Cheer, 10 => .Missed, 11 => .Jump,
+        12 => .Land, 13 => .MenuMove, 14 => .MenuPick, 15 => .Count, 16 => .Go, 17 => .Net,
+        18 => .Bump, 19 => .Appear, 20 => .Take, 21 => .Freeze, 22 => .Thaw, 23 => .Fanfare, 24 => .Shrink, 25 => .Grow, 26 => .Spring, 27 => .ShieldUp,
+        28 => .ShieldHit, 29 => .ShieldDown, 30 => .Firework, 31 => .Popper, 32 => .Horn,
+        53 => .GoalClip, 58 => .Grass,
+        _ => own_sound_from(id),
+    }
+}
+
+pub fn sound_ms(s: Sound) -> f64 {
+    match s {
+        .Music => track_frames(0).to_f64() / 48.0,
+        .Bounce => 180.0,
+        .Post => 900.0,
+        .Whistle => 520.0,
+        .FullTime => 1900.0,
+        .Jump => 200.0,
+        .Land => 160.0,
+        .MenuMove => 90.0,
+        .MenuPick => 320.0,
+        .Count => 260.0,
+        .Go => 620.0,
+        .Net => 600.0,
+        .Bump => 180.0,
+        .Appear => 520.0,
+        .Take => 620.0,
+        .Freeze => 800.0,
+        .Thaw => 600.0,
+        .Fanfare => 2600.0,
+        .Shrink => 800.0,
+        .Grow => 900.0,
+        .Spring => 540.0,
+        .ShieldUp => 720.0,
+        .ShieldHit => 500.0,
+        .ShieldDown => 700.0,
+        .Firework => 1450.0,
+        .Popper => 420.0,
+        .Horn => 1050.0,
+        // Recorded, so there is nothing to make.
+        .Crowd | .Cheer | .Missed | .GoalClip | .KickOne | .KickTwo | .Header | .Grass => 0.0,
+        _ => own_sound_ms(s),
+    }
+}
+
+pub fn sound_frames(s: Sound) -> u64 {
+    if s == Sound.Music { return track_frames(0) }
+    audio.ns_to_frame(audio.ms_to_ns(sound_ms(s)), audio.SR)
+}
+
+fn at(ms: f64) -> u64 { audio.ms_to_ns(ms) }
+
+fn add(mut tr: audio.sfx.Track, i: u64, l: f32, r: f32) {
+    let k = i * 2
+    if k + 1 < tr.samples.len() {
+        tr.samples[k] = tr.samples[k] + l
+        tr.samples[k + 1] = tr.samples[k + 1] + r
+    }
+}
+
+/// A pea whistle: two close tones, a fast warble from the pea, and breath noise.
+fn whistle(mut tr: audio.sfx.Track, start_ms: f64, dur_ms: f64, gain: f32) {
+    let sr = audio.SR_F32
+    let first = audio.ns_to_frame(at(start_ms), audio.SR)
+    let n = audio.ns_to_frame(at(dur_ms), audio.SR)
+    let a: f32 = 0.0
+    let b: f32 = 0.0
+    let breath: f32 = 0.0
+    let low: f32 = 0.0
+    for i in 0..n {
+        let t = i.to_f32() / sr
+        let left = (n - i).to_f32() / sr
+        let env = std.f32.min(1.0, t / 0.012) * std.f32.min(1.0, left / 0.05)
+        let pea = std.f32.sin(t * 31.0 * std.f32.TAU)
+        a = std.f32.rem_euclid(a + (1960.0 + 60.0 * pea) / sr, 1.0)
+        b = std.f32.rem_euclid(b + (2330.0 + 75.0 * pea) / sr, 1.0)
+        low = std.f32.rem_euclid(low + (980.0 + 30.0 * pea) / sr, 1.0)
+        breath += (tr.white_noise().to_f32() - breath) * 0.45
+        let tone = std.f32.sin(a * std.f32.TAU) * 0.5 + std.f32.sin(b * std.f32.TAU) * 0.3 + std.f32.sin(low * std.f32.TAU) * 0.3
+        let s = (tone * (0.78 + 0.22 * pea) + breath * 0.18) * env * gain
+        add(mut tr, first + i, s, s * 0.94)
+    }
+}
+
+/// A toy trumpet: a few overtones that brighten as the note swells.
+fn brass(mut tr: audio.sfx.Track, start_ms: f64, dur_ms: f64, hz: f32, gain: f32) {
+    let sr = audio.SR_F32
+    let first = audio.ns_to_frame(at(start_ms), audio.SR)
+    let n = audio.ns_to_frame(at(dur_ms), audio.SR)
+    let phase: f32 = 0.0
+    for i in 0..n {
+        let t = i.to_f32() / sr
+        let left = (n - i).to_f32() / sr
+        let env = std.f32.min(1.0, t / 0.02) * std.f32.min(1.0, left / (0.06 + dur_ms.to_f32() * 0.0003))
+        let shake = 1.0 + 0.005 * std.f32.sin(t * 5.5 * std.f32.TAU) * std.f32.smoothstep(0.25, 0.6, t)
+        phase = std.f32.rem_euclid(phase + hz * shake / sr, 1.0)
+        let a = phase * std.f32.TAU
+        let s: f32 = 0.0
+        for k in 1..7 { s += std.f32.sin(a * k.to_f32()) / k.to_f32() * std.f32.min(1.0, env * 1.6 / k.to_f32() + 0.25) }
+        add(mut tr, first + i, s * env * gain, s * env * gain * 0.94)
+    }
+}
+
+/// Interleaved stereo at 48 kHz.
+pub fn render_sound(s: Sound) -> audio.Buffer {
+    if s == Sound.Music { return render_track(0) }
+    let tr = audio.sfx.Track.new(at(sound_ms(s)), audio.SR)
+    match s {
+        .Music | .Crowd | .Cheer | .Missed | .GoalClip | .KickOne | .KickTwo | .Header | .Grass => {}
+        // Each thud has a knock above 300 Hz, which a phone speaker can still play.
+        .Bounce => {
+            tr.tap(0, 340.0, 0.75, 120.0, 0.18, 0.0, 0.55)
+            tr.tap(0, 660.0, 0.7, 40.0, 0.2, 0.0, 0.22)
+        }
+        .Post => {
+            tr.strike(0, .Metal, 640.0, 850.0, 0.75, 0.0, 1.0)
+            tr.strike(0, .Metal, 432.0, 850.0, 0.6, 0.0, 0.9)
+            tr.tap(0, 300.0, 0.4, 80.0, 0.6, 0.0, 0.5)
+        }
+        .Whistle => whistle(mut tr, 0.0, 480.0, 0.3),
+        .FullTime => {
+            whistle(mut tr, 0.0, 300.0, 0.3)
+            whistle(mut tr, 400.0, 300.0, 0.3)
+            whistle(mut tr, 800.0, 1000.0, 0.33)
+        }
+        .Jump => tr.glide_tone(0, 170.0, 260.0, 620.0, 0.0, 0.0, 0.32),
+        .Land => {
+            tr.tap(0, 130.0, 0.5, 90.0, 0.2, 0.0, 0.5)
+            tr.brush(0, 110.0, 900.0, 0.0, 0.4)
+        }
+        .MenuMove => tr.tap(0, 760.0, 0.8, 70.0, 0.2, 0.0, 0.4),
+        .MenuPick => {
+            tr.chime(0, 784.0, 180.0, 0.3, 0.0, 0.35)
+            tr.chime(at(70.0), 1174.7, 240.0, 0.3, 0.0, 0.4)
+        }
+        .Count => tr.chime(0, 587.3, 240.0, 0.5, 0.0, 0.5),
+        .Go => {
+            tr.chime(0, 1174.7, 600.0, 0.5, -0.2, 0.5)
+            tr.chime(0, 880.0, 600.0, 0.4, 0.2, 0.4)
+        }
+        .Net => {
+            tr.sweep(0, 420.0, 3000.0, 900.0, 0.7, -0.2, 0.2, 0.8)
+            tr.brush(at(30.0), 300.0, 1900.0, 0.0, 0.45)
+        }
+        .Bump => {
+            tr.tap(0, 230.0, 0.75, 110.0, 0.25, 0.0, 0.5)
+            tr.tap(0, 440.0, 0.55, 60.0, 0.3, 0.0, 0.3)
+            tr.brush(0, 70.0, 800.0, 0.0, 0.5)
+        }
+        .Appear => {
+            tr.glide_tone(0, 260.0, 520.0, 1040.0, 0.0, 0.0, 0.2)
+            tr.chime(at(120.0), 1568.0, 380.0, 0.3, 0.1, 0.22)
+        }
+        .Take => {
+            let notes: [f64; 4] = [784.0, 987.8, 1174.7, 1568.0]
+            for i in 0..4 { tr.chime(at(i.to_f64() * 65.0), notes[i], 330.0, 0.35, 0.0, 0.4) }
+        }
+        .Freeze => {
+            // Ice creeping over: a falling whistle and a scatter of tiny bells.
+            tr.sweep(0, 420.0, 3800.0, 1100.0, 0.7, -0.2, 0.2, 0.45)
+            let bells: [f64; 6] = [1975.5, 1568.0, 1760.0, 1318.5, 1480.0, 1174.7]
+            for i in 0..6 { tr.chime(at(40.0 + i.to_f64() * 70.0), bells[i], 300.0, 0.25, (i.to_f32() - 2.5) * 0.15, 0.24) }
+        }
+        .Thaw => {
+            tr.brush(0, 160.0, 2600.0, 0.0, 0.6)
+            let bits: [f64; 5] = [1244.5, 1661.2, 1108.7, 1864.7, 1480.0]
+            for i in 0..5 { tr.chime(at(i.to_f64() * 38.0), bits[i], 260.0, 0.3, (i.to_f32() - 2.0) * 0.2, 0.3) }
+        }
+        .Fanfare => {
+            // Four rising calls, then a held chord.
+            let call: [(f64, f32); 4] = [(0.0, 587.3), (170.0, 587.3), (340.0, 740.0), (510.0, 880.0)]
+            for i in 0..4 {
+                let (ms, hz) = call[i]
+                brass(mut tr, ms, 160.0, hz, 0.19)
+            }
+            for hz in [587.3f32, 740.0, 880.0, 1174.7] { brass(mut tr, 780.0, 1700.0, hz, 0.11) }
+            for hz in [146.8f32, 293.7] { brass(mut tr, 780.0, 1700.0, hz, 0.085) }
+        }
+        .Shrink => shrink_sound(mut tr),
+        .Grow => grow_sound(mut tr),
+        .Spring => spring_sound(mut tr),
+        .ShieldUp => shield_up_sound(mut tr),
+        .ShieldHit => shield_hit_sound(mut tr),
+        .ShieldDown => shield_down_sound(mut tr),
+        .Firework => firework_sound(mut tr),
+        .Popper => popper_sound(mut tr),
+        .Horn => horn_sound(mut tr),
+        _ => render_own(mut tr, s),
+    }
+    if s == Sound.Whistle || s == Sound.FullTime || s == Sound.Fanfare {
+        tr.add_early_reflections(0.18)
+    }
+    if s == Sound.Net || s == Sound.Freeze || s == Sound.Thaw { soften(mut tr.samples, 0.6) }
+    if s == Sound.Horn { soften(mut tr.samples, 0.35) }
+    limit(mut tr.samples)
+    tr.to_buffer()
+}
+
+/// Scales a sound down when its loudest sample would clip.
+fn limit(mut xs: Vec<f32>) {
+    let peak: f32 = 0.0
+    for i in 0..xs.len() { peak = std.f32.max(peak, xs[i].abs()) }
+    if peak > 0.89 {
+        let g = 0.89 / peak
+        for i in 0..xs.len() { xs[i] = xs[i] * g }
+    }
+}

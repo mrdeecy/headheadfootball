@@ -19,8 +19,8 @@ fn mash(mut r: std.rand.Rng, old: u32) -> u32 {
     if r.unit_f32() < 0.06 { r.below(16).to_u32() } else { old }
 }
 
-test "the ball stays on the pitch and out of the frame whatever is pressed" {
-    for seed in 1..5 {
+fn stays(from: u64, to: u64) {
+    for seed in from..to {
         let m = playing(seed)
         let r = std.rand.seeded(seed * 77)
         let a: u32 = 0
@@ -41,6 +41,10 @@ test "the ball stays on the pitch and out of the frame whatever is pressed" {
         }
     }
 }
+
+test "the ball stays on the pitch and out of the frame whatever is pressed: first two" { stays(1, 3) }
+
+test "the ball stays on the pitch and out of the frame whatever is pressed: next two" { stays(3, 5) }
 
 test "a full speed shot never passes through the crossbar" {
     let wrong: u32 = 0

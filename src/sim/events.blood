@@ -25,6 +25,33 @@ pub enum Happen {
     Appear
     Take
     Thaw
+    /// A small player is full size again.
+    Grow
+    /// A jump with the high jump power.
+    Spring
+    /// The ball meets a goal's shield, and the shield runs out.
+    Shield
+    Unshield
+    /// From a player's own power: the rival barged aside, a cannonball fired and hitting the rival, a
+    /// player gone from one place and there in another, a landing that shakes the ground, a burnt
+    /// foot, and the second burst of a kick.
+    Barge
+    Fire
+    Smash
+    Blink
+    Stomp
+    Burn
+    /// A player's own power takes hold of the rival, who is `who`; `force` is 1. The word over the
+    /// rival comes from this.
+    Struck
+    /// A beat that the rival, `who`, dances to, and where they land after having been thrown.
+    Beat
+    Tumble
+    /// The ball is shut in behind a gate, and hits the inside of its bars; `who` is the goal's side.
+    Locked
+    Clang
+    /// The ball meets the body of `who`.
+    Body
 }
 
 @repr(C)

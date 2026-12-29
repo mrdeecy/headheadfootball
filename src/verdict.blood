@@ -1,0 +1,424 @@
+/// The big words after a defeat. The score decides what is said and how it arrives, so that a match
+/// lost at the very end does not look like one lost by six goals.
+namespace thfc
+
+/// The kinds of defeat, most telling first: the first that fits is the one that counts.
+@repr(u32)
+@derive(Copy, Eq, Show)
+pub enum Loss {
+    /// Beaten in golden goal.
+    Golden
+    /// Once two or more goals ahead.
+    Slipped
+    /// By one goal, by two or three, and by more.
+    Close
+    Clear
+    Heavy
+}
+
+/// So many goals ahead make a lead worth mourning.
+const REAL_LEAD: u32 = 2
+/// From this many goals on a defeat is heavy.
+const HEAVY_GAP: u32 = 4
+
+const LINES: u32 = 13
+/// No line yet.
+pub const NO_LINE: u32 = 99
+
+@repr(C)
+@derive(Copy)
+pub struct Verdict {
+    pub loss: Loss
+    /// Which of the lines.
+    pub line: u32
+    /// Goals behind at the end, and the most ahead during the match.
+    pub gap: u32
+    pub lead: u32
+}
+
+pub const NO_VERDICT: Verdict = Verdict { loss: .Close, line: NO_LINE, gap: 1, lead: 0 }
+
+pub fn loss_of(gap: u32, golden: bool, lead: u32) -> Loss {
+    if golden { return .Golden }
+    if lead >= REAL_LEAD { return .Slipped }
+    if gap <= 1 { .Close } else if gap < HEAVY_GAP { .Clear } else { .Heavy }
+}
+
+pub fn line_words(line: u32) -> str {
+    match line {
+        0 => "SO CLOSE!",
+        1 => "SO NEAR!",
+        2 => "HEARTBREAK!",
+        3 => "NEARLY!",
+        4 => "INCHES AWAY!",
+        5 => "NOT TODAY!",
+        6 => "NEXT TIME!",
+        7 => "SECOND BEST!",
+        8 => "OUCH!",
+        9 => "FLATTENED!",
+        10 => "HAMMERED!",
+        11 => "IT SLIPPED AWAY!",
+        _ => "WHAT A TURNAROUND!",
+    }
+}
+
+/// The first of the lines for a kind of defeat, and how many there are; they stand side by side.
+pub fn lines_for(loss: Loss) -> ([u32; 3], u32) {
+    match loss {
+        .Golden => ([0, 1, 2], 3),
+        .Close => ([0, 3, 4], 3),
+        .Clear => ([5, 6, 7], 3),
+        .Heavy => ([8, 9, 10], 3),
+        .Slipped => ([11, 12, 11], 2),
+    }
+}
+
+/// What to say after a defeat. `last` is the line shown before this one, which never comes again
+/// straight away.
+pub fn judge(gap: u32, golden: bool, lead: u32, last: u32, seed: u32) -> Verdict {
+    let loss = loss_of(gap, golden, lead)
+    let (list, n) = lines_for(loss)
+    let at = (noise(seed) * n.to_f32()).to_u32() % n
+    if list[at.to_u64()] == last { at = (at + 1) % n }
+    Verdict { loss, line: list[at.to_u64()], gap, lead }
+}
+
+/// The small line with the facts.
+pub fn Verdict.fact(v: Verdict) -> str {
+    match v.loss {
+        .Golden => "BEATEN BY THE GOLDEN GOAL",
+        .Slipped => "YOU LED BY ${v.lead}",
+        .Close => "ONE GOAL IN IT",
+        _ => "BEATEN BY ${v.gap}",
+    }
+}
+
+/// Gold is for winners. The further behind, the redder.
+pub fn Verdict.colour(v: Verdict) -> u32 {
+    if v.loss == Loss.Golden || v.gap <= 1 { 0xB5DDFF } else if v.gap < HEAVY_GAP { 0xFF8A75 } else { 0xE5303F }
+}
+
+/// Where the words stand, and how big.
+const WORDS_Y: f32 = 153.0
+pub fn line_size(words: str) -> f32 { if words.len() > 16 { 60.0 } else if words.len() > 14 { 70.0 } else { 92.0 } }
+
+/// When each kind lands, in seconds; for two words also the second.
+const LANDS: f32 = 0.36
+const LANDS_TOO: f32 = 0.68
+const CRACKS: f32 = 0.62
+
+/// How far the whole picture jumps when the words land.
+pub fn Verdict.jolt(v: Verdict, t: f32, calm: bool) -> (f32, f32) {
+    if calm { return (0.0, 0.0) }
+    match v.loss {
+        .Clear => (0.0, jump_of(t - LANDS, 11.0) + jump_of(t - LANDS_TOO, 14.0)),
+        .Heavy => (jump_of(t - LANDS - 0.02, -15.0), jump_of(t - LANDS, 26.0)),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// A jump of `far` that dies away.
+fn jump_of(u: f32, far: f32) -> f32 {
+    if u <= 0.0 || u > 0.8 { return 0.0 }
+    far * std.f32.exp(-u * 8.0) * std.f32.cos(u * 34.0)
+}
+
+/// How flat something is `u` seconds after it landed: 1 is its own shape.
+fn flatness(u: f32) -> f32 { if u <= 0.0 { 1.0 } else { 1.0 - 0.34 * std.f32.exp(-u * 10.0) * std.f32.cos(u * 22.0) } }
+
+/// Letters `from` up to `to` of the words, where they stand when nothing moves. They shiver by `shiver`.
+fn line_letters(mut p: Pen, words: str, from: u64, to: u64, size: f32, rgb: u32, t: f32, shiver: f32) {
+    let x = -text_width(words, cut(size, 3.0, .Left)) * 0.5
+    for i in 0..to {
+        let wide = letter_width(words.byte(i), size)
+        if i >= from {
+            let n = i.to_f32()
+            p.save()
+            p.shift(x + wide * 0.5 + std.f32.sin(t * 51.0 + n * 2.3) * shiver, -size * 0.5 + std.f32.cos(t * 43.0 + n * 1.7) * shiver)
+            if shiver > 0.0 { p.turn(std.f32.sin(t * 38.0 + n * 3.1) * shiver * 0.012) }
+            draw_letter(mut p, words.byte(i), i.to_u32(), size, rgb)
+            p.restore()
+        }
+        x += wide + size / 8.0
+    }
+}
+
+/// Where letter `at` begins, from the middle of the words.
+fn letter_left(words: str, at: u64, size: f32) -> f32 {
+    let x = -text_width(words, cut(size, 3.0, .Left)) * 0.5
+    for i in 0..at { x += letter_width(words.byte(i), size) + size / 8.0 }
+    x
+}
+
+/// The words and the small line, `t` seconds after they were called for.
+pub fn draw_verdict(mut p: Pen, v: Verdict, t: f32, calm: bool) {
+    let words = line_words(v.line)
+    let size = line_size(words)
+    let rgb = v.colour()
+    p.save()
+    p.shift(MIDDLE, WORDS_Y)
+    if calm {
+        p.fade(std.f32.smoothstep(0.1, 0.5, t))
+        line_letters(mut p, words, 0, words.len(), size, rgb, t, 0.0)
+    } else {
+        match v.loss {
+            .Golden => cracked(mut p, words, size, rgb, t),
+            .Slipped => slid(mut p, words, size, rgb, t),
+            .Close => trembling(mut p, words, size, rgb, t),
+            .Clear => dropped(mut p, words, size, rgb, t),
+            .Heavy => slammed(mut p, words, size, rgb, t),
+        }
+    }
+    p.restore()
+    p.save()
+    p.fade(std.f32.smoothstep(0.75, 1.0, t))
+    p.sign(v.fact(), MIDDLE, 214.0, cut(23.0, 2.7, .Middle), WHITE)
+    p.restore()
+}
+
+/// They rise as if you had won, stop, crack down the middle and sag.
+fn cracked(mut p: Pen, words: str, size: f32, rgb: u32, t: f32) {
+    let up = std.f32.smoothstep(0.05, 0.42, t)
+    let u = t - CRACKS
+    let gone = pop_in(u)
+    let half = text_width(words, cut(size, 3.0, .Left)) * 0.5
+    // The letter nearest the middle starts the right half.
+    let at: u64 = 1
+    while letter_left(words, at, size) < -size * 0.15 { at += 1 }
+    let mid = letter_left(words, at, size) - size * 0.06
+    p.fade(std.f32.smoothstep(0.05, 0.2, t))
+    p.shift(0.0, (1.0 - up) * 170.0)
+    p.zoom(0.55 + 0.45 * up, 0.55 + 0.45 * up)
+    if u > 0.0 {
+        line_crack(mut p, mid, -size * 1.06, size * 1.3, std.f32.clamp(u * 9.0, 0.0, 1.0))
+        line_shards(mut p, mid, -size * 0.45, size, rgb, u)
+    }
+    for side in 0..2 {
+        let end = if side == 0 { -half } else { half }
+        p.save()
+        p.shift(end + (if side == 0 { -11.0_f32 } else { 11.0 }) * gone, -6.0 * gone)
+        p.turn((if side == 0 { 12.0_f32 } else { -12.0 }) / half * gone)
+        p.shift(-end, 0.0)
+        if side == 0 { line_letters(mut p, words, 0, at, size, rgb, t, 0.0) } else { line_letters(mut p, words, at, words.len(), size, rgb, t, 0.0) }
+        p.restore()
+    }
+}
+
+/// A jagged line downwards, `share` of it done.
+fn line_crack(mut p: Pen, x: f32, y: f32, tall: f32, share: f32) {
+    let bends: [f32; 6] = [2.0, -9.0, 8.0, -7.0, 9.0, -1.0]
+    p.begin()
+    p.at(x + bends[0], y)
+    for i in 1..6 {
+        let k = i.to_f32() / 5.0
+        if k <= share + 0.01 { p.line(x + bends[i], y + tall * k) }
+    }
+    p.stroke(INK, 7.0)
+}
+
+/// Splinters that fall out of a crack.
+fn line_shards(mut p: Pen, x: f32, y: f32, size: f32, rgb: u32, u: f32) {
+    if u > 0.8 { return }
+    for i in 0..9 {
+        let n = i.to_u32() * 7 + 3
+        let out = (noise(n) - 0.5) * 420.0
+        let up = 60.0 + noise(n + 1) * 160.0
+        p.save()
+        p.shift(x + out * u, y + (noise(n + 2) - 0.5) * size * 0.8 - up * u + 620.0 * u * u)
+        p.turn(u * (noise(n + 3) - 0.5) * 22.0)
+        p.fade(1.0 - std.f32.smoothstep(0.45, 0.8, u))
+        let r = 5.0 + noise(n + 4) * 7.0
+        p.begin()
+        p.at(-r, r * 0.6)
+        p.line(r * 0.2, -r)
+        p.line(r, r * 0.5)
+        p.close()
+        p.fill(rgb)
+        p.stroke(INK, 2.5)
+        p.restore()
+    }
+}
+
+/// They fall into place and cannot stop trembling.
+fn trembling(mut p: Pen, words: str, size: f32, rgb: u32, t: f32) {
+    let u = t - LANDS
+    let down = std.f32.clamp((t - 0.1) / (LANDS - 0.1), 0.0, 1.0)
+    let flat = flatness(u)
+    p.shift(0.0, -300.0 * (1.0 - down * down))
+    p.zoom(2.0 - flat, flat)
+    line_letters(mut p, words, 0, words.len(), size, rgb, t, if u > 0.0 { 1.0 + 5.0 * std.f32.exp(-u * 3.2) } else { 0.0 })
+}
+
+/// One heavy word after the other, with dust.
+fn dropped(mut p: Pen, words: str, size: f32, rgb: u32, t: f32) {
+    let gap: u64 = 0
+    while gap < words.len() && words.byte(gap) != 32 { gap += 1 }
+    for k in 0..2 {
+        let from: u64 = if k == 0 { 0 } else { gap + 1 }
+        let to: u64 = if k == 0 { gap } else { words.len() }
+        if from >= to { continue }
+        let lands = if k == 0 { LANDS } else { LANDS_TOO }
+        let u = t - lands
+        let down = std.f32.clamp((u + 0.2) / 0.2, 0.0, 1.0)
+        if down <= 0.0 { continue }
+        let left = letter_left(words, from, size)
+        let right = letter_left(words, to - 1, size) + letter_width(words.byte(to - 1), size)
+        let mid = (left + right) * 0.5
+        if u > 0.0 { line_dust(mut p, left, right, u) }
+        let flat = flatness(u)
+        p.save()
+        p.shift(mid, -330.0 * (1.0 - down * down))
+        p.zoom(2.0 - flat, flat)
+        if u > 0.0 { p.turn((if k == 0 { -0.022_f32 } else { 0.03 }) * pop_in(u)) }
+        p.shift(-mid, 0.0)
+        line_letters(mut p, words, from, to, size, rgb, t, 0.0)
+        p.restore()
+    }
+}
+
+/// Dust that is pressed out to both sides under something heavy.
+fn line_dust(mut p: Pen, left: f32, right: f32, u: f32) {
+    if u > 0.55 { return }
+    let k = u / 0.55
+    let out = 1.0 - (1.0 - k) * (1.0 - k)
+    for i in 0..12 {
+        let n = i.to_u32() * 5 + 1
+        let way: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let edge = if i % 2 == 0 { left } else { right }
+        let x = edge - way * noise(n) * (right - left) * 0.4 + way * out * (30.0 + noise(n + 1) * 90.0)
+        let r = 8.0 + 20.0 * out * (0.5 + noise(n + 2))
+        p.oval(x, 4.0 - out * noise(n + 3) * 34.0, r, r * 0.8)
+        p.glaze(0xF1E6D2, 0.62 * (1.0 - k))
+    }
+}
+
+/// One huge blow. The first letter tips over and is left hanging by a corner.
+fn slammed(mut p: Pen, words: str, size: f32, rgb: u32, t: f32) {
+    let u = t - LANDS
+    let down = std.f32.clamp((t - 0.12) / (LANDS - 0.12), 0.0, 1.0)
+    let half = text_width(words, cut(size, 3.0, .Left)) * 0.5
+    if u > 0.0 {
+        // The air itself seems to crack.
+        let far = std.f32.clamp(u * 12.0, 0.0, 1.0)
+        for i in 0..8 {
+            let way: f32 = if i < 4 { -1.0 } else { 1.0 }
+            let y = -size * (0.05 + 0.3 * (i % 4).to_f32())
+            let long = (50.0 + noise(i.to_u32() * 3 + 5) * 75.0) * far
+            let tilt = (y + size * 0.5) * 0.9
+            p.begin()
+            p.at(way * (half + 14.0), y)
+            p.line(way * (half + 14.0 + long * 0.45), y + tilt * 0.3 + 7.0)
+            p.line(way * (half + 14.0 + long * 0.6), y + tilt * 0.5 - 6.0)
+            p.line(way * (half + 14.0 + long), y + tilt)
+            p.stroke(INK, 5.0)
+        }
+        line_dust(mut p, -half, half, u)
+        line_shards(mut p, -half * 0.5, 0.0, size, rgb, u)
+        line_shards(mut p, half * 0.5, 0.0, size, rgb, u)
+    }
+    let near = 1.0 + 2.6 * (1.0 - down * down)
+    let flat = flatness(u)
+    p.fade(std.f32.smoothstep(0.0, 0.5, down))
+    p.zoom(near * (2.0 - flat), near * flat)
+    line_letters(mut p, words, 1, words.len(), size, rgb, t, 0.0)
+    // It holds for a moment, then its nail turns.
+    let swing = std.f32.max(u - 0.16, 0.0)
+    let tip = 0.62 * (1.0 - std.f32.exp(-swing * 5.0) * std.f32.cos(swing * 12.0))
+    p.shift(-half, -size)
+    p.turn(tip)
+    p.shift(half, size)
+    line_letters(mut p, words, 0, 1, size, rgb, t, 0.0)
+}
+
+/// They slide off to one side, then catch themselves.
+fn slid(mut p: Pen, words: str, size: f32, rgb: u32, t: f32) {
+    let seen = std.f32.clamp(pop_in(t - 0.08), 0.0, 2.0)
+    let away = std.f32.clamp((t - 0.36) / 0.26, 0.0, 1.0)
+    let back = pop_in(t - 0.64)
+    let x = 330.0 * away * away * (1.0 - back)
+    let half = text_width(words, cut(size, 3.0, .Left)) * 0.5
+    if t > 0.36 && t < 1.0 {
+        // The streaks it leaves on the way.
+        for i in 0..4 {
+            let y = -size * (0.12 + 0.24 * i.to_f32())
+            p.begin()
+            p.at(-half - 20.0 - noise(i.to_u32() + 40) * 30.0, y)
+            p.line(-half - 14.0 + std.f32.max(x, 0.0), y)
+            p.trace(WHITE, 0.75 * (1.0 - std.f32.smoothstep(0.7, 1.0, t)), 6.0)
+        }
+    }
+    p.shift(x, 0.0)
+    p.zoom(seen, seen)
+    p.turn(0.10 * away * (1.0 - back) + 12.0 / half * std.f32.clamp(back, 0.0, 1.4))
+    line_letters(mut p, words, 0, words.len(), size, rgb, t, 0.0)
+}
+
+/// The score under the words. `lost` is what was said, if anything: a close winner's number beats
+/// like a heart, and a heavy blow dents the box.
+pub fn draw_score(mut p: Pen, score: [u32; 2], lost: Option<Verdict>, t: f32, calm: bool) {
+    let beat: f32 = 1.0
+    let dent: f32 = 0.0
+    if lost is .Some(v) {
+        if v.loss == Loss.Close && !calm && t > 0.9 { beat = heartbeat(t - 0.9) }
+        if v.loss == Loss.Heavy { dent = if calm { 1.0 } else { std.f32.clamp(pop_in(t - LANDS), 0.0, 1.3) } }
+    }
+    if dent <= 0.0 { p.block(630.0, 230.0, 340.0, 124.0, 30.0, NAVY) } else { dented_box(mut p, dent) }
+    let type_ = cut(62.0, 2.7, .Middle)
+    let k = type_.size / 12.0
+    let front = "${score[0]} - "
+    let last = "${score[1]}"
+    let left = MIDDLE - text_width("$front$last", type_) * 0.5
+    p.save()
+    p.shift(MIDDLE, 322.0 + dent * 7.0)
+    if dent > 0.0 {
+        p.turn(-0.035 * dent)
+        p.zoom(1.0, 1.0 - 0.1 * dent)
+    }
+    p.shift(-MIDDLE, 0.0)
+    p.text(front, left, 0.0, cut(62.0, 2.7, .Left), WHITE)
+    p.shift(left + text_width(front, type_) + 1.5 * k + text_width(last, type_) * 0.5, -26.0)
+    p.zoom(beat, beat)
+    p.text(last, 0.0, 26.0, type_, WHITE)
+    p.restore()
+}
+
+/// Two beats, close together, then a rest.
+fn heartbeat(t: f32) -> f32 {
+    let u = t / 1.15
+    u -= std.f32.floor(u)
+    let one = std.f32.max(1.0 - (u - 0.10).abs() * 11.0, 0.0)
+    let two = std.f32.max(1.0 - (u - 0.32).abs() * 11.0, 0.0)
+    1.0 + 0.34 * one + 0.2 * two
+}
+
+/// The score's box after a blow from above; `k` says how deep.
+fn dented_box(mut p: Pen, k: f32) {
+    for i in 0..2 {
+        let y: f32 = if i == 0 { 237.0 } else { 230.0 }
+        p.begin()
+        p.at(660.0, y + 2.0 * k)
+        p.line(728.0, y + 3.0 * k)
+        p.line(764.0, y + 20.0 * k)
+        p.line(796.0, y + 14.0 * k)
+        p.line(826.0, y + 23.0 * k)
+        p.line(866.0, y + 4.0 * k)
+        p.line(940.0, y)
+        p.quad(970.0, y, 970.0, y + 30.0)
+        p.line(970.0 + 5.0 * k, y + 70.0)
+        p.line(970.0, y + 94.0)
+        p.quad(970.0, y + 124.0, 940.0, y + 124.0)
+        p.line(660.0, y + 124.0)
+        p.quad(630.0, y + 124.0, 630.0, y + 94.0)
+        p.line(630.0 - 5.0 * k, y + 62.0)
+        p.line(630.0, y + 30.0)
+        p.quad(630.0, y + 2.0 * k, 660.0, y + 2.0 * k)
+        p.close()
+        p.fill(if i == 0 { darker(NAVY, 0.45) } else { NAVY })
+        p.stroke(INK, if i == 0 { 7.0 } else { 5.0 })
+    }
+    p.begin()
+    p.at(826.0, 230.0 + 23.0 * k)
+    p.line(836.0, 230.0 + 38.0 * k)
+    p.line(830.0, 230.0 + 47.0 * k)
+    p.trace(INK, 0.8, 4.0)
+}

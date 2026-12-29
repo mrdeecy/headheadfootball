@@ -1,0 +1,243 @@
+namespace thfc
+
+const FRAME: f32 = 1.0 / 60.0
+
+fn cheer(calm: bool) -> Fx {
+    let f = Fx.new(5, calm)
+    f.party(star(2).kit)
+    f
+}
+
+fn run(mut f: Fx, seconds: f32) {
+    for _ in 0..std.f32.round(seconds / FRAME).to_u32() { f.advance(FRAME, FRAME) }
+}
+
+/// What the match says as the count before a kick-off runs down.
+fn say(mut f: Fx, what: Happen, force: f32) { f.react(Event { what, who: 2, x: MIDDLE, y: 300.0, force }, 0, star(2).kit) }
+
+/// Every piece of every blast that is out.
+fn paper(f: Fx) -> Vec<Scrap> {
+    let out = Vec<Scrap>.new()
+    for b in 0..BLASTS {
+        let blast = f.paper.blasts[b]
+        if blast.age < 0.0 { continue }
+        let (_, _, all) = blast.counts(f.calm)
+        for i in 0..all {
+            if blast.scrap(i, 40.0, f.calm) is .Some(s) { if s.size > 0.2 { out.push(s) } }
+        }
+    }
+    out
+}
+
+/// How many pieces are in each tenth of the pitch's width, in the air or on the grass.
+fn tenths(f: Fx, grass: bool) -> [u32; 10] {
+    let n: [u32; 10] = [0; 10]
+    let blast = f.paper.blasts[0]
+    let (_, _, all) = blast.counts(f.calm)
+    for i in 0..all {
+        if blast.scrap(i, 40.0, f.calm) is .Some(s) {
+            let lying = s.y >= s.floor - 0.5
+            if s.x >= 0.0 && s.x < VIEW_W && lying == grass && (grass || s.y > 0.0) {
+                n[(s.x / VIEW_W * 10.0).to_u64()] += 1
+            }
+        }
+    }
+    n
+}
+
+test "a goal fills the air over the whole pitch, and then the grass" {
+    let f = cheer(false)
+    run(mut f, 0.5)
+    let air = tenths(f, false)
+    for i in 0..10 { assert(air[i] >= 20) }
+    run(mut f, 1.3)
+    let later = tenths(f, false)
+    for i in 0..10 { assert(later[i] >= 20) }
+    run(mut f, 1.6)
+    let grass = tenths(f, true)
+    for i in 0..10 { assert(grass[i] >= 12) }
+}
+
+test "there are about five hundred pieces, and both volleys reach the top of the screen" {
+    let f = cheer(false)
+    let (_, _, all) = f.paper.blasts[0].counts(false)
+    assert(all >= 450 && all <= 560)
+    run(mut f, 0.7)
+    let high: [u32; 4] = [0; 4]
+    for quarter in 0..4 {
+        let blast = f.paper.blasts[0]
+        let (_, second, _) = blast.counts(false)
+        for i in 0..second {
+            if blast.scrap(i, 40.0, false) is .Some(s) {
+                if s.y < 140.0 && s.x >= quarter.to_f32() * 400.0 && s.x < quarter.to_f32() * 400.0 + 400.0 { high[quarter] += 1 }
+            }
+        }
+    }
+    for q in 0..4 { assert(high[q] >= 8) }
+}
+
+test "paper lies behind the players and in front of them, the nearest largest" {
+    let f = cheer(false)
+    run(mut f, 3.5)
+    let out = paper(f)
+    let behind: u32 = 0
+    let before: u32 = 0
+    for i in 0..out.len() {
+        let s = out[i]
+        if s.floor < GROUND { behind += 1 } else { before += 1 }
+        assert(s.floor <= GROUND + 80.0 || s.size >= 9.0)
+        assert(s.floor >= GROUND - 20.0 || s.size <= 12.0)
+        assert(s.y <= s.floor + 0.01 && s.floor < VIEW_H)
+    }
+    assert(behind > 100 && before > 200)
+}
+
+test "the paper is gone by the time play starts again" {
+    let f = cheer(false)
+    run(mut f, 3.0)
+    // The match counts "two", which changes nothing, and "one" a second before play.
+    say(mut f, .Count, 0.67)
+    run(mut f, 0.3)
+    say(mut f, .Count, 0.33)
+    run(mut f, 0.4)
+    assert(paper(f).len() > 300)
+    run(mut f, 0.6)
+    assert(paper(f).len() == 0)
+    // Play starting does the same, if there was no count.
+    let g = cheer(false)
+    run(mut g, 1.0)
+    say(mut g, .Go, 1.0)
+    run(mut g, 0.5)
+    assert(paper(g).len() == 0)
+    let p = Pen.new()
+    g.draw_paper(mut p, false)
+    g.draw_paper(mut p, true)
+    assert(p.out.len() == 0)
+}
+
+test "every piece moves smoothly, and keeps still once it has landed" {
+    let f = cheer(false)
+    let blast = f.paper.blasts[0]
+    let (_, _, all) = blast.counts(false)
+    // Every seventh piece, which takes in all the shapes, cannons and the rain.
+    for n in 0..all / 7 {
+        let i = n * 7
+        let seen = false
+        let last = Scrap { x: 0.0, y: 0.0, size: 0.0, flip: 0.0, turn: 0.0, bend: 0.0, cut: .Square, colour: 0, floor: 0.0 }
+        for k in 1..390 {
+            blast.age = k.to_f32() * FRAME
+            if blast.scrap(i, 40.0, false) is .Some(s) {
+                if seen {
+                    let step = std.f32.hypot(s.x - last.x, s.y - last.y)
+                    assert(step < 75.0 && (blast.age < 1.3 || step < 11.0))
+                    assert((s.flip - last.flip).abs() < 0.3 && (s.turn - last.turn).abs() < 0.12)
+                }
+                seen = true
+                last = s
+            }
+        }
+        assert(seen)
+    }
+    // Left to lie, it has stopped for good, on the grass.
+    blast.ends = 100.0
+    for i in 0..all {
+        blast.age = 11.0
+        let was = blast.scrap(i, 40.0, false)
+        blast.age = 12.0
+        assert(was is .Some(a) && blast.scrap(i, 40.0, false) is .Some(b) && a.x == b.x && a.y == b.y && (b.floor - b.y).abs() < 0.01)
+    }
+}
+
+test "with less motion there is only a light, slow fall" {
+    let f = cheer(true)
+    let blast = f.paper.blasts[0]
+    let (first, second, all) = blast.counts(true)
+    assert(first == 0 && second == 0 && all <= 80)
+    for i in 0..all {
+        let last: f32 = -200.0
+        for k in 1..390 {
+            blast.age = k.to_f32() * FRAME
+            if blast.scrap(i, 40.0, true) is .Some(s) {
+                // Never up, and never fast.
+                assert(s.y >= last - 0.2 && (last < -150.0 || s.y - last < 4.0))
+                last = s.y
+            }
+        }
+    }
+    run(mut f, 2.0)
+    let p = Pen.new()
+    f.draw_paper(mut p, false)
+    f.draw_paper(mut p, true)
+    assert(p.out.len() > 0 && p.out.len() < 1500)
+}
+
+/// The numbers it takes to draw the paper now.
+fn drawn(f: Fx) -> u64 {
+    let p = Pen.new()
+    f.draw_paper(mut p, false)
+    f.draw_paper(mut p, true)
+    p.out.len()
+}
+
+test "the drawing stays within its budget, also when blast follows blast" {
+    let f = cheer(false)
+    let most: u64 = 0
+    for _ in 0..8 {
+        run(mut f, 0.5)
+        most = std.num.max(most, drawn(f))
+    }
+    assert(most > 4000 && most <= 9000)
+    // The trophy screen: a blast every second and a half for twelve seconds.
+    let g = cheer(false)
+    most = 0
+    for _ in 0..8 {
+        run(mut g, 1.5)
+        g.party(star(3).kit)
+        most = std.num.max(most, drawn(g))
+    }
+    assert(most > 9000 && most <= 24000)
+    run(mut g, 7.0)
+    assert(drawn(g) == 0)
+}
+
+/// How many pieces are lying on the grass, of all the blasts that are out.
+fn lying(f: Fx) -> u32 {
+    let out = paper(f)
+    let n: u32 = 0
+    for i in 0..out.len() { if out[i].y >= out[i].floor - 0.5 { n += 1 } }
+    n
+}
+
+test "blast after blast leaves the grass scattered, not buried" {
+    let once = cheer(false)
+    run(mut once, 6.0)
+    let goal = lying(once)
+    let f = cheer(false)
+    let most: u32 = 0
+    for _ in 0..5 {
+        run(mut f, 1.5)
+        most = std.num.max(most, lying(f))
+        f.party(star(3).kit)
+    }
+    assert(most * 3 < goal)
+    // The air stays full all the same.
+    run(mut f, 0.7)
+    assert(paper(f).len() > 400)
+}
+
+test "with less motion most of the paper has landed by the kick-off" {
+    let f = cheer(true)
+    run(mut f, 3.6)
+    assert(lying(f) * 3 > paper(f).len().to_u32())
+}
+
+test "a second blast joins the first rather than cutting it off" {
+    let f = cheer(false)
+    run(mut f, 1.7)
+    let before = paper(f).len()
+    f.party(star(4).kit)
+    assert(paper(f).len() == before)
+    run(mut f, 0.5)
+    assert(paper(f).len() > before + 200)
+    assert(f.paper.blasts[1].share < 1.0)
+}

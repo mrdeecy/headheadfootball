@@ -1,10 +1,35 @@
 /// The ball and the goals.
 namespace thfc
 
+pub const BALLS: u32 = 8
+/// The one on the trophy and the power-up.
+pub const CLASSIC_BALL: u32 = 0
+
+/// The colours of the ball and of its panels.
+fn ball_colours(i: u32) -> (u32, u32) {
+    match i {
+        0 => (0xFFFFFF, 0xFF5A3C),
+        1 => (0xFFFFFF, 0x2A7FE8),
+        2 => (0xFFFFFF, 0x1FA858),
+        3 => (0xFFFFFF, 0x8A4BE0),
+        4 => (0xFFFFFF, 0xFF5FA8),
+        5 => (0xFFD531, 0x26358C),
+        6 => (0xFF8A2A, 0xFFFFFF),
+        _ => (0x5CC8F5, 0xFFE14A),
+    }
+}
+
+/// Any design except the last match's.
+pub fn next_ball(was: u32, seed: u32) -> u32 {
+    let step = std.num.min((noise(seed) * (BALLS - 1).to_f32()).to_u32(), BALLS - 2)
+    (was + 1 + step) % BALLS
+}
+
 /// A ball at the origin, 60 across. Its panels turn with `angle`; its shading does not.
-pub fn draw_ball(mut p: Pen, angle: f32) {
+pub fn draw_ball(mut p: Pen, design: u32, angle: f32) {
+    let (base, panels) = ball_colours(design)
     p.oval(0.0, 0.0, BALL_R, BALL_R)
-    p.fill(0xFFFFFF)
+    p.fill(base)
     p.save()
     p.clip()
     p.save()
@@ -28,7 +53,7 @@ pub fn draw_ball(mut p: Pen, angle: f32) {
         p.line(s0 * 25.5, -c0 * 25.5)
         p.close()
     }
-    p.fill(0xFF5A3C)
+    p.fill(panels)
     p.begin()
     for i in 0..5 {
         let (s, c) = std.f32.sin_cos(i.to_f32() * std.f32.TAU / 5.0)

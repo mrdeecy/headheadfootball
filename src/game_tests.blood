@@ -8,8 +8,11 @@ struct Desk {
 
 fn Desk.wait(mut d: Desk, seconds: f32) {
     let left = seconds
+    let n: u32 = 0
     while left > 0.0 {
-        d.p = Pen.new()
+        // Every fifth picture is drawn in full, and so is the last one.
+        d.p = Pen { skip: n % 5 != 0 && left > 0.05, ..Pen.new() }
+        n += 1
         d.g.frame(mut d.p, 0.05, NO_INPUT)
         left -= 0.05
     }
@@ -48,6 +51,44 @@ test "one player: title, setup, match, pause and back" {
     assert(d.g.m.clock == clock && d.g.m.t == count)
     d.press(TAP_BACK)
     assert(d.g.screen == Screen.Play)
+}
+
+/// Sound is item `i` of this screen and motion is the one after it.
+fn Desk.walk_switches(mut d: Desk, i: u32) {
+    let (muted, calm) = (d.g.muted, d.g.calm)
+    for _ in 0..i { d.press(TAP_DOWN) }
+    assert(d.g.focus == i)
+    // Not past the edge, and never more than one place.
+    d.press(TAP_LEFT)
+    assert(d.g.focus == i)
+    d.press(TAP_RIGHT)
+    assert(d.g.focus == i + 1)
+    d.press(TAP_RIGHT)
+    assert(d.g.focus == i + 1)
+    d.press(TAP_LEFT)
+    assert(d.g.focus == i)
+    // Down and up still work, too.
+    d.press(TAP_DOWN)
+    assert(d.g.focus == i + 1)
+    d.press(TAP_UP)
+    assert(d.g.focus == i)
+    // Moving there switches nothing. Enter does.
+    assert(d.g.muted == muted && d.g.calm == calm)
+    d.press(TAP_RIGHT)
+    d.press(TAP_OK)
+    assert(d.g.calm != calm && d.g.muted == muted)
+}
+
+test "left and right move between sound and motion, in the main menu and in the pause" {
+    let d = desk()
+    // On the buttons above, which stand alone, they do nothing.
+    d.press(TAP_RIGHT)
+    assert(d.g.focus == 0)
+    d.walk_switches(4)
+    let e = on_pitch()
+    e.press(TAP_AWAY)
+    assert(e.g.screen == Screen.Pause)
+    e.walk_switches(3)
 }
 
 /// A match under way, one player, with a bubble waiting out of reach.
@@ -136,14 +177,23 @@ test "mute and motion are remembered in the state" {
     assert(d.g.state() == PREF_CALM)
     d.press(TAP_MUTE)
     assert(d.g.state() == PREF_CALM + PREF_MUTED)
-    let (music, crowd) = d.g.levels()
-    assert(music == 0.0 && crowd == 0.0)
+    let (music, crowd, clip) = d.g.levels()
+    assert(music == 0.0 && crowd == 0.0 && clip == 0.0)
 }
 
 test "shirts never clash" {
     for a in 0..CAST {
         for b in 0..CAST {
-            assert(visiting_kit(a, b).shirt != star(a).kit.shirt)
+            // Far enough apart to tell the two sides at a glance, spare shirt or not.
+            let home = star(a).kit.shirt
+            let away = visiting_kit(a, b).shirt
+            let apart: i32 = 0
+            for i in 0..3 {
+                let shift = i.to_u32() * 8
+                let d = ((home >> shift) & 255).to_i32() - ((away >> shift) & 255).to_i32()
+                apart += d * d
+            }
+            assert(apart >= 8100)
         }
     }
     assert(visiting_kit(2, 4).shirt == star(4).spare.shirt)
@@ -180,16 +230,53 @@ fn Desk.finish(mut d: Desk, mine: u32, theirs: u32) {
 /// A desk in front of the draw, with this many rounds already won.
 fn cup_desk(rounds: u32) -> Desk {
     let d = desk()
-    d.g.cup = Cup.new(1, 9)
+    d.g.cup = Cup.new(1, 7, 9)
     for _ in 0..rounds { d.g.cup.win(2, 1) }
     d.g.go(.Bracket)
     d.wait(0.9)
     assert(d.g.screen == Screen.Bracket)
     d.press(TAP_OK)
     d.wait(0.9)
-    assert(d.g.screen == Screen.Play && d.g.cup.round == rounds && d.g.stage == round_stage(rounds))
+    assert(d.g.screen == Screen.Play && d.g.cup.round == rounds && d.g.stage == d.g.cup.stage())
     assert(d.g.cast[0] == 1 && d.g.cast[1] == d.g.cup.rival())
     d
+}
+
+test "the cup's stadium does not replace the one picked for ordinary matches" {
+    let d = desk()
+    d.press(TAP_OK)
+    d.wait(0.9)
+    for _ in 0..3 { d.press(TAP_DOWN) }
+    d.press(TAP_RIGHT)
+    d.press(TAP_RIGHT)
+    assert(d.g.screen == Screen.Setup && d.g.stage == 2)
+    d.press(TAP_BACK)
+    d.wait(0.9)
+    d.g.cup = Cup.new(1, 7, 9)
+    if d.g.cup.stage() == 2 { d.g.cup.win(2, 1) }
+    d.g.go(.Bracket)
+    d.wait(0.9)
+    assert(d.g.stage == d.g.cup.stage() && d.g.stage != 2)
+    d.press(TAP_BACK)
+    d.wait(0.9)
+    d.press(TAP_OK)
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Setup && d.g.stage == 2)
+}
+
+test "the page remembers which boss had the last cup" {
+    let d = Desk { g: Game.new(7, PREF_CALM + PREF_SWIPE + 2 * PREF_BOSS), p: Pen.new() }
+    d.wait(0.1)
+    d.g.go(.CupPick)
+    d.wait(0.9)
+    for _ in 0..3 { d.press(TAP_OK) }
+    d.wait(0.9)
+    // The queen had the last one, so this one is Mr Clunk's.
+    assert(d.g.screen == Screen.Bracket && d.g.cup.boss == 6)
+    let kept = d.g.state()
+    assert(kept == PREF_CALM + PREF_SWIPE + 3 * PREF_BOSS)
+    let again = Game.new(9, kept)
+    assert(again.boss_turn == 3 && again.calm && again.swipe && !again.muted && !again.plain)
 }
 
 test "the cup: from the title to the first match" {
@@ -276,4 +363,208 @@ test "the goals stand at the edges of every window and a high ball stays in the 
         }
     }
     assert(near_for(0.0) == 1.0 && near_for(800.0) == 1.5)
+}
+
+/// How often a sound was asked for since the last frame, and how loud the last time.
+fn asked(g: Game, s: Sound) -> (u32, f32) {
+    let n: u32 = 0
+    let gain: f32 = 0.0
+    for i in 0..g.cue_count.to_u64() {
+        if g.cues[i].id == sound_id(s) {
+            n += 1
+            gain = g.cues[i].gain
+        }
+    }
+    (n, gain)
+}
+
+/// A match in which the ball lies in a goal at the next step.
+fn scoring(golden: bool) -> Desk {
+    let d = desk()
+    d.press(TAP_OK)
+    d.wait(0.9)
+    for _ in 0..6 { d.press(TAP_OK) }
+    d.wait(0.9)
+    assert(d.g.screen == Screen.Play)
+    d.g.m.phase = .Play
+    d.g.m.golden = golden
+    d.g.calm = false
+    d.g.m.t = 0.0
+    d.g.m.ball.x = GOAL_DEPTH * 0.5
+    d.g.m.ball.y = GROUND - 80.0
+    d.g.cue_count = 0
+    d
+}
+
+test "a goal starts the clip once, over softer sounds, and it is gone by kick-off" {
+    let d = scoring(false)
+    let clips: u32 = 0
+    let cheers: u32 = 0
+    let loudest: f32 = 0.0
+    let frames: u32 = 0
+    while d.g.m.phase != Phase.Ready && frames < 400 {
+        // Nothing is drawn: this is about the sounds, and drawing takes the test machine too long.
+        d.p = Pen { skip: true, ..Pen.new() }
+        d.g.frame(mut d.p, 0.017, NO_INPUT)
+        if d.g.cue_count > 0 {
+            clips += asked(d.g, .GoalClip).0
+            cheers += asked(d.g, .Cheer).0
+        }
+        d.g.cue_count = 0
+        let (music, crowd, clip) = d.g.levels()
+        if d.g.m.phase == Phase.Goal {
+            assert(music < 0.2 && crowd < 0.2)
+            if d.g.m.t < 1.9 { assert(clip == 1.0) }
+        }
+        loudest = clip
+        frames += 1
+    }
+    assert(d.g.m.phase == Phase.Ready && clips == 1 && cheers == 0 && loudest == 0.0)
+    d.g.play(.Whistle, 0.4, 800.0, 1.0)
+    assert(asked(d.g, .Whistle).1 == 0.4)
+}
+
+test "the goal clip is silent when paused or muted, and starts all the same" {
+    let d = scoring(false)
+    d.g.muted = true
+    d.wait(0.05)
+    assert(d.g.m.phase == Phase.Goal && asked(d.g, .GoalClip).0 == 1 && d.g.cue_count == 1)
+    assert(d.g.levels().2 == 0.0)
+    d.g.muted = false
+    assert(d.g.levels().2 == 1.0)
+    d.press(TAP_PAUSE)
+    d.wait(0.4)
+    assert(d.g.screen == Screen.Pause && d.g.levels().2 == 0.0)
+}
+
+test "a match ends with the whistle and the winner's cheer, and no clip or party sounds" {
+    let d = scoring(true)
+    let heard: [u32; 6] = [0; 6]
+    let over = false
+    for _ in 0..200 {
+        // Nothing is drawn: this is about the sounds, and drawing takes the test machine too long.
+        d.p = Pen { skip: true, ..Pen.new() }
+        d.g.frame(mut d.p, 0.05, NO_INPUT)
+        if d.g.m.phase == Phase.Over {
+            over = true
+            let list: [Sound; 6] = [.FullTime, .Cheer, .GoalClip, .Horn, .Popper, .Firework]
+            if d.g.cue_count > 0 { for i in 0..6 { heard[i] = heard[i] + asked(d.g, list[i]).0 } }
+            let (music, crowd, clip) = d.g.levels()
+            assert(music > 0.2 && crowd == 0.0 && clip > 2.5 * music)
+        }
+        d.g.cue_count = 0
+    }
+    assert(over && d.g.screen == Screen.Result && d.g.levels().2 > 0.8)
+    assert(heard[0] == 1 && heard[1] == 1)
+    assert(heard[2] + heard[3] + heard[4] + heard[5] == 0)
+    d.g.muted = true
+    assert(d.g.levels().2 == 0.0)
+    d.g.muted = false
+    d.g.go(.Title)
+    d.wait(1.0)
+    assert(d.g.screen == Screen.Title && d.g.levels().2 == 0.0)
+}
+
+/// A match in which the ball flies at the front of the left bar.
+fn at_the_bar() -> Desk {
+    let d = scoring(false)
+    d.g.m.ball.x = 330.0
+    d.g.m.ball.y = d.g.m.pitch.bar_y(0, GOAL_DEPTH)
+    d.g.m.ball.px = d.g.m.ball.x
+    d.g.m.ball.py = d.g.m.ball.y
+    d.g.m.ball.vx = -1100.0
+    d.g.m.ball.vy = 0.0
+    d
+}
+
+test "the bar rings and the crowd groans once, unless the sound is off" {
+    for quiet in 0..2 {
+        let d = at_the_bar()
+        d.g.muted = quiet == 1
+        let rings: u32 = 0
+        let groans: u32 = 0
+        for _ in 0..40 {
+            d.p = Pen { skip: true, ..Pen.new() }
+            d.g.frame(mut d.p, 0.017, NO_INPUT)
+            if d.g.cue_count > 0 {
+                rings += asked(d.g, .Post).0
+                let (n, loud) = asked(d.g, .Missed)
+                // Never before the ring.
+                assert(n == 0 || (rings > 0 && loud > 0.6))
+                groans += n
+            }
+            d.g.cue_count = 0
+        }
+        assert(d.g.m.score[0] == 0 && d.g.m.score[1] == 0)
+        if quiet == 1 { assert(rings == 0 && groans == 0) } else { assert(rings > 0 && groans == 1) }
+    }
+}
+
+test "the crowd is louder when the ball is near a goal" {
+    let d = scoring(false)
+    d.g.m.ball.x = MIDDLE
+    d.g.fx.hype = 0.15
+    let calm = d.g.levels().1
+    d.g.stands.thrill = 0.7
+    assert(d.g.levels().1 > calm + 0.2 && d.g.levels().1 < 0.9)
+}
+
+test "every name fits the scoreboard at the same size" {
+    for i in 0..CAST { assert text_width(star(i).name, name_type()) <= NAME_ROOM }
+}
+
+test "each side's kick, the head, the body and the grass have their own sound" {
+    let d = scoring(false)
+    d.g.m.ball.x = 800.0
+    let hits: [(Happen, u32, Sound); 6] = [(.Kick, 0, .KickOne), (.Kick, 1, .KickTwo), (.Header, 0, .Header), (.Header, 1, .Header), (.Body, 1, .Header), (.Bounce, 2, .Grass)]
+    for i in 0..6 {
+        let (what, who, sound) = hits[i]
+        let last: f32 = 0.0
+        for force in [0.2f32, 0.6, 1.0] {
+            d.g.cue_count = 0
+            d.g.hear(Event { what, who, x: 800.0, y: 500.0, force })
+            let (n, gain) = asked(d.g, sound)
+            // One sound for each hit, and a harder hit is louder.
+            assert(d.g.cue_count == 1 && n == 1 && gain > last && gain <= 1.0)
+            last = gain
+        }
+    }
+    d.g.cue_count = 0
+    d.g.muted = true
+    d.g.hear(Event { what: .Kick, who: 0, x: 800.0, y: 500.0, force: 1.0 })
+    assert(d.g.cue_count == 0)
+}
+
+test "a ball on the body sounds once, and not again right after" {
+    let ball = Ball.new(800.0 + 30.0, GROUND - BODY_UP)
+    let p = Player.new(800.0, 1.0, EVEN)
+    let ev = Events.none()
+    for _ in 0..5 {
+        ball.x = 830.0
+        ball.vx = -600.0
+        ball.meet_body(mut p, 0, mut ev)
+    }
+    assert(ev.count == 1 && ev.list[0].what == Happen.Body && ev.list[0].who == 0)
+    // A gentle push makes no sound at all.
+    p.body_rest = 0.0
+    ball.x = 830.0
+    ball.vx = -100.0
+    ball.meet_body(mut p, 0, mut ev)
+    assert(ev.count == 1)
+}
+
+test "the page may hold the wipe while it hides everything" {
+    let d = desk()
+    d.g.go(.Play)
+    for _ in 0..40 {
+        if d.g.state() & STATE_COVERED != 0 { break }
+        d.wait(0.05)
+    }
+    assert(d.g.wipe == 1.0 && d.g.screen == Screen.Play)
+    // No time passes: still covered, and the match has not begun to run.
+    let count = d.g.m.t
+    for _ in 0..5 { d.g.frame(mut d.p, 0.0, NO_INPUT) }
+    assert(d.g.state() & STATE_COVERED != 0 && d.g.m.t == count)
+    d.wait(0.05)
+    assert(d.g.state() & STATE_COVERED == 0)
 }

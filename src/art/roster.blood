@@ -1,13 +1,12 @@
-/// The eight players. All of them are invented for this game.
+/// The thirteen players. All of them are invented for this game.
 namespace thfc
 
-pub const CAST: u32 = 8
-/// The champion who waits in the final of the cup, and who stands in when you play as the champion.
-pub const CHAMPION: u32 = 7
-pub const UNDERSTUDY: u32 = 6
+pub const CAST: u32 = 13
+/// Who takes turns waiting in the final of the cup: King Rumble, Queen Kaboom, Mr Clunk, Nana Boo.
+pub const BOSSES: [u32; 4] = [12, 7, 6, 1]
 
 @derive(Copy, Eq)
-pub enum Pattern { Sash, Plain, Hoops, Split, Panel, Bolt }
+pub enum Pattern { Sash, Plain, Hoops, Split, Panel, Bolt, Buttons, Rings, Bars, Chevron, Ermine }
 
 @derive(Copy)
 pub struct Kit {
@@ -27,6 +26,9 @@ pub struct Star {
     /// Worn on the right when the usual shirt looks too much like the opponent's.
     pub spare: Kit
     pub stats: Stats
+    /// The power that only this player has, and what it does in a few words.
+    pub power: Power
+    pub gift: str
 }
 
 pub fn star(who: u32) -> Star {
@@ -36,48 +38,91 @@ pub fn star(who: u32) -> Star {
             kit: Kit { shirt: 0x15A8A0, trim: 0xFFF4DC, shorts: 0x0E6E76, boots: 0xFFC82E, pattern: .Sash },
             spare: Kit { shirt: 0xF25C4A, trim: 0xFFF4DC, shorts: 0x8E2A3C, boots: 0xFFFFFF, pattern: .Sash },
             stats: Stats { speed: 1.05, jump: 0.99, power: 0.97 },
+            power: .Steam, gift: "FLIPS THE RIVAL OVER HIM",
         },
         1 => Star {
             name: "NANA BOO", line: "KNITS, NAPS, NUTMEGS", skin: 0xF7CBAE, hair: 0xDCE1F0,
             kit: Kit { shirt: 0x9A6BE0, trim: 0xFFE27A, shorts: 0x5B3BA0, boots: 0xF25C8A, pattern: .Plain },
             spare: Kit { shirt: 0x4FB868, trim: 0xFFF4DC, shorts: 0x23694A, boots: 0xFFC82E, pattern: .Plain },
             stats: Stats { speed: 0.96, jump: 0.98, power: 1.08 },
+            power: .Tangle, gift: "TIES UP THE RIVAL IN WOOL",
         },
         2 => Star {
             name: "BRINE", line: "SHOTS LIKE CANNONS", skin: 0xEDAF7C, hair: 0x8A4A22,
             kit: Kit { shirt: 0xF4F7FF, trim: 0x2456A8, shorts: 0x1B3C7A, boots: 0xE8483F, pattern: .Hoops },
             spare: Kit { shirt: 0xFFC82E, trim: 0x3B2A20, shorts: 0x3B2A20, boots: 0xFFFFFF, pattern: .Hoops },
             stats: Stats { speed: 0.95, jump: 0.97, power: 1.10 },
+            power: .Cannon, gift: "SHOTS CARRY THE RIVAL OFF",
         },
         3 => Star {
             name: "ZUZU", line: "BLINK AND SHE SCORED", skin: 0x9C5D38, hair: 0x35202C,
             kit: Kit { shirt: 0xF03E8C, trim: 0xFFD23E, shorts: 0xA81F66, boots: 0x37D3E6, pattern: .Split },
             spare: Kit { shirt: 0x2D8CF0, trim: 0xFFF4DC, shorts: 0x1A4F9C, boots: 0xFFD23E, pattern: .Split },
             stats: Stats { speed: 1.07, jump: 1.01, power: 0.94 },
+            power: .Blink, gift: "KICK TO TRADE PLACES",
         },
         4 => Star {
             name: "DR FIZZ", line: "FOOTBALL IS A SCIENCE", skin: 0xFFDDBA, hair: 0x6CCB4A,
             kit: Kit { shirt: 0xEAF6EF, trim: 0x53B948, shorts: 0x3E7F56, boots: 0x7B55D8, pattern: .Panel },
             spare: Kit { shirt: 0x3C4660, trim: 0x9BE564, shorts: 0x242B40, boots: 0xFFC82E, pattern: .Panel },
             stats: Stats { speed: 0.98, jump: 1.04, power: 1.01 },
+            power: .MixUp, gift: "SWAPS THEIR LEFT AND RIGHT",
         },
         5 => Star {
             name: "MO HAWK", line: "JUMPS OVER BUSES", skin: 0xC98452, hair: 0xFF3FA0,
             kit: Kit { shirt: 0x34304A, trim: 0xFF3FA0, shorts: 0x1F1C30, boots: 0xB6FF3C, pattern: .Bolt },
             spare: Kit { shirt: 0xF58A1F, trim: 0x34304A, shorts: 0x34304A, boots: 0xFFFFFF, pattern: .Bolt },
             stats: Stats { speed: 0.99, jump: 1.06, power: 0.97 },
+            power: .Stomp, gift: "LANDINGS FLOOR THE RIVAL",
         },
         6 => Star {
             name: "MR CLUNK", line: "WIND HIM UP AND RUN", skin: 0xB4C6D6, hair: 0xE8A53A,
             kit: Kit { shirt: 0xC8E04A, trim: 0x37474F, shorts: 0x37474F, boots: 0xFF6B3D, pattern: .Panel },
             spare: Kit { shirt: 0x7A4B32, trim: 0xFFC82E, shorts: 0x4A2C20, boots: 0xFF6B3D, pattern: .Panel },
             stats: Stats { speed: 1.01, jump: 0.94, power: 1.07 },
+            power: .Magnet, gift: "STEALS THE BALL AND BOOTS",
         },
-        _ => Star {
+        7 => Star {
             name: "QUEEN KABOOM", line: "HAS NEVER LOST A CUP", skin: 0x8A5134, hair: 0x5868E8,
             kit: Kit { shirt: 0xC41F3E, trim: 0xFFD23E, shorts: 0x5E1030, boots: 0xFFD23E, pattern: .Sash },
             spare: Kit { shirt: 0x2B3FA8, trim: 0xFFD23E, shorts: 0x1A2568, boots: 0xFFD23E, pattern: .Sash },
             stats: Stats { speed: 1.02, jump: 1.02, power: 0.99 },
+            power: .Kaboom, gift: "BLASTS THE RIVAL SKY HIGH",
+        },
+        8 => Star {
+            name: "CHEF BISQUE", line: "SERVES HOT SHOTS", skin: 0xFFD3B0, hair: 0x4A3040,
+            kit: Kit { shirt: 0xF58A2A, trim: 0xFFFFFF, shorts: 0x4A4F68, boots: 0xE8483F, pattern: .Buttons },
+            spare: Kit { shirt: 0x7FD0B4, trim: 0xFFFFFF, shorts: 0x2F6B62, boots: 0xE8483F, pattern: .Buttons },
+            stats: Stats { speed: 0.97, jump: 0.96, power: 1.09 },
+            power: .HotBall, gift: "TOO HOT FOR THE RIVAL",
+        },
+        9 => Star {
+            name: "COSMO", line: "NOT FROM AROUND HERE", skin: 0x8FD86A, hair: 0xFF7AC8,
+            kit: Kit { shirt: 0x2F9BEA, trim: 0xF4F7FF, shorts: 0x23408E, boots: 0xFF7AC8, pattern: .Rings },
+            spare: Kit { shirt: 0x5A4AB0, trim: 0xFFE27A, shorts: 0x33286E, boots: 0xFF7AC8, pattern: .Rings },
+            stats: Stats { speed: 1.00, jump: 1.08, power: 0.94 },
+            power: .Moon, gift: "FLY WITH JUMP, THEY FLOAT",
+        },
+        10 => Star {
+            name: "DJ LOOP", line: "DROPS THE BALL AND THE BEAT", skin: 0x7E4C30, hair: 0x5B3A78,
+            kit: Kit { shirt: 0xFFC83A, trim: 0x2A2438, shorts: 0x2A2438, boots: 0x37D3E6, pattern: .Bars },
+            spare: Kit { shirt: 0x2A2438, trim: 0x37D3E6, shorts: 0x17131F, boots: 0xFFC83A, pattern: .Bars },
+            stats: Stats { speed: 1.08, jump: 0.97, power: 0.97 },
+            power: .Dance, gift: "THE RIVAL HAS TO DANCE",
+        },
+        11 => Star {
+            name: "HELGA", line: "TOUGH AS ICE", skin: 0xFFDCC6, hair: 0xF7CE5B,
+            kit: Kit { shirt: 0x2F8F4E, trim: 0xFFD87A, shorts: 0x5A3A26, boots: 0x9C5B32, pattern: .Chevron },
+            spare: Kit { shirt: 0xB8D8F0, trim: 0x35589A, shorts: 0x35589A, boots: 0x9C5B32, pattern: .Chevron },
+            stats: Stats { speed: 0.96, jump: 1.00, power: 1.06 },
+            power: .Viking, gift: "SO BIG THE RIVAL RUNS AWAY",
+        },
+        _ => Star {
+            name: "KING RUMBLE", line: "RULES THE PITCH", skin: 0xE8B48C, hair: 0xD3D8E6,
+            kit: Kit { shirt: 0x6F1FA6, trim: 0xFFD23E, shorts: 0x3E1A6E, boots: 0xFFD23E, pattern: .Ermine },
+            spare: Kit { shirt: 0xFFF1D6, trim: 0xB3202E, shorts: 0x8E1626, boots: 0xFFD23E, pattern: .Ermine },
+            stats: Stats { speed: 0.92, jump: 0.94, power: 1.10 },
+            power: .Gate, gift: "LOCKS THEM OUT, BALL IN",
         },
     }
 }

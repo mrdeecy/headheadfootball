@@ -15,7 +15,7 @@ pub enum Phase {
 pub const MATCH_SECONDS: f32 = 60.0
 const FIRST_COUNT: f32 = 3.0
 const NEXT_COUNT: f32 = 1.3
-const GOAL_SECONDS: f32 = 2.7
+pub const GOAL_SECONDS: f32 = 2.7
 const DROP_Y: f32 = 300.0
 /// A ball that has gone nowhere for this long is thrown back up.
 const STUCK_SECONDS: f32 = 3.5
@@ -101,14 +101,17 @@ pub fn Match.step(mut m: Match, a_bits: u32, b_bits: u32) {
                 m.clock -= STEP
                 if m.clock <= 0.0 {
                     m.clock = 0.0
-                    m.time_up()
-                    return
+                    // A ball behind a gate is as good as in: the whistle waits for it.
+                    if !m.pitch.locked() {
+                        m.time_up()
+                        return
+                    }
                 }
             }
         }
         .Goal => {
             if m.t >= GOAL_SECONDS {
-                if m.golden { m.finish() } else { m.kick_off(NEXT_COUNT) }
+                if m.golden { m.finish() } else if m.clock <= 0.0 { m.time_up() } else { m.kick_off(NEXT_COUNT) }
                 return
             }
         }
@@ -116,11 +119,41 @@ pub fn Match.step(mut m: Match, a_bits: u32, b_bits: u32) {
     }
 
     m.resize()
+    if m.phase == Phase.Play { m.strikes() }
     let one = m.players[0]
     let two = m.players[1]
+    if live {
+        one.blink(a, m.ball, 0, mut two, m.pitch, mut m.events)
+        two.blink(b, m.ball, 1, mut one, m.pitch, mut m.events)
+    }
+    // A frightened player runs away from where the other is now.
+    if one.flee_t > 0.0 { one.away = if one.x >= two.x { 1.0 } else { -1.0 } }
+    if two.flee_t > 0.0 { two.away = if two.x > one.x { 1.0 } else { -1.0 } }
+    let was = [one, two]
     one.advance(a, 0, m.pitch, mut m.events)
     two.advance(b, 1, m.pitch, mut m.events)
+    if m.phase == Phase.Play {
+        // Each acts as they were before the other did, so that neither side has the first word.
+        let early = two
+        one.barge(mut two, mut m.events)
+        early.barge(mut one, mut m.events)
+        let late = two
+        one.scare(mut two, mut m.events)
+        late.scare(mut one, mut m.events)
+        two.again_t = late.again_t
+    }
     part(mut one, mut two, m.pitch, mut m.events)
+    if m.phase == Phase.Play {
+        let ball = m.ball
+        one.stomp(was[0], 0, mut m.ball, mut m.events)
+        two.stomp(was[1], 1, mut m.ball, mut m.events)
+        one.sweep(mut two, mut m.events)
+        two.sweep(mut one, mut m.events)
+        m.ball.drawn_to(one, 0)
+        m.ball.drawn_to(two, 1)
+        // No power moves a ball that is behind a gate.
+        if m.pitch.locked() { m.ball = ball }
+    }
     if m.phase != Phase.Ready { m.ball.fly(mut one, mut two, m.pitch, mut m.events) }
     m.players = [one, two]
     if m.phase == Phase.Play {
@@ -133,10 +166,13 @@ pub fn Match.step(mut m: Match, a_bits: u32, b_bits: u32) {
             m.events.add(.Goal, who, m.ball.x, m.ball.y, 1.0)
             m.powers.pickup = NO_PICKUP
             m.thaw()
+            m.end_own()
         } else {
             m.run_powers()
-            m.break_apart()
-            m.free_ball()
+            if !m.pitch.locked() {
+                m.break_apart()
+                m.free_ball()
+            }
         }
     }
 }
@@ -156,6 +192,7 @@ fn Match.finish(mut m: Match) {
     m.t = 0.0
     m.powers.pickup = NO_PICKUP
     m.thaw()
+    m.end_own()
     m.events.add(.FullTime, m.leader(), MIDDLE, DROP_Y, 1.0)
 }
 

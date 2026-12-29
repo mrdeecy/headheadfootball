@@ -26,6 +26,10 @@ pub struct Brain {
     /// The last power-up it noticed, and whether it wants that one.
     pub seen: u32
     pub keen: bool
+    /// How high a flyer wants its feet.
+    pub height: f32
+    /// It saw the rival's last wave coming and will jump over it.
+    pub wary: bool
 }
 
 @derive(Copy)
@@ -37,20 +41,25 @@ struct Skill {
     kick: f32
     jump: f32
     delay: f32
-    /// Chance of going after a power-up.
+    /// Chance of going after a power-up, and after a star.
     greed: f32
+    star: f32
+    /// Seconds before it notices that its left and right are swapped.
+    muddle: f32
+    /// Steps between its tugs at the wool.
+    wriggle: u32
 }
 
 fn skill(level: Level) -> Skill {
     match level {
-        .Easy => Skill { react: 0.30, blur: 95.0, kick: 0.50, jump: 0.35, delay: 0.11, greed: 0.40 },
-        .Normal => Skill { react: 0.16, blur: 42.0, kick: 0.80, jump: 0.70, delay: 0.05, greed: 0.70 },
-        .Hard => Skill { react: 0.07, blur: 10.0, kick: 1.0, jump: 0.95, delay: 0.0, greed: 0.95 },
+        .Easy => Skill { react: 0.30, blur: 95.0, kick: 0.50, jump: 0.35, delay: 0.11, greed: 0.40, star: 0.70, muddle: 2.0, wriggle: 80 },
+        .Normal => Skill { react: 0.16, blur: 42.0, kick: 0.80, jump: 0.70, delay: 0.05, greed: 0.70, star: 0.90, muddle: 1.3, wriggle: 36 },
+        .Hard => Skill { react: 0.07, blur: 10.0, kick: 1.0, jump: 0.95, delay: 0.0, greed: 0.95, star: 1.0, muddle: 0.8, wriggle: 16 },
     }
 }
 
 pub fn Brain.new(level: Level, seed: u64) -> Brain {
-    Brain { level, rng: seed, wait: 0.0, target: MIDDLE, jump: false, kick_in: -1.0, kick_rest: 0.0, seen: 0, keen: false }
+    Brain { level, rng: seed, wait: 0.0, target: MIDDLE, jump: false, kick_in: -1.0, kick_rest: 0.0, seen: 0, keen: false, height: GROUND, wary: false }
 }
 
 /// Where the ball will be after `t` seconds if nobody touches it.
@@ -91,21 +100,88 @@ pub fn Brain.think(mut ai: Brain, m: Match, who: u32) -> u32 {
     let foe = m.players[(1 - who).to_u64()]
     ai.wait -= STEP
     ai.kick_rest -= STEP
-    if ai.wait <= 0.0 { ai.look(m.ball, me, foe, m.powers) }
+    if ai.wait <= 0.0 { ai.look(m.ball, me, foe, m.powers, m.pitch) }
+    let k = skill(ai.level)
+    // A wave that has just set out is noticed or not.
+    if foe.wave_t == 0.0 {
+        let r = std.rand.Rng { state: ai.rng }
+        ai.wary = r.unit_f32() < k.jump * 0.4
+        ai.rng = r.state
+    }
     let bits: u32 = 0
-    if ai.kick_in >= 0.0 {
+    // A kick waits out the part of a beat in which it would be lost.
+    if ai.kick_in >= 0.0 && !me.dancing() {
         ai.kick_in -= STEP
         if ai.kick_in < 0.0 { bits = bits | BTN_KICK }
     }
+    if me.using(.Moon) {
+        // A short press at a time keeps a flyer at one height.
+        ai.jump = ai.height < GROUND - 60.0 && me.y + me.vy * 0.06 > ai.height
+    }
     if ai.jump { bits = bits | BTN_JUMP }
-    let off = ai.target - me.x
+    // No use running at a gate.
+    let keep = GATE_HOLD * m.pitch.gate[who.to_u64()]
+    let goal_to = if me.face > 0.0 { std.f32.max(ai.target, keep) } else { std.f32.min(ai.target, VIEW_W - keep) }
+    let off = goal_to - me.x
     // Brakes a little early instead of running past.
     let slack = 12.0 + me.vx.abs() * 0.03
     if off > slack { bits = bits | BTN_RIGHT } else if off < -slack { bits = bits | BTN_LEFT }
-    bits
+    // Over the rival who is stuck where they are, and under one who is in the air or running off.
+    if bits & BTN_KICK != 0 || me.kick_t >= 0.0 && me.kick_t <= KICK_END {
+        let ahead: u32 = if me.face > 0.0 { BTN_RIGHT } else { BTN_LEFT }
+        let under = foe.flee_t > 0.0 || foe.flung
+        let over = foe.dance_t > 0.0 || foe.small_t > 0.0 || foe.frozen_t > 0.0
+        if under {
+            bits = bits & ~(BTN_LEFT | BTN_RIGHT) | ahead
+        } else if over {
+            bits = bits & ~(BTN_LEFT | BTN_RIGHT) | (ahead ^ (BTN_LEFT | BTN_RIGHT))
+        }
+    }
+    if ai.wary && foe.wave_t >= 0.0 {
+        let far = (me.x - foe.wave_x).abs()
+        let gap = far - foe.wave_t * STOMP_SPEED
+        if far < STOMP_REACH && gap > 0.0 && gap < STOMP_SPEED * 0.16 { bits = bits | BTN_JUMP }
+    }
+    // Left and right in turn work the wool loose.
+    if me.tangled_t > 0.0 {
+        let n = (me.tied_t / STEP + 0.5).to_u32()
+        if n % k.wriggle == 0 {
+            let other = if held(bits, BTN_LEFT) { BTN_RIGHT } else if held(bits, BTN_RIGHT) { BTN_LEFT } else if n / k.wriggle % 2 == 0 { BTN_LEFT } else { BTN_RIGHT }
+            bits = bits & ~(BTN_LEFT | BTN_RIGHT) | other
+        }
+    }
+    let lost = MIX_SECONDS - k.muddle
+    if me.mixed_t > 0.0 && me.mixed_t < lost { crossed(bits) } else { bits }
 }
 
-fn Brain.look(mut ai: Brain, ball: Ball, me: Player, foe: Player, powers: Powers) {
+/// Makes use of the powers that need a decision of their own.
+fn Brain.play_own(mut ai: Brain, k: Skill, luck: f32, ball: Ball, me: Player, foe: Player) {
+    let f = me.face
+    let ahead = (ball.x - me.x) * f
+    if me.using(.Blink) && ai.kick_in < 0.0 && ai.kick_rest <= 0.0 && !me.can_reach(ball) && luck < k.kick + 0.4 {
+        // Behind the ball is a good place to be when the ball has got past one of them.
+        let passed = ahead < -40.0 || (ball.x - foe.x) * f > 0.0
+        if passed || ahead > 150.0 && ball.y > GROUND - 300.0 {
+            ai.kick_in = 0.0
+            ai.kick_rest = 0.6
+        }
+    }
+    if me.using(.Stomp) && me.grounded && foe.grounded && foe.holdable() && luck < k.jump {
+        if (foe.x - me.x).abs() < STOMP_REACH * 0.9 && !me.can_reach(ball) { ai.jump = true }
+    }
+    if me.using(.Moon) {
+        // Up to where the ball is going, a little below it, for a volley or a save.
+        let (sx, sy) = foresee(ball, 0.25)
+        let near = (sx - me.x) * f
+        ai.height = GROUND
+        if near > -120.0 && near < 420.0 && sy < GROUND - 140.0 {
+            ai.height = sy + 110.0
+            ai.target = sx - f * 46.0
+        }
+    }
+}
+
+fn Brain.look(mut ai: Brain, ball: Ball, me: Player, foe: Player, powers: Powers, pitch: Pitch) {
     let k = skill(ai.level)
     let r = std.rand.Rng { state: ai.rng }
     ai.wait = k.react * r.range_f32(0.75, 1.25)
@@ -119,6 +195,9 @@ fn Brain.look(mut ai: Brain, ball: Ball, me: Player, foe: Player, powers: Powers
     let own_goal = if f > 0.0 { GOAL_DEPTH } else { VIEW_W - GOAL_DEPTH }
     let depth = (ball.x - own_goal) * f
     let coming = -ball.vx * f
+    // Behind a shield there is nothing to defend.
+    let mine: u64 = if f > 0.0 { 0 } else { 1 }
+    let shut = pitch.shut[mine]
 
     // Stand just behind where the ball is going to be.
     let spot = lx + blur - f * (32.0 + ball.r)
@@ -128,21 +207,30 @@ fn Brain.look(mut ai: Brain, ball: Ball, me: Player, foe: Player, powers: Powers
     } else if depth > 950.0 && coming < 150.0 {
         // It is far upfield: hold a useful position, closer in for harder levels.
         spot = own_goal + f * (430.0 + (depth - 950.0) * 0.5)
-    } else if coming > 750.0 && depth > 420.0 {
+    } else if coming > 750.0 && depth > 420.0 && !shut {
         // A fast ball is on its way: drop back to meet it.
         spot = own_goal + f * 170.0
     }
+    // A rival who can do nothing is the moment to go for the ball, and for nothing else.
+    let pounce = (foe.helpless() || foe.dance_t > 0.0 || me.using(.Magnet)) && depth > 250.0
+    if pounce && now > -20.0 { spot = sx + blur - f * (32.0 + ball.r) }
     let fetch = false
     let k_up = powers.pickup
     if k_up.kind != Power.Nothing {
         if ai.seen != powers.serial {
             ai.seen = powers.serial
-            ai.keen = r.unit_f32() < k.greed
+            ai.keen = r.unit_f32() < if k_up.kind == Power.Star { k.star } else { k.greed }
         }
         // Only while its own goal is in no danger.
-        let safe = depth > 380.0 && coming < 450.0 && now > -20.0
-        fetch = ai.keen && safe && (k_up.x - me.x).abs() < 560.0
+        let safe = shut || (depth > 380.0 && coming < 450.0 && now > -20.0)
+        let range: f32 = if k_up.kind == Power.Star { 800.0 } else { 560.0 }
+        fetch = ai.keen && safe && !pounce && (k_up.x - me.x).abs() < range
         if fetch { spot = k_up.x }
+    }
+    // Under full steam, through the rival.
+    let apart = (foe.x - me.x).abs()
+    if me.using(.Steam) && !fetch && foe.ready() && apart < 900.0 && depth > 200.0 && coming < 800.0 {
+        spot = foe.x + (if foe.x > me.x { 170.0 } else { -170.0 })
     }
     ai.target = std.f32.clamp(spot, 70.0, VIEW_W - 70.0)
 
@@ -150,22 +238,30 @@ fn Brain.look(mut ai: Brain, ball: Ball, me: Player, foe: Player, powers: Powers
     ai.jump = false
     if r.unit_f32() < k.jump && me.grounded {
         let rise = me.y - sy
-        let chance_up = rise > 205.0 && rise < 390.0 && soon > -40.0 && soon < 105.0 && ball.vy > -500.0
-        let save = coming > 420.0 && rise > 190.0 && rise < 420.0 && soon > -60.0 && soon < 150.0
+        // A small player reaches less high, and one with springs higher.
+        let less = (1.0 - me.size) * 180.0
+        let more: f32 = if me.spring_t > 0.0 { 110.0 } else { 0.0 }
+        let chance_up = rise > 205.0 - less && rise < 390.0 - less + more && soon > -40.0 && soon < 105.0 && ball.vy > -500.0
+        let save = coming > 420.0 && rise > 190.0 - less && rise < 420.0 - less + more && soon > -60.0 && soon < 150.0
         let over = now < 0.0 && now > -95.0 && above < 80.0 && (foe.x - me.x).abs() > 130.0
         let hurdle = now > 60.0 && (foe.x - me.x) * f > 0.0 && (foe.x - me.x) * f < 120.0 && above > 170.0
         ai.jump = chance_up || save || over || hurdle
         // A power-up too high for a standing head.
-        if fetch && (k_up.x - me.x).abs() < 80.0 && me.y - HEAD_UP - k_up.y > 60.0 { ai.jump = true }
+        if fetch && (k_up.x - me.x).abs() < 80.0 && me.head_y() - k_up.y > 60.0 { ai.jump = true }
     } else if !me.grounded && me.vy < 0.0 {
         ai.jump = true
     }
+    if me.own != Power.Nothing { ai.play_own(k, r.unit_f32(), ball, me, foe) }
+    // Over the rival coming under steam, and over a cannonball.
+    if me.grounded && foe.using(.Steam) && apart < 260.0 && r.unit_f32() < k.jump * 0.2 { ai.jump = true }
+    let shot = ball.shell_t > 0.0 && ball.by == (if f > 0.0 { 1 } else { 0 })
+    if me.grounded && shot && now > 0.0 && now < 600.0 && ball.y > me.y - 160.0 && r.unit_f32() < k.jump { ai.jump = true }
 
     let (kx, ky) = foresee(ball, k.delay + 0.08)
     let reach = (kx - (me.x + me.vx * (k.delay + 0.08))) * f + blur * 0.25
     let low = me.y - ky
-    if ai.kick_in < 0.0 && ai.kick_rest <= 0.0 && reach > 22.0 && reach < 78.0 + ball.r && low < 128.0 && low > -20.0 {
-        if r.unit_f32() < k.kick {
+    if ai.kick_in < 0.0 && ai.kick_rest <= 0.0 && reach > 22.0 && reach < 78.0 * me.size + ball.r && low < 128.0 && low > -20.0 {
+        if r.unit_f32() < if foe.helpless() || me.using(.Gate) { 1.0 } else { k.kick } {
             ai.kick_in = k.delay * r.range_f32(0.6, 1.4)
             ai.kick_rest = 0.3
         }

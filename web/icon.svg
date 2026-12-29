@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<!-- Rusty, for the browser's tab. Few and big shapes, because it is mostly seen 16 pixels wide. -->
+<defs>
+<linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFA63C"/><stop offset="1" stop-color="#F2701D"/></linearGradient>
+<path id="o" d="M9 44Q3 34 7 28L2.5 15Q9 15 14 18L14 6Q21 8 25 13Q28 6 34 2.5Q39 7 40 13Q45 7 52 5.5Q50 12 51 18Q56 15 61.5 15L57 28Q61 34 55 44C52 55 43 61 32 61S12 55 9 44Z"/>
+</defs>
+<use href="#o" fill="none" stroke="#FFF3DC" stroke-width="6" stroke-linejoin="round"/>
+<use href="#o" fill="url(#h)" stroke="#2B1A3F" stroke-width="3" stroke-linejoin="round"/>
+<path d="M10 34Q21 34 28 27Q38 33 46 26Q48 32 54 34C56 49 46 59.5 32 59.5S8 49 10 34Z" fill="#FFCFA3"/>
+<ellipse cx="21.5" cy="41" rx="9.5" ry="9.5" fill="#fff"/><ellipse cx="42.5" cy="41" rx="9.5" ry="9.5" fill="#fff"/>
+<circle cx="24" cy="42" r="5.5" fill="#2B1A3F"/><circle cx="45" cy="42" r="5.5" fill="#2B1A3F"/>
+<circle cx="26" cy="39.5" r="1.8" fill="#fff"/><circle cx="47" cy="39.5" r="1.8" fill="#fff"/>
+<path d="M25 52.5H40Q38 58 32.5 58T25 52.5Z" fill="#8E1F3D"/>
+</svg>

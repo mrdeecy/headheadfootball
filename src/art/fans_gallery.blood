@@ -1,0 +1,59 @@
+/// Sheets for looking at the fans.
+namespace thfc
+
+/// Sheet 70: the stands of character `who` against the next one, close up, in all four moods.
+fn draw_fans_sheet(mut p: Pen, t: f32) {
+    let who = t.to_u32() % CAST
+    for i in 0..4 {
+        let col = i % 2
+        let row = i / 2
+        p.save()
+        p.begin()
+        p.rect(col.to_f32() * 800.0, row.to_f32() * 450.0, 800.0, 450.0)
+        p.clip()
+        p.shift(col.to_f32() * 800.0, row.to_f32() * 450.0)
+        p.zoom(1.6, 1.6)
+        p.shift(-130.0, -380.0)
+        draw_layer(mut p, 0, LAYER_BACK)
+        draw_crowd(mut p, 0, [who, (who + 1) % CAST], feel_from(i.to_u32()))
+        front_rail(mut p, 0)
+        p.restore()
+    }
+}
+
+/// Sheet 71: a whole stadium with a match in it. `t` is the stadium plus ten times the mood: the
+/// left side's mood is the one named, and the right side's answers it.
+fn draw_fans_scene(mut p: Pen, t: f32) {
+    let n = t.to_u32()
+    let stage = n % 10 % STAGES
+    let mood = feel_from(n / 10 % 4)
+    let other: Feel = match mood { .Cheer => .Sad, .Sad => .Cheer, _ => mood }
+    let cast: [u32; 2] = [(stage * 2 + n / 100) % CAST, (stage * 2 + n / 100 + 1) % CAST]
+    draw_layer(mut p, stage, LAYER_SKY)
+    draw_layer(mut p, stage, LAYER_BACK)
+    for half in 0..2 {
+        for side in 0..2 {
+            let id = fans_id(cast, stage, side.to_u32(), half.to_u32(), if side == 0 { mood } else { other })
+            draw_fans_picture(mut p, id)
+        }
+    }
+    draw_layer(mut p, stage, LAYER_PITCH)
+    for i in 0..2 { draw_goal_back(mut p, i.to_u32(), GOAL_H, 0.0, 600.0) }
+    for i in 0..2 {
+        let who = cast[i]
+        let r = Rig.new(3)
+        let b = Player.new(0.0, 1.0, EVEN)
+        for _ in 0..30 { r.advance(b, 300.0, -100.0, 0.016) }
+        p.save()
+        p.shift(500.0 + i.to_f32() * 600.0, GROUND)
+        p.zoom(1.0 - i.to_f32() * 2.0, 1.0)
+        b.y = 0.0
+        draw_player(mut p, who, if i == 0 { star(who).kit } else { visiting_kit(cast[0], who) }, r, b)
+        p.restore()
+    }
+    p.save()
+    p.shift(MIDDLE, 560.0)
+    draw_ball(mut p, CLASSIC_BALL, 1.0)
+    p.restore()
+    for i in 0..2 { draw_goal_front(mut p, i.to_u32(), GOAL_H, 0.0, 600.0) }
+}

@@ -1,0 +1,260 @@
+/// Playing with fingers on a screen: what each finger is doing, and which buttons that holds.
+namespace thfc
+
+@repr(u32)
+@derive(Copy, Eq, Show)
+pub enum Contact { Down, Move, Up, Lost }
+
+/// What a finger can land on. Only the first two are play.
+@repr(u32)
+@derive(Copy, Eq, Show)
+pub enum Ground {
+    /// The pitch, with the left, up and right buttons on it.
+    Buttons
+    /// The pitch, where any finger can swipe.
+    Swipe
+    Menu
+}
+
+/// Something a finger did, in the order it happened.
+@repr(C)
+@derive(Copy)
+pub struct Move {
+    pub what: Contact
+    pub id: u32
+    pub x: f32
+    pub y: f32
+}
+
+pub const NO_MOVE: Move = Move { what: .Lost, id: 0, x: 0.0, y: 0.0 }
+/// The most the page hands over for one picture.
+pub const MOVES: u64 = 16
+
+@repr(u32)
+@derive(Copy, Eq, Show)
+enum Role {
+    Free
+    /// Touched something else, such as a menu, so it does nothing until it lifts.
+    Idle
+    /// On the left, up and right buttons.
+    Pad
+    /// Anywhere, in the swipe style: a tap until it moves.
+    Swipe
+}
+
+@repr(C)
+@derive(Copy)
+struct Finger {
+    role: Role
+    id: u32
+    x: f32
+    y: f32
+    /// Where the next swipe is measured from.
+    from_x: f32
+    from_y: f32
+    /// -1 runs left, 1 runs right.
+    way: f32
+    up: bool
+    /// Nothing more to do when it lifts: it has swiped or kicked.
+    spent: bool
+}
+
+const NO_FINGER: Finger = Finger { role: .Free, id: 0, x: 0.0, y: 0.0, from_x: 0.0, from_y: 0.0, way: 0.0, up: false, spent: false }
+const FINGERS: u64 = 5
+
+@repr(C)
+@derive(Copy)
+pub struct Touch {
+    fingers: [Finger; 5]
+    /// A kick asked for since the last picture.
+    kick: bool
+    /// A jump asked for, even if the finger has already lifted.
+    hop: bool
+}
+
+pub const NO_TOUCH: Touch = Touch { fingers: [NO_FINGER; 5], kick: false, hop: false }
+
+// The buttons stand in the bottom left corner of the window; `side` moves them out with it.
+pub const PAD_R: f32 = 100.0
+const PAD_REACH: f32 = 30.0
+const PAD_LEFT: f32 = 118.0
+const PAD_UP: f32 = 283.0
+const PAD_RIGHT: f32 = 448.0
+const PAD_Y: f32 = 786.0
+const PAD_UP_Y: f32 = 650.0
+/// A thumb sliding along below this goes from left to right without touching the up button.
+const PAD_UNDER: f32 = 750.0
+
+/// The middle of the left (0), up (1) and right (2) buttons.
+pub fn pad_at(i: u32, side: f32) -> (f32, f32) {
+    match i {
+        0 => (PAD_LEFT - side, PAD_Y),
+        1 => (PAD_UP - side, PAD_UP_Y),
+        _ => (PAD_RIGHT - side, PAD_Y),
+    }
+}
+
+/// The nearest button to a point, and how far away its middle is.
+fn pad_near(x: f32, y: f32, side: f32) -> (u32, f32) {
+    let best: u32 = 0
+    let least: f32 = 99999.0
+    for i in 0..3 {
+        let (bx, by) = pad_at(i.to_u32(), side)
+        let d = std.f32.hypot(x - bx, y - by)
+        if d < least {
+            best = i.to_u32()
+            least = d
+        }
+    }
+    (best, least)
+}
+
+// How far a finger goes before it is a swipe and not a tap.
+const SWIPE_SIDE: f32 = 34.0
+const SWIPE_BACK: f32 = 42.0
+const SWIPE_UP: f32 = 44.0
+const SWIPE_DOWN: f32 = 26.0
+
+/// Every finger on the screen stops counting until it lifts: a menu has opened, or a match begins.
+pub fn Touch.let_go(mut t: Touch) {
+    for i in 0..FINGERS { if t.fingers[i].role != Role.Free { t.fingers[i].role = .Idle } }
+    t.kick = false
+    t.hop = false
+}
+
+fn Touch.find(t: Touch, id: u32) -> u64 {
+    for i in 0..FINGERS { if t.fingers[i].role != Role.Free && t.fingers[i].id == id { return i } }
+    FINGERS
+}
+
+/// Is a finger other than `i` already playing?
+fn Touch.company(t: Touch, i: u64) -> bool {
+    for k in 0..FINGERS { if k != i && t.fingers[k].role == Role.Swipe { return true } }
+    false
+}
+
+/// Takes in one thing a finger did.
+pub fn Touch.take(mut t: Touch, m: Move, on: Ground, side: f32) {
+    let i = t.find(m.id)
+    if m.what == Contact.Down {
+        if i == FINGERS {
+            for k in 0..FINGERS { if i == FINGERS && t.fingers[k].role == Role.Free { i = k } }
+            if i == FINGERS { return }
+        }
+        let f = Finger { id: m.id, x: m.x, y: m.y, from_x: m.x, from_y: m.y, ..NO_FINGER }
+        match on {
+            .Menu => { f.role = .Idle }
+            .Swipe => {
+                f.role = .Swipe
+                // With another finger down this one can only be a tap or a swipe of its own, so kick now.
+                if t.company(i) {
+                    t.kick = true
+                    f.spent = true
+                }
+            }
+            .Buttons => {
+                let (near, d) = pad_near(m.x, m.y, side)
+                if d < PAD_R + PAD_REACH {
+                    f.role = .Pad
+                    f.press(near)
+                    if f.up { t.hop = true }
+                } else {
+                    f.role = .Idle
+                    t.kick = true
+                }
+            }
+        }
+        t.fingers[i] = f
+        return
+    }
+    if i == FINGERS { return }
+    let f = t.fingers[i]
+    if m.what == Contact.Lost {
+        f.role = .Free
+    } else {
+        f.x = m.x
+        f.y = m.y
+        let was = f.up
+        match f.role {
+            .Pad => {
+                let (near, _) = pad_near(m.x, m.y, side)
+                // Low down, the up button is out of the way.
+                if near == 1 && !f.up && m.y > PAD_UNDER { near = if m.x < PAD_UP - side { 0 } else { 2 } }
+                f.press(near)
+            }
+            .Swipe => f.drag(),
+            _ => {}
+        }
+        if f.up && !was { t.hop = true }
+        if m.what == Contact.Up {
+            if f.role == Role.Swipe && !f.spent { t.kick = true }
+            f.role = .Free
+        }
+    }
+    t.fingers[i] = f
+}
+
+/// The thumb is on this button. Going from left or right up to jump keeps running.
+fn Finger.press(mut f: Finger, button: u32) {
+    f.up = button == 1
+    if button == 0 { f.way = -1.0 }
+    if button == 2 { f.way = 1.0 }
+}
+
+/// Turns the path of a finger into running and jumping.
+fn Finger.drag(mut f: Finger) {
+    let dx = f.x - f.from_x
+    let dy = f.y - f.from_y
+    if f.way == 0.0 {
+        // Mostly sideways, so that a crooked swipe up does not also run.
+        if dx.abs() > SWIPE_SIDE && dx.abs() > dy.abs() * 0.6 {
+            f.way = std.f32.signum(dx)
+            f.from_x = f.x
+            f.spent = true
+        }
+    } else if dx * f.way > 0.0 {
+        // The furthest point so far; coming back from there turns round.
+        f.from_x = f.x
+    } else if dx.abs() > SWIPE_BACK {
+        f.way = -f.way
+        f.from_x = f.x
+    }
+    if f.up {
+        if dy < 0.0 { f.from_y = f.y }
+        if dy > SWIPE_DOWN {
+            f.up = false
+            f.from_y = f.y
+        }
+    } else if dy > 0.0 {
+        f.from_y = f.y
+    } else if -dy > SWIPE_UP {
+        f.up = true
+        f.from_y = f.y
+        f.spent = true
+    }
+}
+
+/// The buttons held now, as the keyboard would hold them. Ask once for each picture.
+pub fn Touch.buttons(mut t: Touch, dt: f32) -> u32 {
+    let way: f32 = 0.0
+    let up = t.hop
+    for i in 0..FINGERS {
+        let f = t.fingers[i]
+        if f.role != Role.Pad && f.role != Role.Swipe { continue }
+        if f.way != 0.0 { way = f.way }
+        if f.up {
+            up = true
+        } else {
+            // Only a quick move up is a jump; a thumb that drifts up as it runs is not.
+            t.fingers[i].from_y += (f.y - f.from_y) * std.f32.min(dt * 6.0, 1.0)
+        }
+    }
+    let bits: u32 = 0
+    if way < 0.0 { bits += BTN_LEFT }
+    if way > 0.0 { bits += BTN_RIGHT }
+    if up { bits += BTN_JUMP }
+    if t.kick { bits += BTN_KICK }
+    t.kick = false
+    t.hop = false
+    bits
+}

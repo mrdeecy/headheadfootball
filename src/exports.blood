@@ -16,16 +16,44 @@ pub fn thfc_sound_render(id: u32, mut out: [f32]) -> u32 {
     (n / 2).to_u32()
 }
 
+@export("thfc_track_count")
+pub fn thfc_track_count() -> u32 { TRACKS }
+
+@export("thfc_track_frames")
+pub fn thfc_track_frames(id: u32) -> u32 { track_frames(id).to_u32() }
+
+/// Writes a piece of music the way `thfc_sound_render` writes a sound.
+@export("thfc_track_render")
+pub fn thfc_track_render(id: u32, mut out: [f32]) -> u32 {
+    let b = render_track(id)
+    let n = std.num.min(b.samples.len(), out.len)
+    for i in 0..n { out[i] = b.samples[i] }
+    (n / 2).to_u32()
+}
+
 /// Plays a whole match between two computer players, for tuning. Writes the left score, the right
 /// score, seconds of play, kicks, headers, posts, times the ball had to be freed, and the share of
 /// the time the ball spent in the left half, then the power-ups each side took, how many of them the
-/// ball took, and how many bubbles there were.
+/// ball took, how many bubbles there were, and how many stars each side won.
 @export("thfc_rehearse")
 pub fn thfc_rehearse(seed: u32, a: u32, b: u32, powers: bool, mut out: [f32]) -> u32 {
-    let m = Match.new(seed.to_u64(), EVEN, EVEN, powers)
-    let ba = Brain.new(level_from(a), seed.to_u64() * 3 + 1)
-    let bb = Brain.new(level_from(b), seed.to_u64() * 5 + 2)
-    let tally: [f32; 12] = [0.0; 12]
+    rehearse(Match.new(seed.to_u64(), EVEN, EVEN, powers), seed, level_from(a), level_from(b), mut out)
+}
+
+/// The same with two of the thirteen players. `gifts`: 0 no power-ups, 1 the shared ones, 2 also the
+/// power that only they have.
+@export("thfc_rehearse_cast")
+pub fn thfc_rehearse_cast(seed: u32, a: u32, b: u32, level: u32, gifts: u32, mut out: [f32]) -> u32 {
+    let m = Match.new(seed.to_u64(), star(a).stats, star(b).stats, gifts > 0)
+    if gifts > 1 { m.powers.own = [star(a).power, star(b).power] }
+    rehearse(m, seed, level_from(level), level_from(level), mut out)
+}
+
+fn rehearse(start: Match, seed: u32, a: Level, b: Level, mut out: [f32]) -> u32 {
+    let m = start
+    let ba = Brain.new(a, seed.to_u64() * 3 + 1)
+    let bb = Brain.new(b, seed.to_u64() * 5 + 2)
+    let tally: [f32; 14] = [0.0; 14]
     let steps: u32 = 0
     let left: u32 = 0
     while m.phase != Phase.Over && steps < 72000 {
@@ -39,6 +67,7 @@ pub fn thfc_rehearse(seed: u32, a: u32, b: u32, powers: bool, mut out: [f32]) ->
                 .Take => {
                     tally[8 + e.who.to_u64()] += 1.0
                     if m.powers.by_ball { tally[10] += 1.0 }
+                    if m.powers.taken == m.powers.own[e.who.to_u64()] { tally[12 + e.who.to_u64()] += 1.0 }
                 }
                 .Appear => { tally[11] += 1.0 }
                 .Pop => { tally[6] += 1.0 }
@@ -53,8 +82,69 @@ pub fn thfc_rehearse(seed: u32, a: u32, b: u32, powers: bool, mut out: [f32]) ->
     tally[1] = m.score[1].to_f32()
     tally[2] = steps.to_f32() * STEP
     tally[7] = left.to_f32() / steps.to_f32()
-    for i in 0..std.num.min(out.len, 12) { out[i] = tally[i] }
+    for i in 0..std.num.min(out.len, 14) { out[i] = tally[i] }
     steps
+}
+
+/// What a star is worth, in a match of two of the players with their own powers. At each star won,
+/// the next eight seconds are played three times from that moment: with the star, with nothing in its
+/// place, and with Freeze instead. For each side `out` gets the stars won, then for each of the three
+/// how often the winner and how often the rival scored first, then how often the star reached the
+/// rival; after both sides comes the score.
+@export("thfc_star_worth")
+pub fn thfc_star_worth(seed: u32, a: u32, b: u32, level: u32, mut out: [f32]) -> u32 {
+    let m = Match.new(seed.to_u64(), star(a).stats, star(b).stats, true)
+    m.powers.own = [star(a).power, star(b).power]
+    let ba = Brain.new(level_from(level), seed.to_u64() * 3 + 1)
+    let bb = Brain.new(level_from(level), seed.to_u64() * 5 + 2)
+    let tally: [f32; 18] = [0.0; 18]
+    let steps: u32 = 0
+    while m.phase != Phase.Over && steps < 72000 {
+        let before = m
+        let (a0, b0) = (ba, bb)
+        m.step(ba.think(m, 0), bb.think(m, 1))
+        for i in 0..m.events.count.to_u64() {
+            let e = m.events.list[i]
+            if e.what == Happen.Take && before.powers.pickup.kind == Power.Star {
+                for way in 0..3 { replay(before, a0, b0, e.who, way.to_u32(), mut tally) }
+            }
+        }
+        m.events.clear()
+        steps += 1
+    }
+    tally[16] = m.score[0].to_f32()
+    tally[17] = m.score[1].to_f32()
+    for i in 0..std.num.min(out.len, 18) { out[i] = tally[i] }
+    steps
+}
+
+/// One of the three: 0 as it was, 1 with nothing for the star, 2 with Freeze for it.
+fn replay(start: Match, a: Brain, b: Brain, who: u32, way: u32, mut tally: [f32; 18]) {
+    let (m, ba, bb) = (start, a, b)
+    let i = who.to_u64()
+    let own = m.powers.own[i]
+    if way == 1 { m.powers.own[i] = .Nothing }
+    if way == 2 { m.powers.pickup.kind = .Freeze }
+    let reached = false
+    for n in 0..960 {
+        m.step(ba.think(m, 0), bb.think(m, 1))
+        if n == 0 { m.powers.own[i] = own }
+        for j in 0..m.events.count.to_u64() {
+            let e = m.events.list[j]
+            if e.what == Happen.Struck && e.who != who { reached = true }
+        }
+        m.events.clear()
+        if m.phase != Phase.Play { break }
+    }
+    let base = i * 8
+    if m.phase == Phase.Goal {
+        let side: u64 = if m.scorer == who { 0 } else { 1 }
+        tally[base + 1 + way.to_u64() * 2 + side] += 1.0
+    }
+    if way == 0 {
+        tally[base] += 1.0
+        if reached { tally[base + 7] += 1.0 }
+    }
 }
 
 pub fn level_from(n: u32) -> Level {
@@ -84,12 +174,18 @@ pub fn thfc_game_size() -> u32 { std.mem.size_of<Game>().to_u32() }
 pub fn thfc_game_new(mut g: Game, seed: u32, prefs: u32) { g = Game.new(seed, prefs) }
 
 /// Runs one frame and writes its drawing commands. Returns how many numbers it wrote.
-/// `mouse` holds x, y, whether it moved, whether it was pressed, and how much of the scenery shows
-/// past each side of the pitch.
+/// `mouse` holds x, y, whether it moved, whether it was pressed, how much of the scenery shows past
+/// each side of the pitch, whether fingers are in use, and how many things they did. Each of those
+/// follows as four numbers: what (as `Contact`), which finger, x and y.
 @export("thfc_frame")
 pub fn thfc_frame(mut g: Game, dt: f32, held1: u32, held2: u32, taps: u32, mouse: [f32], mut out: [f32]) -> u32 {
     let p = Pen.new()
-    let input = Input { held: [held1, held2], taps, x: mouse[0], y: mouse[1], moved: mouse[2] > 0.5, click: mouse[3] > 0.5, side: mouse[4] }
+    let input = Input { held: [held1, held2], taps, x: mouse[0], y: mouse[1], moved: mouse[2] > 0.5, click: mouse[3] > 0.5, side: mouse[4], touch: mouse[5] > 0.5, ..NO_INPUT }
+    for i in 0..std.num.min(mouse[6].to_u64(), MOVES) {
+        let what: Contact = match mouse[7 + i * 4].to_u32() { 0 => .Down, 1 => .Move, 2 => .Up, _ => .Lost }
+        input.moves[i] = Move { what, id: mouse[8 + i * 4].to_u32(), x: mouse[9 + i * 4], y: mouse[10 + i * 4] }
+        input.move_count += 1
+    }
     g.frame(mut p, dt, input)
     pour(p, mut out)
 }
@@ -98,13 +194,14 @@ pub fn thfc_frame(mut g: Game, dt: f32, held1: u32, held2: u32, taps: u32, mouse
 @export("thfc_state")
 pub fn thfc_state(g: Game) -> u32 { g.state() }
 
-/// Hands over the sounds to start: the music and crowd levels, then id, gain, pan and rate for each.
+/// Hands over the sounds to start: the music, crowd and goal clip levels, then id, gain, pan and rate for each.
 @export("thfc_cues")
 pub fn thfc_cues(mut g: Game, mut out: [f32]) -> u32 {
-    let (music, crowd) = g.levels()
+    let (music, crowd, clip) = g.levels()
     out[0] = music
     out[1] = crowd
-    let n: u64 = 2
+    out[2] = clip
+    let n: u64 = 3
     for i in 0..g.cue_count.to_u64() {
         let c = g.cues[i]
         out[n] = c.id.to_f32()
@@ -117,14 +214,28 @@ pub fn thfc_cues(mut g: Game, mut out: [f32]) -> u32 {
     n.to_u32()
 }
 
+/// Writes the piece of music to play now, then the ones to have ready, the soonest first. Returns
+/// how many numbers it wrote.
+@export("thfc_music")
+pub fn thfc_music(g: Game, mut out: [f32]) -> u32 {
+    let now = g.track()
+    let list: [u32; 6] = if g.demo {
+        [now, now, g.music.next[0], now, now, now]
+    } else {
+        [now, now, g.music.now[1], g.music.now[2], g.music.next[0], 0]
+    }
+    for i in 0..6 { out[i] = list[i].to_f32() }
+    6
+}
+
 /// How much closer the camera is in a window that shows `side` more at each side.
 @export("thfc_near")
 pub fn thfc_near(side: f32) -> f32 { near_for(side) }
 
-/// Draws one still layer; `id` is the stadium times seven plus the layer.
+/// Draws one still picture; `id` is the stadium times `LAYERS` plus the layer, or from `FANS_FIRST` a group of fans.
 @export("thfc_layer")
 pub fn thfc_layer(id: u32, mut out: [f32]) -> u32 {
     let p = Pen.new()
-    draw_layer(mut p, id / LAYERS, id % LAYERS)
+    if id >= FANS_FIRST { draw_fans_picture(mut p, id) } else { draw_layer(mut p, id / LAYERS, id % LAYERS) }
     pour(p, mut out)
 }

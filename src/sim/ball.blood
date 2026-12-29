@@ -22,6 +22,8 @@ pub struct Ball {
     pub trapped_t: f32
     /// Who touched it last, or 2 for nobody yet.
     pub by: u32
+    /// Seconds left of flying like a cannonball.
+    pub shell_t: f32
 }
 
 const BALL_GRAVITY: f32 = 1500.0
@@ -32,7 +34,7 @@ const SUBSTEPS: u64 = 3
 const SHOT: f32 = 1330.0
 
 pub fn Ball.new(x: f32, y: f32) -> Ball {
-    Ball { x, y, r: BALL_R, vx: 0.0, vy: 0.0, px: x, py: y, angle: 0.0, spin: 0.0, rest_x: x, rest_y: y, rest_t: 0.0, trapped_t: 0.0, by: 2 }
+    Ball { x, y, r: BALL_R, vx: 0.0, vy: 0.0, px: x, py: y, angle: 0.0, spin: 0.0, rest_x: x, rest_y: y, rest_t: 0.0, trapped_t: 0.0, by: 2, shell_t: 0.0 }
 }
 
 pub fn Ball.speed(ball: Ball) -> f32 { std.f32.hypot(ball.vx, ball.vy) }
@@ -49,9 +51,9 @@ pub fn Ball.in_goal(ball: Ball, pitch: Pitch) -> Option<u32> {
 
 /// Held between two players who are pressed together, under their heads, where it cannot get out.
 pub fn Ball.trapped(ball: Ball, a: Player, b: Player) -> bool {
-    let low = ball.y > a.y - HEAD_UP && ball.y > b.y - HEAD_UP
+    let low = ball.y > a.head_y() && ball.y > b.head_y()
     let between = (ball.x - a.x) * (ball.x - b.x) < 0.0
-    low && between && (a.x - b.x).abs() < 2.0 * (BODY_R + ball.r) + 3.0
+    low && between && (a.x - b.x).abs() < BODY_R * (a.size + b.size) + 2.0 * ball.r + 3.0
 }
 
 /// One step of flight, in smaller slices so that nothing is ever skipped over.
@@ -60,35 +62,52 @@ pub fn Ball.fly(mut ball: Ball, mut a: Player, mut b: Player, pitch: Pitch, mut 
     ball.py = ball.y
     let dt = STEP / SUBSTEPS.to_f32()
     let keep = 1.0 - DRAG * dt
+    ball.carry_on()
+    let side = end_of(ball.x)
+    let lock_t = pitch.lock_t[side.to_u64()]
+    let hot_a = b.using(.HotBall) && a.holdable()
+    let hot_b = a.using(.HotBall) && b.holdable()
     for _ in 0..SUBSTEPS {
         let ax = -CURVE * ball.spin * ball.vy
         let ay = BALL_GRAVITY + CURVE * ball.spin * ball.vx
         ball.vx = (ball.vx + ax * dt) * keep
         ball.vy = (ball.vy + ay * dt) * keep
         ball.spin *= 1.0 - 0.35 * dt
+        if lock_t > 0.0 { ball.drawn_in(pitch, side, lock_t, dt) }
         ball.cap()
         ball.x += ball.vx * dt
         ball.y += ball.vy * dt
         ball.angle = std.f32.rem_euclid(ball.angle + ball.spin * dt, std.f32.TAU)
-        let na = ball.meet(mut a, 0, mut ev)
-        let nb = ball.meet(mut b, 1, mut ev)
-        if na != 0.0 { ball.by = 0 }
-        if nb != 0.0 { ball.by = 1 }
+        if lock_t > 0.0 {
+            ball.meet_gate(side, mut ev)
+            if side == 1 { ball.helped_in(mut a, 0, mut ev) } else { ball.helped_in(mut b, 1, mut ev) }
+            ball.meet_bar(pitch, mut ev)
+            ball.meet_walls(pitch, mut ev)
+            continue
+        }
+        let na = ball.meet(mut a, 0, hot_a, mut ev)
+        let nb = ball.meet(mut b, 1, hot_b, mut ev)
+        if na != 0.0 { ball.touched(0) }
+        if nb != 0.0 { ball.touched(1) }
         if na * nb < -0.2 {
             // Pinched between two players: it squirts out of the top.
             ball.vy = std.f32.min(ball.vy, -720.0)
             ball.y -= 4.0
         }
         ball.meet_bar(pitch, mut ev)
+        ball.meet_shield(pitch, mut ev)
         ball.meet_walls(pitch, mut ev)
     }
+    a.cool(b)
+    b.cool(a)
 }
 
 fn Ball.cap(mut ball: Ball) {
     let v = ball.speed()
-    if v > TOP_SPEED {
-        ball.vx *= TOP_SPEED / v
-        ball.vy *= TOP_SPEED / v
+    let top = ball.limit()
+    if v > top {
+        ball.vx *= top / v
+        ball.vy *= top / v
     }
     ball.spin = std.f32.clamp(ball.spin, -34.0, 34.0)
 }
@@ -159,20 +178,50 @@ fn Ball.meet_bar(mut ball: Ball, pitch: Pitch, mut ev: Events) {
     if ny < -0.7 && ball.vx.abs() < 90.0 { ball.vx += if left { 3.0 } else { -3.0 } }
 }
 
-/// Foot, then head, then body. Returns the sideways direction the player pushed the ball.
-fn Ball.meet(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f32 {
+/// A shield fills the mouth of a goal from the ground to the bar. It stops only the ball.
+fn Ball.meet_shield(mut ball: Ball, pitch: Pitch, mut ev: Events) {
+    let side = end_of(ball.x)
+    if !pitch.shut[side.to_u64()] || ball.y < pitch.bar_y(side, GOAL_DEPTH) { return }
+    let left = side == 0
+    let near = if left { ball.x } else { VIEW_W - ball.x }
+    // Level with the front of the bar, so the ball slides from one to the other.
+    let face = GOAL_DEPTH + BAR_R + ball.r
+    if near >= face { return }
+    ball.x = if left { face } else { VIEW_W - face }
+    let inward: f32 = if left { 1.0 } else { -1.0 }
+    let into = -ball.vx * inward
+    if into > 0.0 {
+        ball.vx = inward * into * 0.86
+        ball.spin *= -0.4
+        if into > 120.0 { ev.add(.Shield, side, ball.x - inward * ball.r, ball.y, into / 1300.0) }
+    }
+}
+
+/// Foot, then head, then body. Returns the sideways direction the player pushed the ball. A ball
+/// that is `hot` for this player cannot be played at all.
+fn Ball.meet(mut ball: Ball, mut p: Player, who: u32, hot: bool, mut ev: Events) -> f32 {
+    if hot {
+        ball.scorch(mut p, who, mut ev)
+        return 0.0
+    }
+    if p.carried() { return 0.0 }
+    let vx = ball.vx
+    let vy = ball.vy
     if p.striking() && !p.kick_spent { ball.meet_foot(mut p, who, mut ev) }
     let head = ball.meet_head(mut p, who, mut ev)
-    let body = ball.meet_body(mut p)
-    if head != 0.0 { head } else { body }
+    let body = ball.meet_body(mut p, who, mut ev)
+    let side = if head != 0.0 { head } else { body }
+    if side != 0.0 && ball.shell_t > 0.0 && ball.by != who { ball.smash(mut p, who, vx, vy, mut ev) }
+    side
 }
 
 fn Ball.meet_foot(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) {
     let (fx, fy) = p.foot()
     let ahead = (ball.x - p.x) * p.face
     let d = std.f32.hypot(ball.x - fx, ball.y - fy)
-    if d > ball.r + FOOT_R + 14.0 || ahead < -12.0 { return }
+    if d > ball.r + (FOOT_R + 14.0) * p.size || ahead < -12.0 { return }
     p.kick_spent = true
+    p.body_rest = BODY_REST
     ball.by = who
     let u = std.f32.clamp(p.swing(), 0.0, 1.0)
     // The sweet spot is the middle of the swing.
@@ -183,20 +232,25 @@ fn Ball.meet_foot(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) {
     loft -= high * 0.42
     if held(p.last, if p.face > 0.0 { BTN_RIGHT } else { BTN_LEFT }) { loft -= 0.12 }
     if held(p.last, if p.face > 0.0 { BTN_LEFT } else { BTN_RIGHT }) { loft += 0.26 }
-    let force = SHOT * p.stats.power * (0.72 + 0.4 * clean)
+    // A cannonball flies low and flat.
+    if p.using(.Cannon) { loft = CANNON_LOFT }
+    // Small legs kick less hard.
+    let force = SHOT * p.stats.power * (0.72 + 0.4 * clean) * (1.0 - 0.4 * (1.0 - p.size)) * p.might()
+    if p.using(.Moon) && !p.grounded { loft = p.dive(ball, force) }
     let (s, c) = std.f32.sin_cos(loft)
     ball.vx = p.face * c * force + ball.vx * 0.12 + p.vx * 0.25
     ball.vy = -s * force + std.f32.min(ball.vy, 0.0) * 0.15
     ball.spin = p.face * (6.0 - loft * 20.0)
+    ball.load(mut p, who, mut ev)
     ball.cap()
     ev.add(.Kick, who, ball.x, ball.y, 0.35 + 0.65 * clean)
 }
 
 fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f32 {
     let dx = ball.x - p.x
-    let dy = ball.y - (p.y - HEAD_UP)
+    let dy = ball.y - p.head_y()
     let d = std.f32.hypot(dx, dy)
-    let reach = ball.r + HEAD_R
+    let reach = ball.r + p.head_r()
     if d >= reach { return 0.0 }
     let nx: f32 = if d > 0.001 { dx / d } else { 0.0 }
     let ny: f32 = if d > 0.001 { dy / d } else { -1.0 }
@@ -209,12 +263,19 @@ fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f3
         ball.spin = ball.spin * 0.5 + nx * 5.0
         if into < -140.0 && p.head_rest <= 0.0 {
             p.head_rest = 0.16
+            p.body_rest = BODY_REST
             // Meeting it in the air on the way forward is a proper header.
             let drive = if p.grounded { 0.25 } else { 1.0 }
             let forward = std.f32.clamp(nx * p.face + 0.45, 0.0, 1.0)
             ball.vx += p.face * 330.0 * drive * forward
             ball.vy -= 120.0 * drive * std.f32.clamp(-ny, 0.0, 1.0)
-            ev.add(.Header, who, p.x + nx * HEAD_R, p.y - HEAD_UP + ny * HEAD_R, -into / 1300.0 + 0.25 * drive)
+            ev.add(.Header, who, p.x + nx * p.head_r(), p.head_y() + ny * p.head_r(), -into / 1300.0 + 0.25 * drive)
+            // A cannon fires from the head as well as from the foot.
+            if p.using(.Cannon) && nx * p.face > -0.2 {
+                ball.vx = p.face * CANNON_HEAD
+                ball.vy = -60.0
+                ball.load(mut p, who, mut ev)
+            }
         }
     }
     // It never settles on top of a head.
@@ -223,10 +284,14 @@ fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f3
     nx
 }
 
-fn Ball.meet_body(mut ball: Ball, mut p: Player) -> f32 {
+/// After a kick, a header or a hit on the body, the body makes no sound for this long, so that a
+/// ball pushed along does not rattle.
+const BODY_REST: f32 = 0.25
+
+fn Ball.meet_body(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f32 {
     let dx = ball.x - p.x
-    let dy = ball.y - (p.y - BODY_UP)
-    let reach = ball.r + BODY_R
+    let dy = ball.y - (p.y - BODY_UP * p.size)
+    let reach = ball.r + BODY_R * p.size
     let d = std.f32.hypot(dx, dy)
     if d >= reach { return 0.0 }
     let side: f32 = if dx == 0.0 { p.face } else { std.f32.signum(dx) }
@@ -234,6 +299,10 @@ fn Ball.meet_body(mut ball: Ball, mut p: Player) -> f32 {
     let need = std.f32.sqrt(reach * reach - dy * dy) - dx.abs()
     ball.x += side * std.f32.min(need, 7.0)
     let away = (ball.vx - p.vx) * side
+    if away < -200.0 && p.body_rest <= 0.0 {
+        p.body_rest = BODY_REST
+        ev.add(.Body, who, ball.x - side * ball.r, ball.y, -away / 1300.0)
+    }
     if away < 0.0 { ball.vx = p.vx + side * std.f32.max(-away * 0.35, 40.0) }
     side
 }

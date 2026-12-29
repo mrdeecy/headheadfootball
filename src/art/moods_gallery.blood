@@ -1,0 +1,71 @@
+/// Sheets for judging the sulks by eye, from rigs moved on as in a match.
+namespace thfc
+
+/// One player `until` seconds into a mood, standing at (x, y).
+fn mood_frame(mut p: Pen, who: u32, mood: Mood, pick: u32, until: f32, x: f32, y: f32, size: f32, face: f32, calm: bool) {
+    let r = Rig.new(1)
+    let b = Player.new(0.0, 1.0, EVEN)
+    r.calm = calm
+    r.feel(mood, pick)
+    for _ in 0..std.f32.round(until * 60.0).to_u32() { r.advance(b, 300.0, -40.0, 1.0 / 60.0) }
+    let (dx, _, _, _) = r.joy_move(calm)
+    p.oval(x + dx * face * size, y + 3.0 * size, 54.0 * size * r.shadow_size(calm), 9.0 * size)
+    p.glaze(INK, 0.28)
+    p.save()
+    p.shift(x, y)
+    p.zoom(face * size, size)
+    celebrate(mut p, r, calm)
+    b.y = 0.0
+    draw_player(mut p, who, star(who).kit, r, b)
+    p.restore()
+}
+
+fn grass(mut p: Pen, y: f32) { p.box(0.0, y, VIEW_W, 3.0, 0x2E7D32) }
+
+/// Eighteen moments of one mood, `gap` apart from `t`, reading along the rows.
+fn mood_strip(mut p: Pen, mood: Mood, pick: u32, t: f32, gap: f32, who: u32, calm: bool) {
+    for row in 0..3 { grass(mut p, 285.0 + row.to_f32() * 300.0) }
+    for k in 0..18 {
+        let x = 100.0 + (k % 6).to_f32() * 266.0
+        let y = 285.0 + (k / 6).to_f32() * 300.0
+        let until = t + k.to_f32() * gap
+        mood_frame(mut p, who, mood, pick, until, x, y, 0.95, 1.0, calm)
+        p.sign("${std.f32.round(until * 100.0) / 100.0}", x - 40.0, y - 265.0, cut(16.0, 2.4, .Middle), WHITE)
+    }
+}
+
+/// The whole cast at one moment, some facing each way.
+fn mood_cast(mut p: Pen, mood: Mood, pick: u32, t: f32, turned: bool) {
+    for row in 0..3 { grass(mut p, 285.0 + row.to_f32() * 300.0) }
+    for i in 0..CAST {
+        let face: f32 = if (i % 5 < 3) != turned { 1.0 } else { -1.0 }
+        let x = 160.0 + (i % 5).to_f32() * 320.0 - face * 45.0
+        mood_frame(mut p, i, mood, pick, t, x, 285.0 + (i / 5).to_f32() * 300.0, 1.0, face, false)
+    }
+}
+
+/// Each sheet below takes the time it starts at, or the moment it shows, from `t`.
+fn draw_moods(mut p: Pen, sheet: u32, t: f32) {
+    match sheet {
+        17 => mood_strip(mut p, .Gloom, 1, t, 0.15, 3, false),
+        18 => mood_strip(mut p, .Gloom, 2, t, 0.11, 0, false),
+        19 => mood_strip(mut p, .Gloom, 3, t, 0.15, 8, false),
+        20 => {
+            // Less motion, one sulk to a row.
+            for row in 0..3 {
+                let foot = 285.0 + row.to_f32() * 300.0
+                grass(mut p, foot)
+                for k in 0..6 {
+                    let until = t + k.to_f32() * 0.5
+                    mood_frame(mut p, 5, .Gloom, row.to_u32() + 1, until, 140.0 + k.to_f32() * 262.0, foot, 0.95, 1.0, true)
+                }
+            }
+        }
+        21 => mood_cast(mut p, .Gloom, 1, t, false),
+        22 => mood_cast(mut p, .Gloom, 3, t, false),
+        23 => mood_cast(mut p, .Gloom, 2, t, false),
+        24 => mood_cast(mut p, .Gloom, 1, t, true),
+        25 => mood_cast(mut p, .Gloom, 3, t, true),
+        _ => mood_cast(mut p, .Gloom, 2, t, true),
+    }
+}

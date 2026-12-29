@@ -1,0 +1,54 @@
+/// Which music plays: the main theme in the menus, and three pieces for each match.
+namespace thfc
+
+/// The second piece starts at half-time, and the last for the closing seconds.
+const SECOND_AT: f32 = MATCH_SECONDS * 0.5
+const LAST_AT: f32 = 15.0
+
+@repr(C)
+@derive(Copy)
+pub struct Playlist {
+    /// This match's three, in order, and the next match's.
+    pub now: [u32; 3]
+    pub next: [u32; 3]
+    rng: u64
+}
+
+pub fn Playlist.new(seed: u64) -> Playlist {
+    let l = Playlist { now: [TRACKS; 3], next: [TRACKS; 3], rng: seed * 6007 + 11 }
+    l.turn_over()
+    l
+}
+
+/// The next match begins: its three are played, and three more are chosen for the one after.
+pub fn Playlist.turn_over(mut l: Playlist) {
+    l.now = l.next
+    let r = std.rand.Rng { state: l.rng }
+    let set: [u32; 3] = [0; 3]
+    // Never the same three twice running, nor the same start.
+    while true {
+        for i in 0..3 { set[i] = std.num.min(r.range_f32(0.0, TRACKS.to_f32()).to_u32(), TRACKS - 1) }
+        if set[0] == set[1] || set[0] == set[2] || set[1] == set[2] { continue }
+        // The liveliest closes the match.
+        for i in 0..2 {
+            if track_energy(set[i]) > track_energy(set[2]) {
+                let lively = set[i]
+                set[i] = set[2]
+                set[2] = lively
+            }
+        }
+        if set[0] != l.now[0] && !same_three(set, l.now) { break }
+    }
+    l.next = set
+    l.rng = r.state
+}
+
+fn same_three(a: [u32; 3], b: [u32; 3]) -> bool {
+    for i in 0..3 { if a[i] != b[0] && a[i] != b[1] && a[i] != b[2] { return false } }
+    true
+}
+
+/// The piece for this moment of a match.
+pub fn Playlist.track(l: Playlist, m: Match) -> u32 {
+    if m.golden || m.clock <= LAST_AT { l.now[2] } else if m.clock <= SECOND_AT { l.now[1] } else { l.now[0] }
+}

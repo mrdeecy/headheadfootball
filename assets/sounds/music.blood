@@ -1,0 +1,372 @@
+/// Six match tunes, written here and played by the band. Each has its own speed, key, groove and
+/// instruments, two or more sections, and loops without a seam.
+namespace thfc
+
+pub const TRACKS: u32 = 6
+
+fn track_bpm(i: u32) -> f32 {
+    match i { 0 => 116.0, 1 => 100.0, 2 => 124.0, 3 => 102.0, 4 => 152.0, _ => 168.0 }
+}
+
+fn track_bars(i: u32) -> u32 {
+    match i { 4 => 20, 5 => 24, _ => 16 }
+}
+
+/// The length of one loop of a track, in frames at 48 kHz.
+pub fn track_frames(i: u32) -> u64 { band_frames(track_bpm(i), track_bars(i)) }
+
+/// How lively a track is against the others: 0 to 5, no two the same.
+pub fn track_energy(i: u32) -> u32 {
+    match i { 0 => 1, 1 => 0, 2 => 2, 3 => 3, 4 => 4, _ => 5 }
+}
+
+pub fn render_track(i: u32) -> audio.Buffer {
+    match i {
+        0 => theme_track(), // Kick Off
+        1 => funk_track(), // Back Heel Funk
+        2 => brass_track(), // Terrace Brass
+        3 => samba_track(), // Samba Boots
+        4 => surf_track(), // Surf the Wing
+        _ => sprint_track(),
+    }
+}
+
+/// Plays one bar of a lane with a synthesiser voice.
+fn Band.line(mut b: Band, bar: u64, lane: str, tonic: u32, dark: u32, p: Patch, gain: f32, pan: f32) {
+    for s in 0..16 {
+        let (d, n) = note_at(lane, s)
+        if d == 0 { continue }
+        let at = b.when(bar, s)
+        b.synth(at, scale_hz(tonic, dark, d), b.secs(n) * 0.92, p, gain, pan)
+    }
+}
+
+/// Plays one bar of a lane on plucked strings.
+fn Band.strings(mut b: Band, bar: u64, lane: str, tonic: u32, dark: u32, bright: f32, ring: f32, trem: f32, gain: f32, pan: f32) {
+    for s in 0..16 {
+        let (d, n) = note_at(lane, s)
+        if d == 0 { continue }
+        let at = b.when(bar, s)
+        b.pluck(at, scale_hz(tonic, dark, d), b.secs(n), bright, ring, trem, gain, pan)
+    }
+}
+
+/// The three notes of the chord on degree `root`, as synthesiser voices spread across the stereo.
+fn Band.chord(mut b: Band, at: u64, tonic: u32, dark: u32, root: u32, secs: f32, p: Patch, gain: f32) {
+    for k in 0..3 {
+        let pan = (k.to_f32() - 1.0) * 0.35
+        b.synth(at, scale_hz(tonic, dark, root + 2 * k.to_u32()), secs, p, gain, pan)
+    }
+}
+
+/// The same chord strummed on strings, one after another.
+fn Band.strum(mut b: Band, at: u64, tonic: u32, dark: u32, root: u32, secs: f32, bright: f32, ring: f32, gain: f32, pan: f32) {
+    for k in 0..3 {
+        b.pluck(at + k * 420, scale_hz(tonic, dark, root + 2 * k.to_u32()), secs, bright, ring, 0.0, gain, pan)
+    }
+}
+
+// Track 0: the game's own theme. G major, 116 to the minute.
+
+fn theme_track() -> audio.Buffer {
+    let b = Band.new(116.0, 16, 0.12, 77)
+    let chords: [u32; 16] = [1, 5, 6, 4, 1, 5, 4, 5, 6, 4, 1, 5, 6, 4, 5, 5]
+    let tune: [str; 8] = [
+        "5~3.5~6~5~3~1...", "2~2.4~2~2~~~5~..", "3~3.5~6~8~6~5...", "6~5.4~6~5~~~....",
+        "5~3.5~6~5~3~1...", "2~2.3~4~5~4~2...", "4~6.8~6~5~4~3~2~", "2~4.3~2~2~~~5~..",
+    ]
+    let answer: [str; 8] = [
+        "6.8.3.8.6.8.3.8.", "4.6.8.6.4.6.8.6.", "5.3.1.3.5.3.1.3.", "5.7.9.7.5.7.9.7.",
+        "6.8.3.8.6.8.3.8.", "4.6.8.6.4.6.8.6.", "5.7.9.7.5.7.9.7.", "9.7.5.7.9~~~....",
+    ]
+    let kit_kick = "9.....6.8......."
+    let kit_clap = "....7.......7..."
+    let lead = Patch { tri: 0.8, pulse: 0.22, attack: 0.008, decay: 0.25, sustain: 0.6, release: 0.09, cut: 2600.0, sweep: 1500.0, vib: 0.006 }
+    let low = Patch { saw: 0.5, sine: 0.8, attack: 0.006, decay: 0.3, sustain: 0.55, release: 0.04, cut: 320.0, sweep: 900.0, fall: 0.07, drive: 0.6 }
+    for bar in 0..16 {
+        let root = chords[bar]
+        let bass = match root {
+            1 => "1~..5~..1~1.5~..",
+            4 => "4~..1~..4~4.1~..",
+            5 => "5~..2~..5~5.7~..",
+            _ => "6~..3~..6~6.3~..",
+        }
+        b.send = 0.0
+        b.line(bar, bass, 43, 0, low, 0.24, 0.0)
+        for s in 0..16 {
+            let k = hit_at(kit_kick, s)
+            if k > 0.0 { b.kick(b.when(bar, s), 0.45 * k) }
+            if hit_at(kit_clap, s) > 0.0 { b.clap(b.when(bar, s), 0.5) }
+            if s % 2 == 0 {
+                let soft: f32 = if s % 4 == 0 { 0.30 } else { 0.17 }
+                b.hat(b.when(bar, s), 0.022, soft, 0.25)
+            }
+            if bar >= 8 && (s == 3 || s == 8 || s == 13) { b.clank(b.when(bar, s), 820.0, 1.51, 0.02, 0.09, -0.35) }
+        }
+        // The off-beat chord.
+        b.send = 0.2
+        for s in 0..4 {
+            let degrees: [u32; 3] = match root { 1 => [1, 3, 5], 4 => [4, 6, 8], 5 => [5, 7, 9], _ => [6, 8, 3] }
+            for d in degrees {
+                let hard: f32 = if s % 2 == 0 { 0.27 } else { 0.2 }
+                b.pluck(b.when(bar, s * 4 + 2), scale_hz(55, 0, d), b.secs(2), 0.6, 0.9, 0.0, hard, -0.3)
+            }
+        }
+        b.send = 0.3
+        if bar < 8 {
+            b.line(bar, tune[bar], 67, 0, lead, 0.34, 0.1)
+        } else {
+            b.strings(bar, answer[bar - 8], 67, 0, 0.75, 1.1, 0.0, 0.46, 0.2)
+        }
+    }
+    b.echo(9310, 0.28, 0.5, 0.45)
+    b.master()
+}
+
+// Track 1: funk. A dorian, 100 to the minute: a popping bass, a wah guitar and horn jabs.
+
+fn funk_track() -> audio.Buffer {
+    let b = Band.new(100.0, 16, 0.2, 1101)
+    let chords: [u32; 16] = [1, 1, 4, 4, 1, 1, 4, 4, 3, 4, 1, 1, 3, 4, 5, 5]
+    let bass = Patch { saw: 0.7, pulse: 0.4, width: 0.3, sine: 0.5, attack: 0.003, decay: 0.16, sustain: 0.35, release: 0.03, cut: 300.0, sweep: 2300.0, fall: 0.045, res: 1.6, drive: 1.2 }
+    let wah = Patch { saw: 0.5, pulse: 0.5, width: 0.2, attack: 0.004, decay: 0.08, sustain: 0.3, release: 0.02, cut: 500.0, sweep: 2100.0, fall: 0.03, res: 3.2 }
+    let horn = Patch { saw: 0.45, detune: 0.006, attack: 0.02, decay: 0.2, sustain: 0.7, release: 0.06, cut: 900.0, sweep: 2200.0, fall: 0.12 }
+    let organ = Patch { sine: 0.7, pulse: 0.25, width: 0.25, attack: 0.01, decay: 0.4, sustain: 0.7, release: 0.08, cut: 2400.0, vib: 0.008 }
+    let tune: [str; 8] = [
+        "a~~.9.a.8~~~....", "8.9.a~8.6~~~..5.", "8~~.8.9.a~~~c~..", "a~9~8~6~8~~~....",
+        "a~~.9.a.c~~~....", "c.d.c~a.9~~~..8.", "9~~~9.a.9~~~7~..", "5.7.9~c.b~~~....",
+    ]
+    for bar in 0..16 {
+        let root = chords[bar]
+        let riff = match root {
+            1 => "1~.1.8..7.8.1.35",
+            4 => "4~.4.b..a.b.4.67",
+            3 => "3~.3.a..9.a.3.53",
+            _ => "5~.5.c..b.c.5.77",
+        }
+        b.send = 0.0
+        b.line(bar, riff, 33, 2, bass, 0.34, 0.0)
+        for s in 0..16 {
+            let k = hit_at("9......6..9..5..", s)
+            if k > 0.0 { b.kick(b.when(bar, s), 0.42 * k) }
+            let n = hit_at("....9..2.2..9..2", s)
+            if n > 0.0 { b.snare(b.when(bar, s), 0.75 * n) }
+            if s % 4 == 2 { b.hat(b.when(bar, s), 0.09, 0.2, 0.2) } else { b.hat(b.when(bar, s), 0.018, if s % 2 == 0 { 0.34 } else { 0.18 }, 0.2) }
+        }
+        // The guitar chops between the beats.
+        b.send = 0.15
+        for s in 0..16 {
+            let w = hit_at("..7..59...7..6.5", s)
+            if w > 0.0 { b.chord(b.when(bar, s), 57, 2, root, b.secs(1) * 0.7, wah, 0.27 * w) }
+        }
+        b.send = 0.3
+        if bar >= 8 {
+            b.line(bar, tune[bar - 8], 57, 2, organ, 0.19, 0.15)
+        } else if bar % 2 == 1 {
+            // Horns answer at the end of every other bar.
+            b.chord(b.when(bar, 10), 69, 2, root, b.secs(1), horn, 0.18)
+            b.chord(b.when(bar, 13), 69, 2, root, b.secs(3), horn, 0.19)
+        }
+    }
+    b.echo(7200, 0.2, 0.4, 0.3)
+    b.master()
+}
+
+// Track 2: a brass band in the stand. B flat major, 124 to the minute, marching.
+
+fn brass_track() -> audio.Buffer {
+    let b = Band.new(124.0, 16, 0.0, 2201)
+    let chords: [u32; 16] = [1, 4, 5, 1, 1, 4, 5, 1, 6, 4, 1, 5, 6, 4, 5, 1]
+    let trumpet = Patch { saw: 0.55, pulse: 0.25, width: 0.35, attack: 0.025, decay: 0.25, sustain: 0.75, release: 0.07, cut: 1400.0, sweep: 2000.0, fall: 0.18, res: 1.1, vib: 0.007 }
+    let horn = Patch { saw: 0.6, attack: 0.02, decay: 0.15, sustain: 0.6, release: 0.05, cut: 700.0, sweep: 900.0, fall: 0.08 }
+    let tuba = Patch { saw: 0.6, sine: 0.5, attack: 0.018, decay: 0.2, sustain: 0.6, release: 0.05, cut: 380.0, sweep: 500.0, fall: 0.06, drive: 0.8 }
+    let tune: [str; 16] = [
+        "5~~~5.5.8~~~8~..", "8~~~6~8~9~~~....", "9~9.9~8~7~~~9~..", "8~~~5~~~3~~~....",
+        "5~~~5.5.8~~~a~..", "b~~~a~9~8~~~....", "9~9.9~a~9~~~7~..", "8~~~~~~~8.8.8~..",
+        "a~~~a~a~8~~~....", "b~~~b~b~9~~~....", "c~b~a~8~a~~~8~..", "9~~~~~~~5.6.7~..",
+        "a~~~a~a~8~~~....", "b~~~b~b~d~~~....", "c~~~b~~~9~~~b~..", "c~~~~~~~8~......",
+    ]
+    for bar in 0..16 {
+        let at = bar
+        let root = chords[at]
+        b.send = 0.0
+        // Oom on the beat from the tuba, pah between from the horns.
+        for beat in 0..4 {
+            let note = if beat % 2 == 0 { root } else { root + 4 }
+            let step = beat * 4
+            b.synth(b.when(bar, step), scale_hz(34, 0, note), b.secs(2), tuba, 0.24, 0.0)
+            b.chord(b.when(bar, step + 2), 58, 0, root, b.secs(1), horn, 0.13)
+        }
+        for s in 0..16 {
+            if s == 0 || s == 8 { b.thump(b.when(bar, s), 130.0, 62.0, 0.03, 0.14, 1.2, 0.2, 0.38, 0.0) }
+            // A side drum, with a roll into every fourth bar.
+            let lane = if bar % 4 == 3 { "7.3.8.337.334567" } else { "7..3833.7..38.33" }
+            let n = hit_at(lane, s)
+            if n > 0.0 { b.snare(b.when(bar, s), 0.34 * n) }
+            if bar >= 8 && (s == 4 || s == 12) { b.clap(b.when(bar, s), 0.42) }
+        }
+        if bar % 8 == 0 { b.hiss(b.when(bar, 0), 0.004, 0.5, 3500.0, 8000.0, 0.22, -0.2) }
+        b.send = 0.25
+        b.line(bar, tune[at], 58, 0, trumpet, 0.28, 0.15)
+        // The second half is sung out an octave apart.
+        if bar >= 8 { b.line(bar, tune[at], 46, 0, trumpet, 0.19, -0.25) }
+    }
+    b.echo(5200, 0.35, 0.35, 0.35)
+    b.master()
+}
+
+// Track 3: samba. F major, 102 to the minute, with drums of all sizes.
+
+fn samba_track() -> audio.Buffer {
+    let b = Band.new(102.0, 16, 0.1, 3301)
+    let chords: [u32; 16] = [1, 1, 2, 5, 2, 5, 1, 5, 4, 4, 3, 6, 2, 5, 1, 5]
+    let flute = Patch { sine: 0.8, tri: 0.3, attack: 0.03, decay: 0.3, sustain: 0.8, release: 0.08, cut: 3000.0, vib: 0.012 }
+    let low = Patch { tri: 0.7, saw: 0.3, attack: 0.004, decay: 0.14, sustain: 0.3, release: 0.04, cut: 500.0, sweep: 900.0, fall: 0.05, drive: 0.6 }
+    let tune: [str; 16] = [
+        "5.6.8~5~..6.5~3~", "1~~~....3.4.5~..", "6.8.9~6~..8.9~a~", "9~~~....7.6.5~..",
+        "4~6~9~8~..6.4~..", "5.7.9~b~..9.7~..", "a~8~5~3~..5.6~5~", "5~~~........5.5.",
+        "b~~a~.9.b~~a~.9.", "8.9.a~8~..6~....", "a~~9~.8.a~~9~.8.", "8~6~3~5~6~~~....",
+        "9.9.9~8~6~..4~..", "7.7.7~6~5~..9~..", "a~8~5~8~a~8~c~..", "b~9~7~5~9~~~....",
+    ]
+    for bar in 0..16 {
+        let at = bar
+        let root = chords[at]
+        b.send = 0.0
+        for s in 0..16 {
+            // The big drum: short on one and three, open on two and four.
+            if s % 8 == 0 { b.thump(b.when(bar, s), 100.0, 74.0, 0.02, 0.05, 0.8, 0.15, 0.2, -0.05) }
+            if s % 8 == 4 { b.thump(b.when(bar, s), 120.0, 70.0, 0.03, 0.17, 1.0, 0.15, 0.36, 0.05) }
+            let v = hit_at("8246824682468246", s)
+            b.hiss(b.when(bar, s), 0.012, 0.012, 4200.0, 7500.0, 0.55 * v, 0.45)
+            let t = hit_at("9..9.9.9..9.9.9.", s)
+            if t > 0.0 { b.clank(b.when(bar, s), 1180.0, 2.32, 0.014, 0.13 * t, -0.45) }
+            // Two bells, high and low.
+            let high = hit_at("8.......8.8.....", s)
+            if high > 0.0 && bar >= 4 { b.clank(b.when(bar, s), 1046.0, 1.48, 0.06, 0.09 * high, 0.3) }
+            let deep = hit_at("...8..8.......8.", s)
+            if deep > 0.0 && bar >= 4 { b.clank(b.when(bar, s), 784.0, 1.48, 0.06, 0.1 * deep, 0.3) }
+        }
+        // A break of hand drums leads into each half.
+        if bar % 8 == 7 {
+            for s in 8..16 {
+                let hz: f32 = if s % 3 == 0 { 330.0 } else { 245.0 }
+                b.thump(b.when(bar, s), hz * 1.3, hz, 0.012, 0.06, 0.4, 0.2, 0.3, 0.3)
+            }
+        }
+        for s in 0..16 {
+            let n = hit_at("9..6..8.9..6..8.", s)
+            let note = if s % 8 == 6 { root + 4 } else { root }
+            if n > 0.0 { b.synth(b.when(bar, s), scale_hz(41, 0, note), b.secs(2), low, 0.22 * n, 0.0) }
+        }
+        b.send = 0.12
+        for s in 0..16 {
+            let c = hit_at("7.59.57.7.59.75.", s)
+            if c > 0.0 { b.strum(b.when(bar, s), 65, 0, root, b.secs(1), 0.8, 0.5, 0.24 * c, -0.25) }
+        }
+        b.send = 0.35
+        b.line(bar, tune[at], 65, 0, flute, 0.19, 0.2)
+    }
+    b.echo(8470, 0.25, 0.45, 0.4)
+    b.master()
+}
+
+// Track 4: surf rock. E minor, 152 to the minute: a wet, shaking guitar over galloping drums.
+
+fn surf_track() -> audio.Buffer {
+    let b = Band.new(152.0, 20, 0.0, 4401)
+    let chords: [u32; 20] = [1, 1, 6, 7, 1, 1, 6, 5, 4, 4, 1, 1, 6, 7, 5, 5, 1, 6, 4, 5]
+    let low = Patch { saw: 0.55, tri: 0.5, attack: 0.004, decay: 0.18, sustain: 0.45, release: 0.04, cut: 450.0, sweep: 1100.0, fall: 0.05, drive: 0.8 }
+    let tune: [str; 20] = [
+        "8~8~7~5~8~~~5~..", "8~9~a~9~8~7~5~..", "a~~~8~a~d~~~a~..", "b~a~9~7~b~~~9~..",
+        "8~8~7~5~8~~~c~..", "c~b~a~9~8~a~c~..", "d~~~c~a~d~~~f~..", "c~~~~~~~9~b~c~..",
+        "b~~~b~~~a~~~8~..", "b~c~b~a~8~~~....", "c~~~c~~~a~~~8~..", "c~d~c~a~8~~~....",
+        "d~~~a~~~d~~~f~..", "e~~~b~~~e~~~d~..", "c~c~c~b~9~9~9~b~", "c~~~~~~~5.7.9.c.",
+        "8.8.8.8.a.a.a.a.", "d.d.d.d.a.a.a.a.", "b.b.b.b.8.8.8.8.", "c.c.c.c.9.b.c~..",
+    ]
+    for bar in 0..20 {
+        let at = bar
+        let root = chords[at]
+        b.send = 0.0
+        // A bass that walks: root, third, fifth, sixth.
+        for beat in 0..4 {
+            let up: u32 = match beat { 0 => 0, 1 => 2, 2 => 4, _ => 5 }
+            let step = beat * 4
+            b.synth(b.when(bar, step), scale_hz(40, 1, root + up), b.secs(2), low, 0.19, 0.0)
+            b.synth(b.when(bar, step + 2), scale_hz(40, 1, root + up), b.secs(1), low, 0.13, 0.0)
+        }
+        for s in 0..16 {
+            let k = hit_at("9.......9.7.....", s)
+            if k > 0.0 { b.kick(b.when(bar, s), 0.36 * k) }
+            let lane = if bar == 7 || bar >= 16 { "....9..6..6.9.66" } else { "....9.......9..." }
+            let n = hit_at(lane, s)
+            if n > 0.0 { b.snare(b.when(bar, s), 0.6 * n) }
+            // Ride on the eighths.
+            if s % 2 == 0 {
+                let hard: f32 = if s % 4 == 0 { 0.11 } else { 0.07 }
+                b.hat(b.when(bar, s), 0.05, hard * 2.0, 0.3)
+                b.clank(b.when(bar, s), 1900.0, 1.34, 0.04, hard * 0.12, 0.35)
+            }
+        }
+        if bar % 8 == 0 { b.hiss(b.when(bar, 0), 0.003, 0.4, 3000.0, 8000.0, 0.26, -0.3) }
+        if bar % 8 == 7 {
+            for s in 12..16 { b.thump(b.when(bar, s), 220.0 - 20.0 * (s - 12).to_f32(), 110.0, 0.03, 0.1, 1.0, 0.2, 0.4, -0.3) }
+        }
+        // Rhythm guitar chopping on the off-beats.
+        b.send = 0.1
+        for beat in 0..4 { b.strum(b.when(bar, beat * 4 + 2), 52, 1, root, b.secs(1), 0.45, 0.35, 0.2, -0.4) }
+        b.send = 0.55
+        let trem: f32 = if bar >= 8 && bar < 16 { 152.0 / 60.0 * 6.0 } else { 0.0 }
+        b.strings(bar, tune[at], 52, 1, 0.38, 1.4, trem, 0.62, 0.25)
+    }
+    // A springy echo.
+    b.echo(2900, 0.5, 0.6, 0.45)
+    b.master()
+}
+
+// Track 5: a chiptune sprint. C major, 168 to the minute.
+
+fn sprint_track() -> audio.Buffer {
+    let b = Band.new(168.0, 24, 0.0, 5501)
+    let chords: [u32; 24] = [1, 5, 6, 4, 1, 5, 4, 5, 6, 3, 4, 1, 6, 3, 4, 5, 4, 5, 3, 6, 4, 5, 1, 5]
+    let lead = Patch { pulse: 0.55, width: 0.25, attack: 0.002, decay: 0.12, sustain: 0.65, release: 0.03, cut: 5200.0, vib: 0.008 }
+    let arp = Patch { pulse: 0.5, width: 0.125, attack: 0.002, decay: 0.05, sustain: 0.3, release: 0.02, cut: 4200.0 }
+    let low = Patch { tri: 0.9, pulse: 0.2, attack: 0.002, decay: 0.1, sustain: 0.7, release: 0.02, cut: 1500.0 }
+    let tune: [str; 24] = [
+        "1.3.5.8~5.8.a~..", "9.7.5.9~7~5~7~..", "8.a.d.a~8.a.c~..", "b~a~8~6~8~~~....",
+        "1.3.5.8~5.8.a~..", "c.9.c.e~c~9~c~..", "d~b~8~b~d~b~f~..", "c~~~9~~~e~~~....",
+        "d~~~a~d~c~~~a~..", "a~~~7~a~e~~~c~..", "b~~~8~b~a~~~8~..", "c~~~a~8~5~~~....",
+        "d~~~a~d~f~~~d~..", "e~~~c~a~7~~~a~..", "8.b.d.b.8.b.d.f.", "9.c.e.c.9.c.e.g.",
+        "b.b.8.b.b.8.d~..", "c.c.9.c.c.9.e~..", "a.a.7.a.a.7.c~..", "d.d.a.d.d.a.f~..",
+        "b~d~f~d~b~d~8~..", "c~e~g~e~c~e~9~..", "f~e~c~a~8~~~5~..", "9~~~9.9.9~~~9~..",
+    ]
+    for bar in 0..24 {
+        let at = bar
+        let root = chords[at]
+        b.send = 0.0
+        for s in 0..16 {
+            if s % 2 == 0 {
+                let note = if s % 4 == 2 { root + 7 } else { root }
+                b.synth(b.when(bar, s), scale_hz(36, 0, note), b.secs(2) * 0.8, low, 0.19, 0.0)
+            }
+            let lane = if bar >= 16 { "9...9...9...9..." } else { "9.....9.9.9....." }
+            let k = hit_at(lane, s)
+            if k > 0.0 { b.thump(b.when(bar, s), 320.0, 65.0, 0.018, 0.06, 1.0, 0.1, 0.34, 0.0) }
+            if s == 4 || s == 12 { b.hiss(b.when(bar, s), 0.0, 0.05, 900.0, 7000.0, 0.45, 0.0) }
+            if s % 2 == 0 { b.hat(b.when(bar, s), 0.012, if s % 4 == 2 { 0.24 } else { 0.13 }, 0.3) }
+        }
+        b.send = 0.15
+        // A quick arpeggio under the middle part.
+        if bar >= 8 {
+            for s in 0..16 {
+                let up: u32 = match s % 4 { 0 => 0, 1 => 2, 2 => 4, _ => 7 }
+                b.synth(b.when(bar, s), scale_hz(60, 0, root + up), b.secs(1) * 0.7, arp, 0.11, -0.4)
+            }
+        } else {
+            for beat in 0..4 { b.chord(b.when(bar, beat * 4 + 2), 60, 0, root, b.secs(1), arp, 0.12) }
+        }
+        b.send = 0.3
+        b.line(bar, tune[at], 60, 0, lead, 0.24, 0.2)
+    }
+    b.echo(6000, 0.3, 0.55, 0.3)
+    b.master()
+}

@@ -2,7 +2,13 @@
 /// `web/host.js` holds the matching list of codes.
 namespace thfc
 
-pub struct Pen { pub out: Vec<f32> }
+pub struct Pen {
+    pub out: Vec<f32>
+    /// Held back, to be drawn over everything else on the screen.
+    top: Vec<f32>
+    /// Leaves the whole pitch out of the picture. The tests use it to pass time quickly.
+    pub skip: bool
+}
 
 /// Outlines are a dark plum, softer than black.
 pub const INK: u32 = 0x2B1A3F
@@ -26,7 +32,19 @@ pub const KEEP_BUTTON: u32 = 20
 /// One for each letter at each place in a word.
 pub const KEEP_LETTER: u32 = 1000
 
-pub fn Pen.new() -> Pen { Pen { out: Vec<f32>.with_capacity(60000) } }
+pub fn Pen.new() -> Pen { Pen { out: Vec<f32>.with_capacity(60000), top: Vec<f32>.new(), skip: false } }
+
+/// Holds back everything drawn since `start`, a length of `out`.
+pub fn Pen.hold_back(mut p: Pen, start: u64) {
+    for i in start..p.out.len() { p.top.push(p.out[i]) }
+    p.out.truncate(start)
+}
+
+/// Draws what was held back.
+pub fn Pen.let_out(mut p: Pen) {
+    for i in 0..p.top.len() { p.out.push(p.top[i]) }
+    p.top.clear()
+}
 
 fn Pen.put(mut p: Pen, code: f32) { p.out.push(code) }
 fn Pen.put2(mut p: Pen, code: f32, a: f32, b: f32) {

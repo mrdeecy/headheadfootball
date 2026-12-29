@@ -1,0 +1,252 @@
+namespace thfc
+
+test "celebrations carry the body smoothly and stay within bounds" {
+    for d in 0..7 {
+        for c in 0..2 {
+            let r = Rig.new(1)
+            r.feel(.Joy, d.to_u32())
+            let (x0, y0, t0, w0) = r.joy_move(c == 1)
+            assert(x0 == 0.0 && y0 == 0.0 && t0 == 0.0 && w0 == 1.0)
+            let px: f32 = 0.0
+            let py: f32 = 0.0
+            let pt: f32 = 0.0
+            let pw: f32 = 1.0
+            for k in 1..480 {
+                r.mood_t = k.to_f32() / 60.0
+                let (x, y, turn, wide) = r.joy_move(c == 1)
+                assert(x.abs() <= 120.0 && y >= -170.0 && y <= 0.5)
+                assert(turn.abs() <= 0.2 && wide.abs() <= 1.0)
+                assert((x - px).abs() < 7.0 && (y - py).abs() < 12.0)
+                assert((turn - pt).abs() < 0.12 && (wide - pw).abs() < 0.45)
+                if c == 1 { assert(wide == 1.0 && x.abs() <= 30.0 && y >= -35.0) }
+                px = x
+                py = y
+                pt = turn
+                pw = wide
+            }
+        }
+    }
+}
+
+test "only a celebrating player is carried about" {
+    let r = Rig.new(1)
+    r.mood_t = 0.7
+    for mood in 0..2 {
+        r.mood = if mood == 0 { Mood.Game } else { Mood.Show }
+        for d in 0..7 {
+            r.dance = d.to_u32()
+            let (x, y, turn, wide) = r.joy_move(false)
+            assert(x == 0.0 && y == 0.0 && turn == 0.0 && wide == 1.0)
+        }
+    }
+    // A loser who only droops stays put.
+    r.mood = .Gloom
+    for round in 0..2 {
+        r.dance = round.to_u32() * SULKS
+        let (x, y, turn, wide) = r.joy_move(false)
+        assert(x == 0.0 && y == 0.0 && turn == 0.0 && wide == 1.0)
+    }
+}
+
+test "no dance puts a boot through the ground" {
+    let r = Rig.new(1)
+    r.mood = .Joy
+    for d in 0..7 {
+        r.dance = d.to_u32()
+        for k in 0..80 {
+            r.mood_t = k.to_f32() * 0.05
+            let to = standing()
+            r.joy_pose(mut to)
+            assert(to[J_NEAR_Y] <= -8.0 && to[J_FAR_Y] <= -8.0)
+            assert(to[J_HAND_X].abs() <= 90.0 && to[J_OTHER_X].abs() <= 90.0)
+        }
+    }
+}
+
+fn loser(which: u32, calm: bool) -> Rig {
+    let r = Rig.new(1)
+    r.calm = calm
+    r.feel(.Gloom, which)
+    r
+}
+
+fn frame_on(mut r: Rig) { r.advance(Player.new(0.0, 1.0, EVEN), 300.0, -40.0, 1.0 / 60.0) }
+
+/// Where `celebrate` puts a point of the player's own space: forward and up (negative) from the feet.
+fn carried(body: (f32, f32, f32, f32), x: f32, y: f32) -> (f32, f32) {
+    let (dx, dy, turn, wide) = body
+    let (s, c) = std.f32.sin_cos(turn)
+    let px = x * wide
+    let py = y + 90.0
+    (dx + c * px - s * py, dy - 90.0 + s * px + c * py)
+}
+
+/// The two boots, the two hands, the middle of the head, its front and its chin, after the body's move.
+fn marks(who: u32, r: Rig) -> [(f32, f32); 7] {
+    let (nx, ny, fx, fy) = hand_spots(who, r)
+    let (hx, hy) = head_spot(who, r)
+    let body = r.joy_move(r.calm)
+    [
+        carried(body, r.at[J_NEAR_X], r.at[J_NEAR_Y]), carried(body, r.at[J_FAR_X], r.at[J_FAR_Y]),
+        carried(body, nx, ny), carried(body, fx, fy),
+        carried(body, hx, hy), carried(body, hx + head_reach(who), hy), carried(body, hx, hy + 60.0),
+    ]
+}
+
+test "losing animations move smoothly from frame to frame and round their loops" {
+    for which in 0..SULKS.to_u64() {
+        for c in 0..2 {
+            let r = loser(which.to_u32(), c == 1)
+            let was = marks(3, r)
+            let (x0, y0, turn0, _) = r.joy_move(r.calm)
+            // Long enough to go round the longest of them twice.
+            for _ in 0..600 {
+                frame_on(mut r)
+                let now = marks(3, r)
+                for i in 0..7 {
+                    let (ax, ay) = was[i]
+                    let (bx, by) = now[i]
+                    // A fist on its way down is meant to be quick; nothing else is.
+                    let most: f32 = if i == 2 || i == 3 { 52.0 } else { 24.0 }
+                    assert(std.f32.hypot(bx - ax, by - ay) < most)
+                }
+                let (x, y, turn, wide) = r.joy_move(r.calm)
+                assert((x - x0).abs() < 12.0 && (y - y0).abs() < 12.0 && (turn - turn0).abs() < 0.16 && wide == 1.0)
+                x0 = x
+                y0 = y
+                turn0 = turn
+                was = now
+            }
+        }
+    }
+}
+
+test "no loser puts a boot, a fist or the head through the ground" {
+    for which in 0..SULKS.to_u64() {
+        for c in 0..2 {
+            let r = loser(which.to_u32(), c == 1)
+            for k in 0..330 {
+                frame_on(mut r)
+                // Each character is looked at ten times a second.
+                for who in 0..CAST {
+                    if (who % 6).to_u64() != k % 6 { continue }
+                    let at = marks(who, r)
+                    for i in 0..2 { assert(at[i].1 <= -4.0) }
+                    for i in 2..4 { assert(at[i].1 + 9.0 * r.hand_size() <= 3.0) }
+                    for i in 4..7 { assert(at[i].1 <= 1.0) }
+                }
+            }
+        }
+    }
+}
+
+test "a flopped figure of every character lies on the grass" {
+    let r = loser(FLOP, false)
+    // Past the bounce, between two looks up.
+    for _ in 0..216 { frame_on(mut r) }
+    assert(r.prone() == 1.0)
+    for who in 0..CAST {
+        let front = marks(who, r)[5]
+        assert(front.1 >= -3.0 && front.1 <= 1.0)
+    }
+}
+
+test "losers with less motion stay where they are and keep still" {
+    for which in 0..SULKS.to_u64() {
+        let r = loser(which.to_u32(), true)
+        for k in 0..480 {
+            let was = marks(3, r)
+            frame_on(mut r)
+            let now = marks(3, r)
+            let (x, y, turn, wide) = r.joy_move(true)
+            assert(x == 0.0 && y == 0.0 && turn == 0.0 && wide == 1.0)
+            assert(r.prone() == 0.0 && r.room(true) == 0.0 && r.shadow_size(true) == 1.0)
+            // Once there, nothing swings about.
+            if k > 180 {
+                for i in 0..7 { assert(std.f32.hypot(now[i].0 - was[i].0, now[i].1 - was[i].1) < 3.0) }
+            }
+        }
+    }
+}
+
+test "a loser never sulks the same way twice running, and all four ways before a repeat" {
+    for seed in 0..9 {
+        for side in 0..2 {
+            let other = 1 - side
+            let score: [u32; 2] = [0, 0]
+            let last: u32 = SULKS
+            let seen: [u32; 4] = [0; 4]
+            for goal in 0..12 {
+                score[other] += 1
+                let which = act_for(.Gloom, seed.to_u32(), score, side.to_u32(), 0)
+                assert(which < SULKS && which != last)
+                last = which
+                seen[which.to_u64()] += 1
+                if goal % 4 == 3 {
+                    for i in 0..4 { assert(seen[i] == (goal.to_u32() + 1) / 4) }
+                }
+            }
+            // The last goal, then full time, then the result screen.
+            let full = act_for(.Gloom, seed.to_u32(), score, side.to_u32(), 1)
+            let result = act_for(.Gloom, seed.to_u32(), score, side.to_u32(), 2)
+            assert(full != last && result != full && result != last)
+        }
+    }
+}
+
+test "a winner's dance follows the seed and the goals, whenever it is asked for" {
+    for later in 0..3 {
+        assert(act_for(.Joy, 5, [2, 3], 0, later.to_u32()) == 7)
+        assert(act_for(.Joy, 5, [2, 3], 1, later.to_u32()) == 8)
+    }
+}
+
+test "an idle stadium draws nothing and makes no noise" {
+    let g = Gala.new(1, false)
+    let p = Pen.new()
+    g.advance(0.1)
+    g.draw_far(mut p)
+    g.draw_near(mut p)
+    assert(p.out.len() == 0)
+    assert(g.sounds().count == 0)
+}
+
+test "the biggest celebration stays within its drawing budget and ends" {
+    let g = Gala.new(5, false)
+    g.start(star(2).kit, 1, 0, true)
+    let p = Pen.new()
+    let most: u64 = 0
+    let heard: u32 = 0
+    for _ in 0..42 {
+        g.advance(0.2)
+        heard += g.sounds().count
+        p.out.clear()
+        g.draw_far(mut p)
+        g.draw_near(mut p)
+        if p.out.len() > most { most = p.out.len() }
+    }
+    assert(most > 1000 && most <= 6000)
+    // The horn, three poppers and six rockets.
+    assert(heard == 10)
+    assert(p.out.len() == 0)
+}
+
+test "fireworks are for night stadiums and big occasions" {
+    let g = Gala.new(5, false)
+    g.start(star(1).kit, 0, 1, false)
+    assert(g.rocket_count == 0)
+    g.start(star(1).kit, 1, 1, false)
+    assert(g.rocket_count == 3)
+    g.start(star(1).kit, 2, 1, true)
+    assert(g.rocket_count == 6)
+}
+
+test "a calm celebration has no flashes, fireworks or streamers" {
+    let g = Gala.new(5, true)
+    g.start(star(2).kit, 1, 0, true)
+    assert(g.rocket_count == 0 && g.ribbon_count == 0 && g.banner_count > 0)
+    for _ in 0..60 {
+        g.advance(0.1)
+        for i in 0..FLASHES { assert(g.snaps[i].age >= BLINK) }
+    }
+}

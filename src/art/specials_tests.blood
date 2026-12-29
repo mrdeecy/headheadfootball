@@ -1,0 +1,106 @@
+namespace thfc
+
+/// The star and the thirteen powers that come of it.
+fn starry() -> [Power; 14] {
+    [.Star, .Steam, .Tangle, .Cannon, .Blink, .MixUp, .Stomp, .Magnet, .Kaboom, .HotBall, .Moon, .Dance, .Viking, .Gate]
+}
+
+fn apart(a: u32, b: u32) -> f32 {
+    let d: f32 = 0.0
+    let shifts: [u32; 3] = [0, 8, 16]
+    for shift in shifts {
+        d += (((a >> shift) & 255).to_f32() - ((b >> shift) & 255).to_f32()).abs()
+    }
+    d
+}
+
+test "every power has a color and a name of its own, and a picture" {
+    let all = starry()
+    for i in 0..14 {
+        let p = Pen.new()
+        draw_own_icon(mut p, all[i])
+        assert(p.out.len() > 20 && p.out.len() < 500)
+        for k in (i + 1)..14 {
+            assert(apart(power_colour(all[i]), power_colour(all[k])) > 40.0)
+            assert(power_name(all[i]) != power_name(all[k]))
+        }
+    }
+}
+
+/// How many numbers everything for the players' own powers adds to one picture of `m`.
+fn own_cost(m: Match) -> u64 {
+    let p = Pen.new()
+    draw_own_under(mut p, m, 1.0, 2.0, false)
+    for i in 0..2 {
+        let r = Rig.new(3)
+        draw_own_over(mut p, m.players[i], r, 2.0, false)
+    }
+    draw_ball_aura(mut p, m, m.ball.x, m.ball.y, 2.0, false)
+    draw_ball_cover(mut p, m.ball, m.ball.x, m.ball.y)
+    draw_held_between(mut p, m, [star(0).kit, visiting_kit(0, 1)], 1.0, 2.0, false)
+    for side in 0..2 {
+        let down = m.pitch.gate[side]
+        if down > 0.0 {
+            draw_gate(mut p, side.to_u32(), down, 0.4, false)
+            draw_gate(mut p, side.to_u32(), down, 0.4, true)
+        }
+    }
+    p.out.len()
+}
+
+test "nothing is drawn for a match where no power runs" {
+    let m = Match.new(1, EVEN, EVEN, true)
+    assert(own_cost(m) == 0)
+}
+
+test "each power stays within its budget, and draws something while it runs" {
+    let all = starry()
+    for i in 1..14 {
+        let k = all[i]
+        let m = Match.new(1, EVEN, EVEN, true)
+        m.players[0].own = k
+        m.players[0].own_t = own_seconds(k) - 0.3
+        m.players[0].own_n = 1
+        m.players[0].vx = 560.0
+        if k == Power.Tangle { m.players[1].tangled_t = 2.0 }
+        if k == Power.MixUp { m.players[1].mixed_t = 2.0 }
+        if k == Power.Dance { m.players[1].dance_t = 2.0 }
+        if k == Power.Magnet { m.players[1].bare_t = 2.0 }
+        if k == Power.Viking { m.players[1].flee_t = 0.8 }
+        if k == Power.Gate { m.pitch.gate[1] = 1.0 }
+        if k == Power.Cannon { m.ball.shell_t = 0.8 }
+        if k == Power.HotBall { m.players[1].burn_t = 0.3 }
+        let cost = own_cost(m)
+        assert(cost > 30 && cost < 1800)
+    }
+}
+
+test "a player who is safe for a moment has an outline" {
+    let m = Match.new(1, EVEN, EVEN, true)
+    m.players[1].safe_t = 0.5
+    let cost = own_cost(m)
+    assert(cost > 0 && cost < 200)
+}
+
+test "every power of a player's own says what it did to the rival" {
+    let all = starry()
+    for i in 1..14 {
+        assert(struck_word(all[i]) != "")
+        for k in (i + 1)..14 { assert(struck_word(all[i]) != struck_word(all[k])) }
+    }
+}
+
+test "the bursts of the players' powers leave motes behind, and go" {
+    let cues: [Happen; 8] = [.Barge, .Fire, .Smash, .Blink, .Stomp, .Burn, .Beat, .Tumble]
+    for what in cues {
+        let f = Fx.new(3, false)
+        f.own_event(Event { what, who: 0, x: 800.0, y: 600.0, force: 1.0 }, 0)
+        let p = Pen.new()
+        f.draw_motes(mut p)
+        assert(p.out.len() > 0 && p.out.len() < 4000)
+        for _ in 0..200 { f.advance(0.02, 0.02) }
+        let gone = Pen.new()
+        f.draw_motes(mut gone)
+        assert(gone.out.len() == 0)
+    }
+}

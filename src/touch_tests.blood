@@ -1,0 +1,286 @@
+/// Fingers on the glass, on their own and in a match.
+namespace thfc
+
+const TICK: f32 = 0.016
+
+fn Touch.at(mut t: Touch, what: Contact, id: u32, x: f32, y: f32, on: Ground) {
+    t.take(Move { what, id, x, y }, on, 0.0)
+}
+
+test "buttons: run, jump and kick at once" {
+    let t = NO_TOUCH
+    t.at(.Down, 1, pad_at(2, 0.0).0, pad_at(2, 0.0).1, .Buttons)
+    assert(t.buttons(TICK) == BTN_RIGHT)
+    t.at(.Down, 2, pad_at(1, 0.0).0, pad_at(1, 0.0).1, .Buttons)
+    t.at(.Down, 3, 1200.0, 400.0, .Buttons)
+    assert(t.buttons(TICK) == BTN_RIGHT + BTN_JUMP + BTN_KICK)
+    // One tap is one kick, however long the finger stays.
+    assert(t.buttons(TICK) == BTN_RIGHT + BTN_JUMP)
+    t.at(.Up, 3, 1200.0, 400.0, .Buttons)
+    t.at(.Up, 2, pad_at(1, 0.0).0, pad_at(1, 0.0).1, .Buttons)
+    assert(t.buttons(TICK) == BTN_RIGHT)
+    t.at(.Up, 1, pad_at(2, 0.0).0, pad_at(2, 0.0).1, .Buttons)
+    assert(t.buttons(TICK) == 0)
+}
+
+test "buttons: a thumb slides from one to the next" {
+    let t = NO_TOUCH
+    t.at(.Down, 1, pad_at(0, 0.0).0, pad_at(0, 0.0).1, .Buttons)
+    assert(t.buttons(TICK) == BTN_LEFT)
+    // Low down it goes straight across.
+    t.at(.Move, 1, PAD_UP + 10.0, PAD_Y + 10.0, .Buttons)
+    assert(t.buttons(TICK) == BTN_RIGHT)
+    t.at(.Move, 1, pad_at(2, 0.0).0, pad_at(2, 0.0).1, .Buttons)
+    assert(t.buttons(TICK) == BTN_RIGHT)
+    // Up to jump, still running, and back.
+    t.at(.Move, 1, PAD_UP + 20.0, PAD_UP_Y + 14.0, .Buttons)
+    assert(t.buttons(TICK) == BTN_RIGHT + BTN_JUMP)
+    t.at(.Move, 1, pad_at(0, 0.0).0, pad_at(0, 0.0).1, .Buttons)
+    assert(t.buttons(TICK) == BTN_LEFT)
+    // Lifting off a button is never a kick.
+    t.at(.Up, 1, pad_at(0, 0.0).0, pad_at(0, 0.0).1, .Buttons)
+    assert(t.buttons(TICK) == 0)
+}
+
+test "buttons: they stand in the corner of a wider window" {
+    let t = NO_TOUCH
+    let (x, y) = pad_at(0, 200.0)
+    assert(x == PAD_LEFT - 200.0)
+    t.take(Move { what: .Down, id: 1, x, y }, .Buttons, 200.0)
+    assert(t.buttons(TICK) == BTN_LEFT)
+}
+
+test "buttons: big, on the screen, and clear of each other and of the kick-off card" {
+    for side in [0.0_f32, 174.0] {
+        for i in 0..3 {
+            let (x, y) = pad_at(i.to_u32(), side)
+            assert(x - PAD_R >= -side && y + PAD_R <= VIEW_H)
+            for k in 0..i {
+                let (bx, by) = pad_at(k.to_u32(), side)
+                assert(std.f32.hypot(x - bx, y - by) > PAD_R * 2.0 + 8.0)
+            }
+        }
+        assert(pad_at(2, side).0 + PAD_R < std.f32.max(1084.0 - side, 800.0) - 500.0)
+    }
+}
+
+test "swipe: sideways runs, back turns round, lifting stops" {
+    let t = NO_TOUCH
+    t.at(.Down, 1, 800.0, 500.0, .Swipe)
+    assert(t.buttons(TICK) == 0)
+    t.at(.Move, 1, 850.0, 505.0, .Swipe)
+    assert(t.buttons(TICK) == BTN_RIGHT)
+    for _ in 0..30 { assert(t.buttons(TICK) == BTN_RIGHT) }
+    t.at(.Move, 1, 1000.0, 505.0, .Swipe)
+    t.at(.Move, 1, 940.0, 505.0, .Swipe)
+    assert(t.buttons(TICK) == BTN_LEFT)
+    t.at(.Up, 1, 940.0, 505.0, .Swipe)
+    assert(t.buttons(TICK) == 0)
+}
+
+test "swipe: up jumps, and a tap kicks as it lifts" {
+    let t = NO_TOUCH
+    t.at(.Down, 1, 800.0, 500.0, .Swipe)
+    t.at(.Move, 1, 806.0, 430.0, .Swipe)
+    assert(t.buttons(TICK) == BTN_JUMP)
+    t.at(.Up, 1, 806.0, 430.0, .Swipe)
+    assert(t.buttons(TICK) == 0)
+    // All between two pictures.
+    t.at(.Down, 2, 800.0, 500.0, .Swipe)
+    t.at(.Move, 2, 806.0, 430.0, .Swipe)
+    t.at(.Up, 2, 806.0, 430.0, .Swipe)
+    assert(t.buttons(TICK) == BTN_JUMP)
+    // A thumb is never quite still.
+    t.at(.Down, 3, 800.0, 500.0, .Swipe)
+    t.at(.Move, 3, 812.0, 509.0, .Swipe)
+    assert(t.buttons(TICK) == 0)
+    t.at(.Up, 3, 812.0, 509.0, .Swipe)
+    assert(t.buttons(TICK) == BTN_KICK)
+    assert(t.buttons(TICK) == 0)
+}
+
+test "swipe: run, jump and kick at once" {
+    let t = NO_TOUCH
+    t.at(.Down, 1, 300.0, 600.0, .Swipe)
+    t.at(.Move, 1, 200.0, 600.0, .Swipe)
+    assert(t.buttons(TICK) == BTN_LEFT)
+    // The second finger kicks as it lands, and only once.
+    t.at(.Down, 2, 1200.0, 600.0, .Swipe)
+    t.at(.Move, 1, 190.0, 530.0, .Swipe)
+    assert(t.buttons(TICK) == BTN_LEFT + BTN_JUMP + BTN_KICK)
+    t.at(.Up, 2, 1200.0, 600.0, .Swipe)
+    assert(t.buttons(TICK) == BTN_LEFT + BTN_JUMP)
+    t.at(.Move, 1, 190.0, 590.0, .Swipe)
+    assert(t.buttons(TICK) == BTN_LEFT)
+}
+
+test "a finger taken away by the phone does nothing more, and nor does a sixth" {
+    for on in [Ground.Buttons, Ground.Swipe] {
+        let t = NO_TOUCH
+        t.at(.Down, 1, pad_at(0, 0.0).0, pad_at(0, 0.0).1, on)
+        t.at(.Lost, 1, pad_at(0, 0.0).0, pad_at(0, 0.0).1, on)
+        assert(t.buttons(TICK) == 0)
+        for id in 1..6 { t.at(.Down, id.to_u32(), pad_at(0, 0.0).0, pad_at(0, 0.0).1, on) }
+        t.at(.Down, 6, pad_at(2, 0.0).0, pad_at(2, 0.0).1, on)
+        assert(t.buttons(TICK) & BTN_RIGHT == 0)
+        for id in 1..7 { t.at(.Lost, id.to_u32(), 0.0, 0.0, on) }
+        t.buttons(TICK)
+        t.at(.Down, 9, pad_at(2, 0.0).0, pad_at(2, 0.0).1, .Menu)
+        t.at(.Up, 9, pad_at(2, 0.0).0, pad_at(2, 0.0).1, .Menu)
+        assert(t.buttons(TICK) == 0)
+    }
+}
+
+/// One picture in which a finger does this. Landing also points and clicks, as on the page.
+fn Desk.finger(mut d: Desk, what: Contact, x: f32, y: f32) {
+    let input = Input { x, y, moved: what == Contact.Down, click: what == Contact.Down, touch: true, move_count: 1, ..NO_INPUT }
+    input.moves[0] = Move { what, id: 1, x, y }
+    d.p = Pen.new()
+    d.g.frame(mut d.p, 0.05, input)
+}
+
+fn Desk.idle(mut d: Desk, seconds: f32) {
+    let left = seconds
+    while left > 0.0 {
+        d.p = Pen { skip: left > 0.05, ..Pen.new() }
+        d.g.frame(mut d.p, 0.05, Input { touch: true, ..NO_INPUT })
+        left -= 0.05
+    }
+}
+
+test "in a match the pad runs, a tap kicks, and a tap on pause is not a kick" {
+    for style in 0..2 {
+        let d = on_pitch()
+        d.g.swipe = style == 1
+        d.finger(.Down, 1100.0, 420.0)
+        d.finger(.Up, 1100.0, 420.0)
+        // The kick shows in what the page reads, in one picture or the other.
+        if style == 1 { assert(d.g.state() / STATE_FINGERS == BTN_KICK) }
+        d.idle(0.1)
+        assert(d.g.state() / STATE_FINGERS == 0)
+        let x = d.g.m.players[0].x
+        d.finger(.Down, pad_at(2, 0.0).0, pad_at(2, 0.0).1)
+        d.finger(.Move, PAD_RIGHT + 54.0, 812.0)
+        assert(d.g.state() / STATE_FINGERS == BTN_RIGHT)
+        d.idle(0.3)
+        assert(d.g.m.players[0].x > x + 20.0)
+        d.finger(.Up, PAD_RIGHT + 54.0, 812.0)
+        assert(d.g.state() / STATE_FINGERS == 0)
+        d.finger(.Down, 1530.0, 70.0)
+        assert(d.g.screen == Screen.Pause && d.g.state() / STATE_FINGERS == 0)
+        d.finger(.Up, 1530.0, 70.0)
+        assert(d.g.state() / STATE_FINGERS == 0)
+        // "Keep playing" is not a kick either, though the finger is still down when play goes on.
+        d.idle(0.2)
+        d.finger(.Down, 800.0, 400.0)
+        assert(d.g.screen == Screen.Play)
+        d.idle(0.1)
+        d.finger(.Up, 800.0, 400.0)
+        assert(d.g.state() / STATE_FINGERS == 0)
+    }
+}
+
+test "the controls switch: in setup, in the pause and in how to play" {
+    let d = desk()
+    assert(!d.g.swipe && d.g.state() & PREF_SWIPE == 0)
+    d.g.go(.Setup)
+    d.idle(0.9)
+    // You, rival, level, stadium, power-ups, controls, kick off.
+    d.g.focus = 5
+    d.p = Pen.new()
+    d.g.frame(mut d.p, 0.05, Input { taps: TAP_RIGHT, touch: true, ..NO_INPUT })
+    assert(d.g.swipe && d.g.state() & PREF_SWIPE != 0)
+    let again = Game.new(7, d.g.state() & PREF_SWIPE)
+    assert(again.swipe)
+    d.g.go(.Help)
+    d.idle(0.9)
+    d.finger(.Down, 1180.0, 820.0)
+    assert(!d.g.swipe && d.g.screen == Screen.Help)
+    d.finger(.Up, 1180.0, 820.0)
+    // A tap on the card of a style chooses it too.
+    d.finger(.Down, 1120.0, 200.0)
+    assert(d.g.swipe)
+    let e = on_pitch()
+    e.finger(.Down, VIEW_W - corner_at(true).0, corner_at(true).1)
+    e.finger(.Up, VIEW_W - corner_at(true).0, corner_at(true).1)
+    e.idle(0.3)
+    e.finger(.Down, 800.0, 764.0)
+    assert(e.g.swipe && e.g.screen == Screen.Pause)
+}
+
+test "music: three different pieces, the liveliest last, never the same match twice running" {
+    let used: u32 = 0
+    for seed in 0..12 {
+        let l = Playlist.new(seed)
+        let was = l.next
+        for _ in 0..25 {
+            assert(l.next[0] != l.next[1] && l.next[0] != l.next[2] && l.next[1] != l.next[2])
+            for i in 0..3 {
+                assert(l.next[i] < TRACKS && track_energy(l.next[i]) <= track_energy(l.next[2]))
+                used = used | 1 << l.next[i]
+            }
+            was = l.next
+            l.turn_over()
+            assert(same_three(l.now, was) && l.now[0] == was[0])
+            assert(l.next[0] != l.now[0] && !same_three(l.next, l.now))
+        }
+    }
+    assert(used == 63)
+}
+
+test "music: the pieces change at half-time and for the last 15 seconds" {
+    let d = on_pitch()
+    let l = d.g.music
+    d.g.m.clock = 31.0
+    assert(d.g.track() == l.now[0])
+    d.g.m.clock = 29.9
+    assert(d.g.track() == l.now[1])
+    d.g.m.clock = 14.9
+    assert(d.g.track() == l.now[2])
+    d.g.m.clock = 0.0
+    d.g.m.golden = true
+    assert(d.g.track() == l.now[2])
+    // The menus keep the main theme, and the next match has music of its own.
+    let t = desk()
+    assert(t.g.track() == 0)
+    t.g.go(.Play)
+    t.wait(0.9)
+    let first = t.g.music.now
+    t.g.go(.Play)
+    t.wait(0.9)
+    assert(t.g.music.now[0] != first[0] && !same_three(t.g.music.now, first))
+}
+
+test "the ball: a new design every match, all of them in turn, and one for the whole match" {
+    let used: u32 = 0
+    for seed in 1..8 {
+        let g = Game.new(seed.to_u32() * 9973, 0)
+        for _ in 0..30 {
+            let was = g.ball
+            g.start([0, 1], false)
+            assert(g.ball != was && g.ball < BALLS)
+            used = used | 1 << g.ball
+            // The match behind the menus does not use one up.
+            let now = g.ball
+            g.start_demo()
+            assert(g.ball == now)
+        }
+    }
+    assert(used == 255)
+    let d = on_pitch()
+    let now = d.g.ball
+    d.idle(1.0)
+    d.g.m.clock = 0.0
+    d.g.m.golden = true
+    d.idle(1.0)
+    assert(d.g.ball == now)
+}
+
+test "the highlighted button is drawn after every other one" {
+    let d = desk()
+    d.idle(1.5)
+    let last = d.p.out.len()
+    // Only the first is lit, yet what it draws comes last: it is the only one with a ring.
+    let was = d.p.out[last - 1]
+    assert(d.g.focus == 0 && was == 2.0 && d.p.out[last - 5] == 14.0)
+}

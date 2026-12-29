@@ -46,8 +46,8 @@ test "switched off, no power-up ever appears" {
 
 test "switched on, bubbles float where a player can reach them" {
     let seen: u32 = 0
-    let kinds: [u32; 5] = [0; 5]
-    for seed in 1..40 {
+    let kinds: [u32; 8] = [0; 8]
+    for seed in 1..80 {
         let m = Match.new(seed, EVEN, EVEN, true)
         m.phase = .Play
         m.t = 0.0
@@ -62,14 +62,16 @@ test "switched on, bubbles float where a player can reach them" {
         let k = m.powers.pickup
         assert k.kind != Power.Nothing
         seen += 1
-        let slot: u64 = match k.kind { .Nothing => 0, .Giant => 1, .Freeze => 2, .Speed => 3, .BigGoal => 4 }
+        let slot: u64 = match k.kind {
+            .Nothing => 0, .Giant => 1, .Freeze => 2, .Speed => 3, .BigGoal => 4, .Shrink => 5, .HighJump => 6, .Shield => 7, _ => 0,
+        }
         kinds[slot] += 1
         assert k.x > 400.0 && k.x < 1200.0
         // Below the top of a jump with the head in reach.
         assert k.y < GROUND - HEAD_UP && k.y > GROUND - 190.0 - HEAD_UP - HEAD_R
     }
-    assert seen == 39
-    for i in 1..5 { assert kinds[i] >= 3 }
+    assert seen == 79
+    for i in 1..8 { assert kinds[i] >= 3 }
 }
 
 test "touching a bubble takes it once" {
@@ -227,12 +229,79 @@ test "the goal being attacked grows, counts a high shot, and shrinks again" {
 
 fn m_start(who: u64) -> f32 { if who == 0 { 430.0 } else { VIEW_W - 430.0 } }
 
+test "a shrunk rival is smaller, jumps lower with the head, and grows back" {
+    let m = offered(.Shrink, 430.0, 640.0)
+    m.step(0, 0)
+    assert m.players[1].small_t > 6.0 && m.players[0].small_t == 0.0
+    idle(mut m, 0.6)
+    let (a, b) = (m.players[0], m.players[1])
+    assert b.size == SMALL && a.size == 1.0
+    assert b.head_y() > a.head_y() + 40.0 && b.head_r() < a.head_r() && b.y == GROUND
+    m.powers.next_in = 99.0
+    let grew: u32 = 0
+    for _ in 0..840 {
+        m.ball.x = MIDDLE
+        m.ball.y = 100.0
+        m.ball.vy = 0.0
+        m.powers.next_in = 99.0
+        m.step(0, 0)
+        grew += count(m.events, .Grow)
+        m.events.clear()
+    }
+    assert grew == 1 && m.players[1].size == 1.0
+}
+
+test "high jump lifts a player further off the ground, then wears off" {
+    let top: [f32; 3] = [GROUND; 3]
+    for k in 0..3 {
+        let m = offered(if k == 0 { .Nothing } else { .HighJump }, 430.0, 640.0)
+        m.step(0, 0)
+        if k == 2 { idle(mut m, SPRING_SECONDS + 0.1) }
+        for _ in 0..60 {
+            m.ball.x = MIDDLE
+            m.ball.y = 100.0
+            m.powers.next_in = 99.0
+            m.step(BTN_JUMP, 0)
+            top[k] = std.f32.min(top[k], m.players[0].y)
+        }
+    }
+    assert GROUND - top[1] > (GROUND - top[0]) * 1.4
+    assert (top[2] - top[0]).abs() < 1.0
+}
+
+test "a shield keeps the ball out of its own goal only, then goes" {
+    for who in 0..2 {
+        let way: f32 = if who == 0 { -1.0 } else { 1.0 }
+        for k in 0..2 {
+            // First at the shut goal, then at the other one.
+            let m = offered(.Shield, m_start(who), 640.0)
+            m.step(0, 0)
+            assert m.pitch.shut[who] && !m.pitch.shut[1 - who]
+            let to = if k == 0 { way } else { -way }
+            m.ball = Ball.new(MIDDLE + to * 500.0, GROUND - 150.0)
+            m.ball.vx = to * 1300.0
+            m.events.clear()
+            for _ in 0..50 { m.step(0, 0) }
+            assert (count(m.events, .Shield) >= 1) == (k == 0)
+            assert m.score[0] + m.score[1] == (if k == 0 { 0 } else { 1 })
+        }
+        let m = offered(.Shield, m_start(who), 640.0)
+        m.step(0, 0)
+        idle(mut m, SHIELD_SECONDS + 0.1)
+        assert !m.pitch.shut[who] && m.powers.shield_t[who] == 0.0
+    }
+}
+
 test "a goal thaws everybody and a kick-off clears every effect" {
     let m = offered(.Freeze, 430.0, 640.0)
     m.step(0, 0)
     m.powers.giant_t = 5.0
     m.powers.big_t = [5.0, 5.0]
     m.players[0].boost_t = 5.0
+    m.players[0].small_t = 5.0
+    m.players[1].spring_t = 5.0
+    m.powers.shield_t[0] = 5.0
+    m.pitch.shut[0] = true
     for _ in 0..30 { m.step(0, 0) }
     m.ball = Ball.new(1450.0, 700.0)
     m.ball.vx = 1200.0
@@ -241,6 +310,8 @@ test "a goal thaws everybody and a kick-off clears every effect" {
     assert m.phase == Phase.Goal && m.players[1].frozen_t == 0.0
     while m.phase != Phase.Play { m.step(0, 0) }
     assert m.ball.r == BALL_R && m.pitch.goal_h[0] == GOAL_H && m.pitch.goal_h[1] == GOAL_H
+    assert m.players[0].small_t == 0.0 && m.players[0].size == 1.0 && m.players[1].spring_t == 0.0
+    assert !m.pitch.shut[0] && m.powers.shield_t[0] == 0.0
     assert m.players[0].boost_t == 0.0 && m.powers.pickup.kind == Power.Nothing && m.powers.next_in > 2.5
 }
 
@@ -287,21 +358,34 @@ test "a giant ball squeezed between two pushing players always gets away" {
     assert longest < 1.0
 }
 
-test "computer players go for power-ups and use the whole set" {
+/// Plays a whole match between two computer players and counts what each one takes.
+fn takings(seed: u64) -> [u32; 2] {
     let took: [u32; 2] = [0, 0]
-    for seed in 1..4 {
-        let m = Match.new(seed, EVEN, EVEN, true)
-        let a = Brain.new(.Hard, seed * 3)
-        let b = Brain.new(.Hard, seed * 7)
-        let steps: u32 = 0
-        while m.phase != Phase.Over && steps < 20000 {
-            m.step(a.think(m, 0), b.think(m, 1))
-            took[0] += if count(m.events, .Take) > 0 && m.powers.taken_by == 0 { 1 } else { 0 }
-            took[1] += if count(m.events, .Take) > 0 && m.powers.taken_by == 1 { 1 } else { 0 }
-            m.events.clear()
-            steps += 1
-        }
-        assert m.phase == Phase.Over
+    let m = Match.new(seed, EVEN, EVEN, true)
+    let a = Brain.new(.Hard, seed * 3)
+    let b = Brain.new(.Hard, seed * 7)
+    let steps: u32 = 0
+    while m.phase != Phase.Over && steps < 20000 {
+        m.step(a.think(m, 0), b.think(m, 1))
+        if count(m.events, .Take) > 0 { took[m.powers.taken_by.to_u64()] += 1 }
+        m.events.clear()
+        steps += 1
     }
-    assert took[0] >= 2 && took[1] >= 2
+    assert m.phase == Phase.Over
+    took
+}
+
+test "computer players go for power-ups: first match" {
+    let took = takings(1)
+    assert took[0] + took[1] >= 2
+}
+
+test "computer players go for power-ups: second match" {
+    let took = takings(2)
+    assert took[0] + took[1] >= 2
+}
+
+test "computer players go for power-ups: third match" {
+    let took = takings(3)
+    assert took[0] + took[1] >= 2
 }

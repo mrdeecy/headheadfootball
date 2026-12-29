@@ -58,7 +58,8 @@ export async function launch({ width = 1280, height = 720, gpu = true, args = []
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
-  async function newPage(url) {
+  /** `phone` gives the page a touch screen in place of a mouse. `first` is a script that runs before the page's own. */
+  async function newPage(url, { phone = false, first = '' } = {}) {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const s = (method, params) => send(method, params, sessionId);
@@ -72,8 +73,14 @@ export async function launch({ width = 1280, height = 720, gpu = true, args = []
       if (m.method === 'Log.entryAdded' && p.entry.level === 'error') errors.push(`${p.entry.text} ${p.entry.url ?? ''}`);
     });
     await Promise.all([s('Page.enable'), s('Runtime.enable'), s('Log.enable')]);
-    await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    const size = (w, h) => s('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
+    await size(width, height);
+    if (phone) await s('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    // The fingers on the glass, by number.
+    const fingers = new Map();
+    const glass = (type, ids = [...fingers.keys()]) => s('Input.dispatchTouchEvent', { type, touchPoints: ids.map((id) => ({ id, x: fingers.get(id)[0], y: fingers.get(id)[1] })) });
     const ready = new Promise((r) => { loaded = r; });
+    if (first) await s('Page.addScriptToEvaluateOnNewDocument', { source: first });
     const nav = await s('Page.navigate', { url });
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
     await ready;
@@ -96,7 +103,11 @@ export async function launch({ width = 1280, height = 720, gpu = true, args = []
       async click(x, y) {
         for (const type of ['mousePressed', 'mouseReleased']) await s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
       },
-      async resize(w, h) { await s('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); },
+      async land(id, x, y) { fingers.set(id, [x, y]); await glass('touchStart'); },
+      async slide(id, x, y) { fingers.set(id, [x, y]); await glass('touchMove'); },
+      async lift(id) { await glass('touchEnd', [id]); fingers.delete(id); },
+      async touch(x, y, ms = 50) { await page.land(9, x, y); await sleep(ms); await page.lift(9); },
+      resize: size,
       async shot(path) {
         const { data } = await s('Page.captureScreenshot', { format: 'png' });
         await writeFile(path, Buffer.from(data, 'base64'));
@@ -119,5 +130,7 @@ export async function launch({ width = 1280, height = 720, gpu = true, args = []
     ws.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
   }
-  return { newPage, close };
+  /** Makes the graphics card forget everything, as a phone may do when it is short of memory. */
+  const crashGpu = () => send('Browser.crashGpuProcess');
+  return { newPage, close, crashGpu };
 }

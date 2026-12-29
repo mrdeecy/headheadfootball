@@ -1,0 +1,64 @@
+/// What the crowd feels during a match, for the ears: how loud its murmur is, and when it groans
+/// "oooo" because the ball came back off the bar.
+namespace thfc
+
+/// A hit on the bar must be at least this hard for the crowd to groan.
+const GROAN_FORCE: f32 = 0.25
+/// People need a moment to see that it stayed out. A goal in that moment means no groan.
+const GROAN_AFTER: f32 = 0.2
+/// The ball may rattle about; the crowd groans once.
+const GROAN_REST: f32 = 3.0
+/// The last seconds of a match make the crowd restless.
+const LATE: f32 = 10.0
+
+@repr(C)
+@derive(Copy)
+pub struct Stands {
+    /// How much is at stake now, from 0 to 1. It follows the ball with some delay.
+    pub thrill: f32
+    /// Seconds until the groan, while `loud` is more than 0.
+    wait: f32
+    loud: f32
+    /// Seconds in which there is no other groan.
+    rest: f32
+}
+
+pub const CALM_STANDS: Stands = Stands { thrill: 0.0, wait: 0.0, loud: 0.0, rest: 0.0 }
+
+/// The ball hit the bar or its post.
+pub fn Stands.bar(mut s: Stands, force: f32) {
+    if force < GROAN_FORCE || s.rest > 0.0 || s.loud > 0.0 { return }
+    s.wait = GROAN_AFTER
+    s.loud = std.f32.clamp(0.6 + 0.6 * force, 0.0, 1.0)
+}
+
+/// It went in after all, or the match is over: nothing to groan about.
+pub fn Stands.forget(mut s: Stands) { s.loud = 0.0 }
+
+/// How much this moment of the match excites people: a ball near a goal, more so when it flies
+/// there; the last seconds; and golden goal, when any shot may end it.
+pub fn stake(m: Match) -> f32 {
+    if m.phase != Phase.Play { return 0.0 }
+    let gap = std.f32.min(m.ball.x, VIEW_W - m.ball.x)
+    let near = 1.0 - std.f32.smoothstep(GOAL_DEPTH, 560.0, gap)
+    let out = if m.ball.x < MIDDLE { -m.ball.vx } else { m.ball.vx }
+    let shot = std.f32.smoothstep(200.0, 1000.0, out)
+    let tense: f32 = if m.golden { 0.45 } else if m.clock < LATE { 0.35 } else { 0.0 }
+    std.f32.min(tense + 0.6 * near + 0.3 * near * shot, 1.0)
+}
+
+/// Moves on by `dt` seconds. Returns how loud a groan starts now, or 0 for none.
+pub fn Stands.advance(mut s: Stands, m: Match, dt: f32) -> f32 {
+    let want = stake(m)
+    // A crowd is quick to rise and slow to settle.
+    let speed: f32 = if want > s.thrill { 2.6 } else { 0.8 }
+    s.thrill += (want - s.thrill) * (1.0 - std.f32.exp(-dt * speed))
+    s.rest = std.f32.max(s.rest - dt, 0.0)
+    if s.loud <= 0.0 { return 0.0 }
+    s.wait -= dt
+    if s.wait > 0.0 { return 0.0 }
+    let loud = s.loud
+    s.loud = 0.0
+    s.rest = GROAN_REST
+    loud
+}

@@ -1,0 +1,125 @@
+/// What a touch screen shows: the three buttons, and pictures of a thumb at work.
+namespace thfc
+
+const SKIN: u32 = 0xF6BC8E
+
+/// The see-through left, up and right buttons, with those in `bits` pressed.
+pub fn draw_pad(mut p: Pen, side: f32, bits: u32) {
+    for i in 0..3 {
+        let (x, y) = pad_at(i.to_u32(), side)
+        let on = held(bits, match i { 0 => BTN_LEFT, 1 => BTN_JUMP, _ => BTN_RIGHT })
+        draw_touch_button(mut p, x, y, PAD_R, i.to_u32(), on, 0.34)
+    }
+}
+
+/// One round button: 0 left, 1 up, 2 right.
+fn draw_touch_button(mut p: Pen, x: f32, y: f32, r: f32, i: u32, on: bool, a: f32) {
+    p.save()
+    p.shift(x, y)
+    if on { p.zoom(0.94, 0.94) }
+    p.oval(0.0, 0.0, r, r)
+    p.glaze(if on { GOLD } else { NAVY }, if on { 0.80 } else { a })
+    p.trace(WHITE, if on { 0.95 } else { 0.62 }, r * 0.07)
+    let ink: u32 = if on { INK } else { WHITE }
+    match i {
+        0 => p.arrow(-r * 0.05, 0.0, r * 0.38, -1.0, 0.0, ink),
+        1 => p.arrow(0.0, -r * 0.05, r * 0.38, 0.0, -1.0, ink),
+        _ => p.arrow(r * 0.05, 0.0, r * 0.38, 1.0, 0.0, ink),
+    }
+    p.restore()
+}
+
+/// A thumb whose tip is at (x, y).
+fn draw_thumb(mut p: Pen, x: f32, y: f32) {
+    p.save()
+    p.shift(x, y)
+    p.turn(-0.55)
+    p.panel(-15.0, -10.0, 30.0, 66.0, 15.0)
+    p.fill(SKIN)
+    p.stroke(INK, 4.0)
+    p.panel(-8.5, -4.0, 17.0, 19.0, 8.0)
+    p.fill(lighter(SKIN, 0.55))
+    p.restore()
+}
+
+/// A ring spreading out from a touch; `u` goes from 0 to 1.
+fn draw_ripple(mut p: Pen, x: f32, y: f32, u: f32) {
+    p.oval(x, y, 10.0 + 34.0 * u, 10.0 + 34.0 * u)
+    p.trace(GOLD, 1.0 - u, 5.0)
+}
+
+/// How to run (0), jump (1) or kick (2) in either style, about 90 across, moving with `t`.
+priv fn draw_gesture(mut p: Pen, x: f32, y: f32, what: u32, swipe: bool, t: f32, calm: bool) {
+    let u = if calm { 0.45 } else { std.f32.rem_euclid(t * 0.8 + what.to_f32() * 0.33, 1.0) }
+    // Pressed for the first part of each go.
+    let press = if u < 0.6 { 0.0 } else { 12.0 * std.f32.sin((u - 0.6) / 0.4 * std.f32.PI) }
+    p.save()
+    p.shift(x, y)
+    if what == 2 {
+        draw_ripple(mut p, 0.0, -8.0, u)
+        draw_thumb(mut p, press * 0.5, -4.0 + press)
+    } else if swipe {
+        let go = std.f32.smoothstep(0.1, 0.7, u)
+        let along = if what == 0 { go * 50.0 - 28.0 } else { 0.0 }
+        let rise = if what == 1 { 22.0 - go * 46.0 } else { 0.0 }
+        // The path it takes, with its arrow.
+        p.begin()
+        if what == 0 {
+            p.at(-34.0, -10.0)
+            p.line(30.0, -10.0)
+        } else {
+            p.at(0.0, 26.0)
+            p.line(0.0, -30.0)
+        }
+        p.trace(GOLD, 0.8, 8.0)
+        if what == 0 {
+            p.arrow(38.0, -10.0, 13.0, 1.0, 0.0, GOLD)
+            p.arrow(-40.0, -10.0, 13.0, -1.0, 0.0, GOLD)
+        } else {
+            p.arrow(0.0, -36.0, 13.0, 0.0, -1.0, GOLD)
+        }
+        draw_thumb(mut p, along, -6.0 + rise)
+    } else if what == 0 {
+        draw_touch_button(mut p, -27.0, -10.0, 25.0, 0, false, 0.9)
+        draw_touch_button(mut p, 29.0, -10.0, 25.0, 2, u < 0.6, 0.9)
+        draw_thumb(mut p, 31.0 + press * 0.5, press)
+    } else {
+        draw_touch_button(mut p, 0.0, -10.0, 28.0, 1, u < 0.6, 0.9)
+        draw_thumb(mut p, 4.0 + press * 0.5, press)
+    }
+    p.restore()
+}
+
+/// Three pictures side by side, `gap` apart, with what each does and how. The words go beside the
+/// pictures, or below them.
+priv fn draw_gestures(mut p: Pen, x: f32, y: f32, gap: f32, swipe: bool, below: bool, t: f32, calm: bool) {
+    let how: [str; 3] = if swipe { ["SWIPE AND HOLD", "SWIPE UP", "TAP ANYWHERE"] } else { ["HOLD", "TAP", "TAP ANYWHERE"] }
+    for i in 0..3 {
+        let name: str = match i { 0 => "RUN", 1 => "JUMP", _ => "KICK" }
+        let cx = x + (i.to_f32() - 1.0) * gap
+        if below {
+            draw_gesture(mut p, cx, y, i.to_u32(), swipe, t, calm)
+            p.text(name, cx, y + 74.0, cut(22.0, 2.9, .Middle), GOLD)
+            p.text(how[i], cx, y + 98.0, cut(14.5, 2.5, .Middle), WHITE)
+        } else {
+            draw_gesture(mut p, cx - gap * 0.5 + 64.0, y, i.to_u32(), swipe, t, calm)
+            p.text(name, cx - gap * 0.5 + 134.0, y, cut(27.0, 3.0, .Left), GOLD)
+            p.text(how[i], cx - gap * 0.5 + 134.0, y + 27.0, cut(16.0, 2.5, .Left), WHITE)
+        }
+    }
+}
+
+/// The round button in the top left corner that goes back.
+pub fn draw_back_button(mut p: Pen, x: f32, y: f32) {
+    p.save()
+    p.shift(x, y)
+    p.zoom(corner_r(true) / PAUSE_R, corner_r(true) / PAUSE_R)
+    p.oval(0.0, 5.0, PAUSE_R, PAUSE_R)
+    p.fill(darker(NAVY, 0.45))
+    p.stroke(INK, 6.0)
+    p.oval(0.0, 0.0, PAUSE_R, PAUSE_R)
+    p.fill(NAVY)
+    p.stroke(INK, 5.0)
+    p.arrow(-2.0, 0.0, 13.0, -1.0, 0.0, WHITE)
+    p.restore()
+}

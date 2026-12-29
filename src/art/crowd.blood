@@ -1,0 +1,246 @@
+/// The stands. Seats are set out in blocks with stairways between, and each half of the pitch
+/// mirrors the other. The people in them are in `fans.blood`.
+namespace thfc
+
+/// The colours of one stadium's stand.
+@derive(Copy)
+struct Terrace {
+    step: u32
+    edge: u32
+    /// Blocks of seats take turns between two colours.
+    seat_a: u32
+    seat_b: u32
+    stair: u32
+    rail: u32
+    /// Distant rows fade towards this, by this much at the back.
+    haze: u32
+    thick: f32
+    /// The first row that exists; 0 is the furthest away.
+    first: u64
+}
+
+fn terrace(stage: u32) -> Terrace {
+    match stage {
+        0 => Terrace {
+            step: 0xC48A55, edge: 0x7E4A2A, seat_a: 0x2A9D8A, seat_b: 0xF6DDA8, stair: 0xE9C08A, rail: 0xFFF1D2,
+            haze: 0xBFE3D8, thick: 0.36, first: 0,
+        },
+        1 => Terrace {
+            step: 0x45359A, edge: 0x231850, seat_a: 0x5F4CD0, seat_b: 0xB9479C, stair: 0x7766D0, rail: 0xC5B6FF,
+            haze: 0x2A1D66, thick: 0.52, first: 0,
+        },
+        2 => Terrace {
+            step: 0xEDB574, edge: 0xB0703E, seat_a: 0xFF7E6B, seat_b: 0x2FB9CC, stair: 0xFFE3B0, rail: 0xC58A4E,
+            haze: 0xFFD9A8, thick: 0.34, first: 1,
+        },
+        3 => Terrace {
+            step: 0x93AED6, edge: 0x5C76A8, seat_a: 0xE0525A, seat_b: 0x3F78D0, stair: 0xE4F0FC, rail: 0xFFFFFF,
+            haze: 0xD6E8F8, thick: 0.36, first: 0,
+        },
+        _ => Terrace {
+            step: 0x6A5596, edge: 0x35275C, seat_a: 0xF2A03C, seat_b: 0x2BAFA8, stair: 0xA18CCB, rail: 0xFFD9A0,
+            haze: 0xB56A92, thick: 0.40, first: 0,
+        },
+    }
+}
+
+const ROWS: u64 = 6
+/// The heights of the heads in each row, from the back to the front.
+const ROW_Y: [f32; 7] = [450.0, 482.0, 515.0, 550.0, 587.0, 625.0, 664.0]
+/// Seats stand in blocks of eight, a stairway apart.
+const SEATS: u64 = 8
+const SEAT: f32 = 46.0
+const BLOCK: f32 = 416.0
+const BLOCKS: u64 = 9
+const STAIR: f32 = 46.0
+
+/// The middle of block `b`. Block 4 stands behind the centre circle.
+fn block_x(b: u64) -> f32 { MIDDLE + (b.to_f32() - 4.0) * BLOCK }
+/// How far row `row` has faded.
+fn Terrace.fade(t: Terrace, row: u64) -> f32 { t.thick * (1.0 - 0.13 * row.to_f32()) }
+
+/// Steps, seats, stairways, entrances and the rail along the back.
+fn stand(mut p: Pen, stage: u32) {
+    let t = terrace(stage)
+    let top = ROW_Y[t.first]
+    let line = darker(t.edge, 0.3)
+    // The walkway along the back.
+    p.begin()
+    p.at(L, top - 22.0)
+    p.line(L + WIDE, top - 22.0)
+    p.at(L, top - 7.0)
+    p.line(L + WIDE, top - 7.0)
+    for i in 0..66 {
+        let x = L + i.to_f32() * 52.0
+        p.at(x, top - 22.0)
+        p.line(x, top + 8.0)
+    }
+    p.stroke(line, 7.0)
+    p.stroke(mix(t.rail, t.haze, 0.25), 3.4)
+    for row in t.first..ROWS {
+        let y = ROW_Y[row]
+        let next = ROW_Y[row + 1]
+        let far = t.fade(row)
+        p.box(L, y + 2.0, WIDE, next - y + 8.0, mix(t.step, t.haze, far * 0.7))
+        p.box(L, y + 2.0, WIDE, 4.0, mix(lighter(t.step, 0.4), t.haze, far * 0.7))
+        p.box(L, next - 3.0, WIDE, 6.0, mix(t.edge, t.haze, far))
+        for b in 0..BLOCKS {
+            let c = mix(if b % 2 == 0 { t.seat_a } else { t.seat_b }, t.haze, far * 0.8)
+            for s in 0..SEATS {
+                let x = block_x(b) + (s.to_f32() - 3.5) * SEAT
+                p.panel(x - 17.5, y + 5.0, 35.0, 28.0, 8.0)
+                p.fill(c)
+                p.stroke(mix(line, t.haze, far), 2.6)
+                p.panel(x - 13.0, y + 9.0, 26.0, 5.0, 2.5)
+                p.glaze(WHITE, 0.32)
+                p.panel(x - 19.0, y + 24.0, 38.0, 10.0, 4.0)
+                p.fill(darker(c, 0.2))
+                p.stroke(mix(line, t.haze, far), 2.6)
+            }
+        }
+    }
+    for b in 0..BLOCKS + 1 { stairway(mut p, t, block_x(b) - BLOCK * 0.5, b) }
+}
+
+/// A flight of steps between two blocks, with a rail on each side. Every other one has an entrance.
+fn stairway(mut p: Pen, t: Terrace, x: f32, b: u64) {
+    let top = ROW_Y[t.first] + 2.0
+    let line = darker(t.edge, 0.3)
+    for row in t.first..ROWS {
+        let y = ROW_Y[row] + 2.0
+        let tall = (ROW_Y[row + 1] - ROW_Y[row]) * 0.5
+        let c = mix(t.stair, t.haze, t.fade(row) * 0.6)
+        for k in 0..2 {
+            let sy = y + k.to_f32() * tall
+            p.box(x - STAIR * 0.5, sy, STAIR, tall, darker(c, 0.18))
+            p.box(x - STAIR * 0.5, sy, STAIR, tall * 0.5, c)
+        }
+    }
+    // Entrances come in pairs, the same distance from the middle.
+    if b == 1 || b == 3 || b == 6 || b == 8 {
+        let y = ROW_Y[2] - 6.0
+        p.panel(x - 30.0, y - 24.0, 60.0, 92.0, 12.0)
+        p.fill(mix(t.step, t.haze, 0.1))
+        p.stroke(line, 4.0)
+        p.begin()
+        p.at(x - 20.0, y + 66.0)
+        p.line(x - 20.0, y + 20.0)
+        p.quad(x - 20.0, y, x, y)
+        p.quad(x + 20.0, y, x + 20.0, y + 20.0)
+        p.line(x + 20.0, y + 66.0)
+        p.close()
+        p.fill(darker(t.edge, 0.55))
+        p.stroke(line, 3.0)
+        p.text(match b { 1 => "A", 3 => "B", 6 => "C", _ => "D" }, x, y - 6.0, cut(13.0, 2.6, .Middle), t.rail)
+    }
+    for s in 0..2 {
+        let rx = x + (if s == 0 { -0.5 } else { 0.5 }) * STAIR
+        p.begin()
+        p.at(rx, top - 14.0)
+        p.line(rx, 660.0)
+        p.stroke(line, 6.0)
+        p.stroke(mix(t.rail, t.haze, 0.2), 2.8)
+    }
+}
+
+/// The rail in front of the first row. It belongs to the pitch, so that the fans stay behind it.
+fn front_rail(mut p: Pen, stage: u32) {
+    let t = terrace(stage)
+    p.begin()
+    p.at(L, 648.0)
+    p.line(L + WIDE, 648.0)
+    for i in 0..34 {
+        let x = L + i.to_f32() * 104.0
+        p.at(x, 648.0)
+        p.line(x, 666.0)
+    }
+    p.stroke(darker(t.edge, 0.3), 7.0)
+    p.stroke(t.rail, 3.2)
+}
+
+/// What somebody wears on their head.
+@derive(Copy, Eq)
+enum Top { Short, Long, Curly, Bald, Bun, Cap, Band, Bucket, Bobble, Crown }
+
+fn top_of(stage: u32, u: f32) -> Top {
+    let n = (u * 20.0).to_u32()
+    if stage == 3 {
+        // Woolly hats in the snow.
+        return match n { 0 | 1 => .Long, 2 => .Short, 3 | 4 => .Curly, 5 => .Crown, _ => .Bobble }
+    }
+    if stage == 2 && n > 14 { return .Bucket }
+    match n {
+        0 | 1 | 2 | 3 | 4 => .Short, 5 | 6 | 7 => .Long, 8 | 9 => .Curly, 10 => .Bald, 11 | 12 => .Bun, 13 | 14 | 15 => .Cap,
+        16 => .Band, 17 => .Bucket, 18 => .Crown, _ => .Bobble,
+    }
+}
+
+fn headwear(mut p: Pen, x: f32, y: f32, k: f32, top: Top, hair: u32, trim: u32, edge: u32) {
+    let r = 15.0 * k
+    let line = 3.0 * k
+    match top {
+        .Bald => {}
+        .Short | .Long | .Bun | .Curly | .Band => {
+            if top == Top.Bun {
+                p.dot(x, y - 18.0 * k, 6.5 * k, hair)
+                p.stroke(edge, line)
+            }
+            p.begin()
+            p.arc(x, y - 1.0 * k, r, r, 0.0, std.f32.PI * 0.95, std.f32.PI * 2.05)
+            p.quad(x + 3.0 * k, y - 11.0 * k, x - r, y + 1.0 * k)
+            p.close()
+            p.fill(hair)
+            p.stroke(edge, line)
+            if top == Top.Band {
+                p.begin()
+                p.at(x - 14.0 * k, y - 6.0 * k)
+                p.quad(x, y - 11.0 * k, x + 14.0 * k, y - 6.0 * k)
+                p.stroke(edge, 7.0 * k)
+                p.stroke(trim, 4.2 * k)
+            }
+        }
+        .Cap | .Bobble => {
+            p.begin()
+            p.arc(x, y - 4.0 * k, r * 1.03, r, 0.0, std.f32.PI, std.f32.TAU)
+            p.close()
+            p.fill(trim)
+            p.stroke(edge, line)
+            if top == Top.Cap {
+                p.panel(x - 2.0 * k, y - 8.0 * k, 23.0 * k, 5.5 * k, 2.7 * k)
+                p.fill(darker(trim, 0.2))
+                p.stroke(edge, 2.4 * k)
+            } else {
+                p.panel(x - 17.0 * k, y - 9.0 * k, 34.0 * k, 7.5 * k, 3.5 * k)
+                p.fill(lighter(trim, 0.6))
+                p.stroke(edge, 2.4 * k)
+                p.dot(x, y - 21.0 * k, 5.5 * k, lighter(trim, 0.6))
+                p.stroke(edge, 2.4 * k)
+            }
+        }
+        .Bucket => {
+            p.begin()
+            p.at(x - 21.0 * k, y - 4.0 * k)
+            p.quad(x - 13.0 * k, y - 8.0 * k, x - 11.0 * k, y - 19.0 * k)
+            p.quad(x, y - 22.0 * k, x + 11.0 * k, y - 19.0 * k)
+            p.quad(x + 13.0 * k, y - 8.0 * k, x + 21.0 * k, y - 4.0 * k)
+            p.quad(x, y - 9.0 * k, x - 21.0 * k, y - 4.0 * k)
+            p.close()
+            p.fill(trim)
+            p.stroke(edge, line)
+        }
+        .Crown => {
+            // A paper crown.
+            p.begin()
+            p.at(x - 13.0 * k, y - 6.0 * k)
+            p.line(x - 15.0 * k, y - 23.0 * k)
+            p.line(x - 7.0 * k, y - 15.0 * k)
+            p.line(x, y - 26.0 * k)
+            p.line(x + 7.0 * k, y - 15.0 * k)
+            p.line(x + 15.0 * k, y - 23.0 * k)
+            p.line(x + 13.0 * k, y - 6.0 * k)
+            p.close()
+            p.fill(trim)
+            p.stroke(edge, line)
+        }
+    }
+}

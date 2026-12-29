@@ -1,0 +1,119 @@
+namespace thfc
+
+fn scored(by: u32) -> Match {
+    let m = Match.new(1, EVEN, EVEN, false)
+    m.phase = .Goal
+    m.scorer = by
+    m
+}
+
+test "at a goal both sides gape, then the scorer's cheer and the others mourn" {
+    let s = CALM_STANDS
+    for by in 0..2 {
+        let m = scored(by.to_u32())
+        assert(crowd_feel(m, by.to_u32(), 0.1, s) == Feel.Gasp && crowd_feel(m, 1 - by.to_u32(), 0.1, s) == Feel.Gasp)
+        assert(crowd_feel(m, by.to_u32(), 0.4, s) == Feel.Cheer)
+        assert(crowd_feel(m, 1 - by.to_u32(), 0.4, s) == Feel.Sad)
+    }
+}
+
+test "the crowd is calm again by the kick-off" {
+    let m = scored(0)
+    let steps: u32 = 0
+    while m.phase == Phase.Goal && steps < 2000 {
+        m.step(0, 0)
+        steps += 1
+    }
+    assert(m.phase == Phase.Ready)
+    assert(crowd_feel(m, 0, 3.0, CALM_STANDS) == Feel.Calm && crowd_feel(m, 1, 3.0, CALM_STANDS) == Feel.Calm)
+}
+
+test "the fans' mouths are round just when the groan is heard" {
+    let s = CALM_STANDS
+    let m = Match.new(1, EVEN, EVEN, false)
+    m.phase = .Play
+    s.bar(0.7)
+    let groaned = false
+    for _ in 0..240 {
+        let loud = s.advance(m, STEP)
+        if loud > 0.0 { groaned = true }
+        assert((crowd_feel(m, 0, 99.0, s) == Feel.Gasp) == groaned)
+        if groaned { break }
+    }
+    assert(groaned)
+    for _ in 0..300 { let _ = s.advance(m, STEP) }
+    assert(crowd_feel(m, 1, 99.0, s) == Feel.Calm)
+}
+
+test "at full time the winner's side cheers, and a golden goal counts the same" {
+    for by in 0..2 {
+        let m = Match.new(1, EVEN, EVEN, false)
+        m.phase = .Over
+        m.golden = true
+        m.score[by] = 1
+        assert(crowd_feel(m, by.to_u32(), 99.0, CALM_STANDS) == Feel.Cheer)
+        assert(crowd_feel(m, 1 - by.to_u32(), 99.0, CALM_STANDS) == Feel.Sad)
+    }
+}
+
+test "with less motion the fans do not hop, and only the cheering leap" {
+    for n in 0..4 {
+        for half in 0..2 { assert(crowd_hop(feel_from(n.to_u32()), half.to_u32(), 1.3, true) == 0.0) }
+    }
+    let high: f32 = 0.0
+    for i in 0..60 { high = std.f32.max(high, crowd_hop(.Cheer, 0, i.to_f32() * 0.02, false)) }
+    assert(high > 12.0)
+    assert(crowd_hop(.Sad, 0, 1.3, false) < 0.0)
+}
+
+test "no two pictures of the crowd have the same number, and none that of a layer" {
+    let seen = Vec.filled(CAST.to_u64() * CAST.to_u64() * STAGES.to_u64() * 16, false)
+    for a in 0..CAST {
+        for b in 0..CAST {
+            for stage in 0..STAGES {
+                for n in 0..FAN_SLOTS {
+                    let id = fans_id([a, b], stage, n / 8, n / 4 % 2, feel_from(n % 4))
+                    assert(id >= FANS_FIRST && FANS_FIRST > STAGES * LAYERS)
+                    let at = (id - FANS_FIRST).to_u64()
+                    assert(!seen[at])
+                    seen[at] = true
+                    // The page holds one match's pictures in the slots that these numbers give.
+                    assert((id - FANS_FIRST) % FAN_SLOTS == n)
+                }
+            }
+        }
+    }
+}
+
+test "a letter row spells every short name from left to right, on both sides" {
+    for who in 0..CAST {
+        let name = short_name(who)
+        assert(name.len() >= 2 && name.len() <= 5)
+        assert(star(who).name.contains(name))
+        for right in [false, true] {
+            let at: u32 = 0
+            // Along the row in the best-seen block, from the left.
+            for i in 0..8 {
+                let seat: u32 = if right { i.to_u32() } else { 7 - i.to_u32() }
+                let (what, n, wide) = thing_at(1, 3, seat, right, name.len().to_u32())
+                if what != Thing.Letters { continue }
+                assert(n == at && wide == name.len().to_u32())
+                at += 1
+            }
+            assert(at == name.len().to_u32())
+        }
+    }
+}
+
+test "a picture of the crowd fits the page's list, and follows who plays" {
+    for who in 0..CAST {
+        let p = Pen.new()
+        draw_fans_picture(mut p, fans_id([who, (who + 1) % CAST], who % STAGES, 0, 1, .Sad))
+        assert(p.out.len() > 2000 && p.out.len() < 150000)
+    }
+    let a = Pen.new()
+    let b = Pen.new()
+    draw_fans_picture(mut a, fans_id([0, 1], 0, 0, 1, .Calm))
+    draw_fans_picture(mut b, fans_id([2, 1], 0, 0, 1, .Calm))
+    assert(a.out.len() != b.out.len())
+}

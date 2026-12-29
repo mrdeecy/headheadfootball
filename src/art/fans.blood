@@ -1,0 +1,1212 @@
+/// The fans. Each half of the stands supports the player on that side, the middle block is mixed,
+/// and how they feel shows on their faces. The page keeps them as still pictures: two sides, two
+/// halves that hop at different times, four feelings.
+namespace thfc
+
+/// What a part of the crowd feels. `Gasp` is both the "oooo" and the shock of a goal.
+@derive(Copy, Eq, Show)
+pub enum Feel { Calm, Gasp, Cheer, Sad }
+
+pub fn feel_from(n: u32) -> Feel { match n { 0 => .Calm, 1 => .Gasp, 2 => .Cheer, _ => .Sad } }
+fn feel_number(f: Feel) -> u32 { match f { .Calm => 0, .Gasp => 1, .Cheer => 2, .Sad => 3 } }
+
+/// The wide eyes at the instant of a goal.
+const SHOCK_SECONDS: f32 = 0.25
+/// How long the "oooo" stays on their faces.
+const OOOO_SECONDS: f32 = 1.4
+
+/// How the fans of the player on `side` feel. `goal_t` is the real seconds since the last goal.
+pub fn crowd_feel(m: Match, side: u32, goal_t: f32, stands: Stands) -> Feel {
+    match m.phase {
+        .Goal => if goal_t < SHOCK_SECONDS { .Gasp } else if m.scorer == side { .Cheer } else { .Sad },
+        .Over => if m.leader() == side { .Cheer } else if m.leader() == 2 { .Calm } else { .Sad },
+        .Play => if stands.rest > GROAN_REST - OOOO_SECONDS { .Gasp } else { .Calm },
+        .Ready => .Calm,
+    }
+}
+
+/// How high a half of the fans stands above their seats just now.
+pub fn crowd_hop(f: Feel, half: u32, time: f32, calm: bool) -> f32 {
+    if calm { return 0.0 }
+    let pace: f32 = if f == Feel.Cheer { 9.0 } else { 2.4 }
+    let beat = std.f32.sin(time * pace + half.to_f32() * 1.7).abs()
+    match f {
+        .Calm => beat * 3.0,
+        .Gasp => 4.0,
+        .Cheer => beat * 15.0,
+        .Sad => -5.0,
+    }
+}
+
+// Picture numbers. The layers of the stadiums come first.
+
+/// The first number of a crowd picture. `web/host.js` holds the same number.
+pub const FANS_FIRST: u32 = 100
+/// The pictures of one match in one stadium: two sides, two halves, four feelings.
+pub const FAN_SLOTS: u32 = 16
+
+/// The number of one picture, for `thfc_layer`. It says everything that the picture shows.
+pub fn fans_id(cast: [u32; 2], stage: u32, side: u32, half: u32, f: Feel) -> u32 {
+    let set = stage + STAGES * (cast[1] + CAST * cast[0])
+    FANS_FIRST + set * FAN_SLOTS + side * 8 + half * 4 + feel_number(f)
+}
+
+pub fn draw_fans_picture(mut p: Pen, id: u32) {
+    let n = id - FANS_FIRST
+    let set = n / FAN_SLOTS
+    let pair = set / STAGES
+    let slot = n % FAN_SLOTS
+    crowd_picture(mut p, set % STAGES, [pair / CAST, pair % CAST], slot / 8, slot / 4 % 2, feel_from(slot % 4))
+}
+
+/// The four layers of the crowd in a match, back to front.
+pub fn draw_crowd_layers(mut p: Pen, g_cast: [u32; 2], stage: u32, m: Match, goal_t: f32, stands: Stands, time: f32, calm: bool, dx: f32) {
+    for half in 0..2 {
+        for side in 0..2 {
+            let f = crowd_feel(m, side.to_u32(), goal_t, stands)
+            p.layer(fans_id(g_cast, stage, side.to_u32(), half.to_u32(), f), dx, -crowd_hop(f, half.to_u32(), time, calm))
+        }
+    }
+}
+
+/// The whole crowd with everybody in the same mood, for the sheets.
+pub fn draw_crowd(mut p: Pen, stage: u32, cast: [u32; 2], f: Feel) {
+    for half in 0..2 {
+        for side in 0..2 { crowd_picture(mut p, stage, cast, side.to_u32(), half.to_u32(), f) }
+    }
+}
+
+// What is particular to each character.
+
+/// A name short enough to spell with one fan for each letter.
+fn short_name(who: u32) -> str {
+    match who {
+        0 => "RUSTY", 1 => "NANA", 2 => "BRINE", 3 => "ZUZU", 4 => "FIZZ", 5 => "MO", 6 => "CLUNK", 7 => "QUEEN",
+        8 => "CHEF", 9 => "COSMO", 10 => "LOOP", 11 => "HELGA", _ => "KING",
+    }
+}
+
+/// The two lines of a homemade sign.
+fn sign_words(who: u32) -> (str, str) {
+    match who {
+        0 => ("RUN RUSTY", "RUN!"),
+        1 => ("NANA KNIT", "MY SCARF"),
+        2 => ("FIRE THE", "CANNON!"),
+        3 => ("DON'T", "BLINK!"),
+        4 => ("TRUST THE", "SCIENCE"),
+        5 => ("MIND THE", "BUS!"),
+        6 => ("WIND HIM", "UP!"),
+        7 => ("LONG LIVE", "THE QUEEN"),
+        8 => ("ORDER", "UP!"),
+        9 => ("TAKE ME", "WITH YOU"),
+        10 => ("PLAY IT", "AGAIN!"),
+        11 => ("HEL-", "GAAA!"),
+        _ => ("BOW TO", "THE BEARD!"),
+    }
+}
+
+// Who sits where.
+
+@derive(Copy, Eq)
+enum Thing { Plain, Letters, Banner, Slogan, Shirt, Flyer, Sign, Stick, Flag, Lost }
+
+/// Something brought along: `block` counts from the middle one, `seat` from the end of the block
+/// nearer the middle, and `wide` is how many neighbours it takes.
+@derive(Copy)
+struct Spot { what: Thing, block: u32, row: u32, seat: u32, wide: u32 }
+
+fn spot(what: Thing, block: u32, row: u32, seat: u32, wide: u32) -> Spot { Spot { what, block, row, seat, wide } }
+
+/// Spread out, so that it stays a crowd. The first block out from the middle is the one best seen.
+/// Seats in the middle block count from the left, and a letter row is as wide as the name.
+fn spots() -> [Spot; 26] {
+    [
+        spot(.Flag, 1, 0, 3, 1), spot(.Stick, 1, 1, 0, 1), spot(.Sign, 1, 1, 6, 1), spot(.Banner, 1, 1, 1, 4),
+        spot(.Letters, 1, 3, 1, 5), spot(.Shirt, 1, 4, 2, 1), spot(.Lost, 1, 4, 4, 1), spot(.Flyer, 1, 4, 6, 1),
+        spot(.Stick, 1, 5, 4, 1),
+        spot(.Flag, 2, 0, 1, 1), spot(.Banner, 2, 1, 1, 4), spot(.Flyer, 2, 3, 1, 1), spot(.Stick, 2, 3, 5, 1),
+        spot(.Shirt, 2, 4, 1, 1), spot(.Sign, 2, 4, 4, 1),
+        spot(.Slogan, 3, 1, 2, 4), spot(.Flyer, 3, 2, 1, 1), spot(.Banner, 3, 3, 3, 4), spot(.Stick, 3, 4, 1, 1),
+        spot(.Shirt, 3, 4, 5, 1),
+        spot(.Slogan, 4, 2, 2, 4), spot(.Sign, 4, 3, 1, 1), spot(.Flyer, 4, 4, 3, 1), spot(.Flag, 4, 1, 5, 1),
+        // The middle block holds only general things.
+        spot(.Slogan, 0, 1, 1, 4), spot(.Slogan, 0, 3, 3, 4),
+    ]
+}
+
+/// What the seat holds, and which of its holders it is, counted from the left.
+fn thing_at(block: u32, row: u32, seat: u32, right: bool, letters: u32) -> (Thing, u32, u32) {
+    for s in spots() {
+        if s.block != block || s.row != row { continue }
+        let wide = if s.what == Thing.Letters { letters } else { s.wide }
+        if seat < s.seat || seat >= s.seat + wide { continue }
+        let k = seat - s.seat
+        return (s.what, if right || block == 0 { k } else { wide - 1 - k }, wide)
+    }
+    (.Plain, 0, 1)
+}
+
+/// The side that seat `i` of the middle block cheers for. Holders of one banner stay together.
+fn middle_side(row: u32, i: u32) -> u32 {
+    if row == 1 && i >= 1 && i < 5 { return 0 }
+    if row == 3 && i >= 3 && i < 7 { return 1 }
+    if noise(row * 57 + i * 13 + 5) < 0.5 { 0 } else { 1 }
+}
+
+// One person.
+
+/// What somebody looks like. Neighbours never get the same face, skin or hair.
+@derive(Copy)
+struct Fan {
+    x: f32
+    y: f32
+    k: f32
+    n: u32
+    /// Which of the faces of a mood this one has.
+    look: u32
+    skin: u32
+    hair: u32
+    shirt: u32
+    trim: u32
+    pattern: Pattern
+    /// Whose colours they wear.
+    who: u32
+    team: bool
+    /// Dressed up like their player.
+    dressed: bool
+    child: bool
+    old: bool
+    top: Top
+}
+
+fn fan_of(stage: u32, row: u32, block: u32, i: u32, x: f32, who: u32, kit: Kit, team: bool) -> Fan {
+    let skins: [u32; 6] = [0xFFD2AA, 0xE8A878, 0xA86A42, 0x7A4A30, 0xF6C49A, 0xC98A5C]
+    let shirts: [u32; 9] = [0xFF5A4A, 0xFFC93C, 0x35B7E8, 0x58C46A, 0xF77FB8, 0xFFFFFF, 0x8E6BE8, 0xFF8A2A, 0x2A9D8A]
+    let hairs: [u32; 7] = [0x3A2432, 0x7A4A28, 0xE8B050, 0xC8502A, 0x5A5478, 0x2A2030, 0xD9D6E6]
+    let n = row * 1711 + (block * SEATS.to_u32() + i) * 23 + stage * 20011
+    let age = noise(n + 14)
+    let child = age < 0.17
+    let old = age > 0.87
+    let pick = (i * 4 + row * 2 + block) % 9
+    let size = (0.86 + row.to_f32() * 0.04) * (0.95 + 0.1 * noise(n + 12)) * (if child { 0.87 } else { 1.0 })
+    Fan {
+        x: x + (noise(n + 5) - 0.5) * 7.0,
+        y: ROW_Y[row.to_u64()] + (noise(n + 13) - 0.4) * 7.0 + (if child { 3.0 } else { 0.0 }),
+        k: size,
+        n,
+        look: i + row * 3 + block * 2,
+        skin: skins[((i * 5 + row * 3 + block + (noise(n + 1) * 2.0).to_u32() * 3) % 6).to_u64()],
+        hair: if old { 0xD9D6E6 } else { hairs[((i * 3 + row + block * 2) % 7).to_u64()] },
+        shirt: if team { kit.shirt } else { shirts[pick.to_u64()] },
+        trim: if team { kit.trim } else { shirts[((pick + 1 + i % 7) % 9).to_u64()] },
+        pattern: if team { kit.pattern } else if noise(n + 9) < 0.2 { .Hoops } else if noise(n + 9) < 0.34 { .Panel } else { .Plain },
+        who,
+        team,
+        dressed: team && noise(n + 15) < 0.38,
+        child,
+        old,
+        top: top_of(stage, noise(n + 6)),
+    }
+}
+
+/// What their arms are doing.
+@derive(Copy, Eq)
+enum Arms { Down, Up, Head, Cheeks, Eyes, Fist, Busy }
+
+fn arms_of(f: Fan, feel: Feel) -> Arms {
+    match feel {
+        .Calm => .Down,
+        .Gasp => match f.look % 4 { 0 => .Head, 1 => .Cheeks, _ => .Down },
+        .Cheer => if f.look % 7 == 6 { .Fist } else { .Up },
+        // In step with `face_of`.
+        .Sad => match f.look % 6 { 0 => .Head, 1 => .Eyes, 3 => .Fist, _ => .Down },
+    }
+}
+
+/// An arm from the shoulder, bent at the elbow, and a hand.
+fn fan_arm(mut p: Pen, f: Fan, way: f32, ex: f32, ey: f32, hx: f32, hy: f32, sleeve: u32) {
+    let k = f.k
+    p.begin()
+    p.at(f.x + way * 14.0 * k, f.y + 18.0 * k)
+    p.quad(f.x + way * ex * k, f.y + ey * k, f.x + hx * k, f.y + hy * k)
+    p.stroke(INK, 8.6 * k)
+    p.stroke(sleeve, 4.6 * k)
+    hand(mut p, f, f.x + hx * k, f.y + hy * k)
+}
+
+fn hand(mut p: Pen, f: Fan, x: f32, y: f32) {
+    p.dot(x, y, 4.8 * f.k, f.skin)
+    p.stroke(INK, 2.2 * f.k)
+}
+
+fn raised_arms(mut p: Pen, f: Fan, arms: Arms) {
+    let sleeve = if f.look % 2 == 0 { f.shirt } else { f.skin }
+    // Some punch higher with one arm than the other.
+    let lean: f32 = match f.look % 4 { 0 => 0.0, 1 => 9.0, 2 => -7.0, _ => 3.0 }
+    match arms {
+        .Up => {
+            fan_arm(mut p, f, -1.0, -28.0, 3.0, -23.0 + lean * 0.3, -21.0 + lean, sleeve)
+            fan_arm(mut p, f, 1.0, 28.0, 3.0, 23.0 + lean * 0.3, -21.0 - lean, sleeve)
+        }
+        .Fist => fan_arm(mut p, f, 1.0, 31.0, 8.0, 23.0, -19.0, sleeve),
+        _ => {}
+    }
+}
+
+/// Hands that lie on the head or face, drawn over it. Only the forearms show, or a stand full of
+/// them would be all arms.
+fn face_arms(mut p: Pen, f: Fan, arms: Arms) {
+    let k = f.k
+    // Where the elbow shows, and where the hand lies.
+    let (ex, ey, hx, hy): (f32, f32, f32, f32) = match arms {
+        .Head => (22.0, 7.0, 12.5, -11.0),
+        .Cheeks => (19.0, 21.0, 13.5, 7.0),
+        .Eyes => (17.0, 19.0, 7.0, 0.0),
+        _ => return,
+    }
+    for s in 0..2 {
+        let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+        p.begin()
+        p.at(f.x + w * ex * k, f.y + ey * k)
+        p.line(f.x + w * hx * k, f.y + hy * k)
+        p.stroke(INK, 8.0 * k)
+        p.stroke(f.shirt, 4.4 * k)
+        hand(mut p, f, f.x + w * hx * k, f.y + hy * k)
+    }
+}
+
+/// The body below the face. `wide` is half the breadth of the shoulders.
+fn torso(mut p: Pen, f: Fan, wide: f32) {
+    let k = f.k
+    let (x, y) = (f.x, f.y)
+    let w = wide * k
+    p.begin()
+    p.at(x - w, y + 50.0 * k)
+    p.quad(x - w * 1.08, y + 12.0 * k, x, y + 11.0 * k)
+    p.quad(x + w * 1.08, y + 12.0 * k, x + w, y + 50.0 * k)
+    p.close()
+    p.fill(f.shirt)
+    p.stroke(INK, 3.0 * k)
+    let t = f.trim
+    p.save()
+    p.clip()
+    match f.pattern {
+        .Hoops | .Rings => {
+            p.begin()
+            for i in 0..2 {
+                let sy = y + (23.0 + i.to_f32() * 10.0) * k
+                p.at(x - w, sy)
+                p.line(x + w, sy)
+            }
+            p.stroke(t, 4.0 * k)
+        }
+        .Panel => p.box(x - 5.0 * k, y + 11.0 * k, 10.0 * k, 40.0 * k, t),
+        .Split => p.box(x, y + 10.0 * k, w * 1.2, 42.0 * k, t),
+        .Sash => {
+            p.begin()
+            p.at(x - w, y + 14.0 * k)
+            p.line(x + w, y + 46.0 * k)
+            p.stroke(t, 9.0 * k)
+        }
+        .Bars => {
+            for i in 0..3 {
+                let bh: f32 = match i { 0 => 14.0, 1 => 24.0, _ => 18.0 }
+                p.box(x + (i.to_f32() * 8.0 - 11.0) * k, y + (46.0 - bh) * k, 6.0 * k, bh * k, t)
+            }
+        }
+        .Bolt => {
+            p.begin()
+            p.at(x + 7.0 * k, y + 14.0 * k)
+            p.line(x - 6.0 * k, y + 29.0 * k)
+            p.line(x + 4.0 * k, y + 27.0 * k)
+            p.line(x - 7.0 * k, y + 44.0 * k)
+            p.stroke(t, 5.0 * k)
+        }
+        .Chevron => {
+            p.begin()
+            p.at(x - w, y + 20.0 * k)
+            p.line(x, y + 34.0 * k)
+            p.line(x + w, y + 20.0 * k)
+            p.stroke(t, 7.0 * k)
+        }
+        .Buttons => {
+            for i in 0..3 {
+                for s in 0..2 { p.dot(x + (s.to_f32() * 12.0 - 6.0) * k, y + (22.0 + i.to_f32() * 9.0) * k, 2.3 * k, t) }
+            }
+        }
+        .Ermine => {
+            p.oval(x, y + 14.0 * k, w * 0.9, 9.0 * k)
+            p.fill(WHITE)
+            for i in 0..3 { p.dot(x + (i.to_f32() * 10.0 - 10.0) * k, y + 19.0 * k, 1.8 * k, INK) }
+        }
+        .Plain => {
+            p.begin()
+            p.at(x - 9.0 * k, y + 12.0 * k)
+            p.quad(x, y + 24.0 * k, x + 9.0 * k, y + 12.0 * k)
+            p.stroke(t, 4.0 * k)
+        }
+    }
+    p.restore()
+}
+
+// The faces.
+
+@derive(Copy, Eq)
+enum Eyes { Dot, Joy, Wide, Shut, Heavy, Sad }
+
+@derive(Copy, Eq)
+enum Brows { None, Up, Worried, Cross, Flat }
+
+@derive(Copy, Eq)
+enum Lips { Smile, Flat, Small, Laugh, Grin, Shout, Tongue, Oh, Frown, Wail, Grit, Wobble }
+
+@derive(Copy)
+struct Mien {
+    eyes: Eyes
+    brows: Brows
+    lips: Lips
+    /// 0 none, 1 a drop of joy or sorrow at each eye, 2 streams.
+    tears: u32
+}
+
+fn mien(eyes: Eyes, brows: Brows, lips: Lips, tears: u32) -> Mien { Mien { eyes, brows, lips, tears } }
+
+/// Four calm faces, three shocked ones, five happy and six sad.
+fn face_of(look: u32, feel: Feel) -> Mien {
+    match feel {
+        .Calm => match look % 4 {
+            0 => mien(.Dot, .None, .Smile, 0),
+            1 => mien(.Dot, .Flat, .Flat, 0),
+            2 => mien(.Dot, .Up, .Grin, 0),
+            _ => mien(.Dot, .None, .Small, 0),
+        },
+        .Gasp => match look % 3 {
+            0 => mien(.Wide, .Up, .Oh, 0),
+            1 => mien(.Wide, .Worried, .Oh, 0),
+            _ => mien(.Wide, .Up, .Small, 0),
+        },
+        .Cheer => match look % 5 {
+            0 => mien(.Joy, .None, .Laugh, 0),
+            1 => mien(.Dot, .Up, .Grin, 0),
+            2 => mien(.Joy, .Up, .Shout, 0),
+            3 => mien(.Joy, .Flat, .Laugh, 0),
+            _ => mien(.Joy, .Up, .Tongue, 0),
+        },
+        .Sad => match look % 6 {
+            0 => mien(.Wide, .Worried, .Wail, 0),
+            1 => mien(.Shut, .Worried, .Frown, 1),
+            2 => mien(.Shut, .Worried, .Wail, 2),
+            3 => mien(.Sad, .Cross, .Grit, 0),
+            4 => mien(.Heavy, .Worried, .Frown, 0),
+            _ => mien(.Sad, .Worried, .Wobble, 1),
+        },
+    }
+}
+
+fn teardrop(mut p: Pen, x: f32, y: f32, k: f32) {
+    p.begin()
+    p.at(x, y - 5.5 * k)
+    p.quad(x + 4.6 * k, y + 2.0 * k, x, y + 3.6 * k)
+    p.quad(x - 4.6 * k, y + 2.0 * k, x, y - 5.5 * k)
+    p.close()
+    p.fill(0x6FD6FF)
+    p.stroke(0x1D5E9C, 1.3 * k)
+}
+
+fn face(mut p: Pen, x: f32, y: f32, k: f32, m: Mien, child: bool) {
+    let dark: u32 = 0x6E1830
+    let big: f32 = if child { 1.2 } else { 1.0 }
+    for s in 0..2 {
+        let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+        let ex = x + w * 5.6 * k
+        let ey = y - 2.0 * k
+        match m.eyes {
+            .Dot => p.dot(ex, ey + 0.5 * k, 2.3 * k * big, INK),
+            .Joy => {
+                p.begin()
+                p.at(ex - 3.8 * k, ey + 1.6 * k)
+                p.quad(ex, ey - 6.0 * k, ex + 3.8 * k, ey + 1.6 * k)
+                p.stroke(INK, 2.6 * k)
+            }
+            .Wide => {
+                p.dot(ex, ey, 4.4 * k * big, WHITE)
+                p.stroke(INK, 1.5 * k)
+                p.dot(ex, ey, 2.0 * k * big, INK)
+            }
+            .Shut => {
+                p.begin()
+                p.at(ex - 3.8 * k, ey - 1.0 * k)
+                p.quad(ex, ey + 4.6 * k, ex + 3.8 * k, ey - 1.0 * k)
+                p.stroke(INK, 2.4 * k)
+            }
+            .Heavy => {
+                p.begin()
+                p.at(ex - 3.6 * k, ey)
+                p.line(ex + 3.6 * k, ey)
+                p.stroke(INK, 2.0 * k)
+                p.dot(ex, ey + 2.2 * k, 1.9 * k, INK)
+            }
+            .Sad => p.dot(ex, ey + 1.0 * k, 2.6 * k * big, INK),
+        }
+        // Brows: `inner` is the end by the nose.
+        let (inner, outer): (f32, f32) = match m.brows {
+            .None => (0.0, 0.0),
+            .Up => (-10.5, -9.5),
+            .Worried => (-11.5, -6.5),
+            .Cross => (-5.0, -11.0),
+            .Flat => (-7.5, -7.5),
+        }
+        if m.brows != Brows.None {
+            p.begin()
+            p.at(x + w * 2.0 * k, y + inner * k)
+            p.line(x + w * 9.5 * k, y + outer * k)
+            p.stroke(INK, 2.4 * k)
+        }
+        match m.tears {
+            1 => teardrop(mut p, x + w * 9.0 * k, y + 4.0 * k, k),
+            2 => {
+                p.begin()
+                p.at(ex, ey + 2.0 * k)
+                p.quad(x + w * 9.5 * k, y + 5.0 * k, x + w * 8.0 * k, y + 14.0 * k)
+                p.stroke(0x4FBFFF, 3.4 * k)
+                teardrop(mut p, x + w * 8.0 * k, y + 15.0 * k, k)
+            }
+            _ => {}
+        }
+    }
+    match m.lips {
+        .Smile | .Flat | .Frown | .Wobble => {
+            p.begin()
+            match m.lips {
+                .Smile => {
+                    p.at(x - 5.0 * k, y + 6.0 * k)
+                    p.quad(x, y + 11.0 * k, x + 5.0 * k, y + 6.0 * k)
+                }
+                .Flat => {
+                    p.at(x - 4.0 * k, y + 8.0 * k)
+                    p.line(x + 4.0 * k, y + 7.4 * k)
+                }
+                .Frown => {
+                    p.at(x - 6.0 * k, y + 11.0 * k)
+                    p.quad(x, y + 4.0 * k, x + 6.0 * k, y + 11.0 * k)
+                }
+                _ => {
+                    p.at(x - 6.5 * k, y + 10.0 * k)
+                    p.quad(x - 3.5 * k, y + 5.0 * k, x, y + 8.5 * k)
+                    p.quad(x + 3.5 * k, y + 12.0 * k, x + 6.5 * k, y + 7.0 * k)
+                }
+            }
+            p.stroke(INK, 2.4 * k)
+        }
+        .Small => {
+            p.oval(x, y + 8.0 * k, 2.4 * k, 2.8 * k)
+            p.fill(dark)
+        }
+        .Oh => {
+            p.oval(x, y + 8.5 * k, 4.4 * k, 5.6 * k)
+            p.fill(dark)
+            p.stroke(INK, 2.0 * k)
+        }
+        .Laugh | .Tongue => {
+            p.begin()
+            p.at(x - 8.5 * k, y + 3.5 * k)
+            p.line(x + 8.5 * k, y + 3.5 * k)
+            p.quad(x + 7.0 * k, y + 14.5 * k, x, y + 14.5 * k)
+            p.quad(x - 7.0 * k, y + 14.5 * k, x - 8.5 * k, y + 3.5 * k)
+            p.close()
+            p.fill(dark)
+            p.stroke(INK, 2.0 * k)
+            p.box(x - 6.6 * k, y + 3.8 * k, 13.2 * k, 3.0 * k, WHITE)
+            if m.lips == Lips.Tongue {
+                p.oval(x + 1.0 * k, y + 13.0 * k, 4.6 * k, 4.4 * k)
+                p.fill(0xFF6E7F)
+                p.stroke(INK, 1.6 * k)
+            } else {
+                p.oval(x, y + 12.0 * k, 4.6 * k, 2.3 * k)
+                p.fill(0xFF6E7F)
+            }
+        }
+        .Grin => {
+            p.begin()
+            p.at(x - 7.5 * k, y + 5.0 * k)
+            p.quad(x, y + 8.0 * k, x + 7.5 * k, y + 5.0 * k)
+            p.quad(x, y + 16.0 * k, x - 7.5 * k, y + 5.0 * k)
+            p.close()
+            p.fill(WHITE)
+            p.stroke(INK, 2.2 * k)
+        }
+        .Shout => {
+            p.oval(x, y + 9.0 * k, 5.4 * k, 7.0 * k)
+            p.fill(dark)
+            p.stroke(INK, 2.0 * k)
+            p.box(x - 3.4 * k, y + 3.4 * k, 6.8 * k, 2.4 * k, WHITE)
+        }
+        .Wail => {
+            p.begin()
+            p.at(x - 7.0 * k, y + 13.0 * k)
+            p.quad(x - 6.0 * k, y + 4.0 * k, x, y + 4.0 * k)
+            p.quad(x + 6.0 * k, y + 4.0 * k, x + 7.0 * k, y + 13.0 * k)
+            p.quad(x, y + 9.0 * k, x - 7.0 * k, y + 13.0 * k)
+            p.close()
+            p.fill(dark)
+            p.stroke(INK, 2.0 * k)
+        }
+        .Grit => {
+            p.panel(x - 7.0 * k, y + 5.0 * k, 14.0 * k, 7.0 * k, 3.0 * k)
+            p.fill(WHITE)
+            p.stroke(INK, 2.2 * k)
+            p.begin()
+            p.at(x - 6.0 * k, y + 8.5 * k)
+            p.line(x + 6.0 * k, y + 8.5 * k)
+            p.stroke(INK, 1.2 * k)
+        }
+    }
+}
+
+/// One whole fan. `wide` is half the breadth of the shoulders.
+fn person(mut p: Pen, f: Fan, feel: Feel, arms: Arms, wide: f32) {
+    let k = f.k
+    // The shocked stretch up and the sad hang their heads.
+    let drop: f32 = match feel { .Calm => 0.0, .Gasp => -2.0, .Cheer => -2.0, .Sad => 4.0 }
+    let g = Fan { y: f.y + drop * k, ..f }
+    let (x, y) = (g.x, g.y)
+    let r = 15.0 * k
+    if f.dressed { dress_back(mut p, g) } else if f.top == Top.Long || f.top == Top.Curly {
+        // Hair that hangs behind the shoulders.
+        p.begin()
+        if f.top == Top.Long {
+            p.slab(x - 18.0 * k, y - 12.0 * k, 36.0 * k, 34.0 * k, 12.0 * k)
+        } else {
+            p.arc(x, y - 4.0 * k, 21.0 * k, 20.0 * k, 0.0, 0.0, std.f32.TAU)
+        }
+        p.fill(f.hair)
+        p.stroke(INK, 3.0 * k)
+    }
+    raised_arms(mut p, g, arms)
+    torso(mut p, f, wide)
+    p.dot(x, y, r, f.skin)
+    p.stroke(INK, 3.0 * k)
+    // A scarf round the neck.
+    if wide < 25.0 && noise(f.n + 10) < (if f.team { 0.35 } else { 0.12 }) {
+        p.panel(x - 13.0 * k, y + 12.0 * k, 26.0 * k, 8.0 * k, 4.0 * k)
+        p.fill(f.trim)
+        p.stroke(INK, 2.4 * k)
+        p.panel(x + 4.0 * k, y + 16.0 * k, 8.0 * k, 17.0 * k, 2.0 * k)
+        p.fill(f.trim)
+        p.stroke(INK, 2.4 * k)
+    }
+    let beard = !f.dressed && !f.child && noise(f.n + 11) > 0.9
+    if beard { chin_beard(mut p, x, y, k, f.hair) }
+    if f.dressed { dress_face(mut p, g) }
+    let m = face_of(f.look, feel)
+    face(mut p, x, y, k, m, f.child)
+    if f.child {
+        p.dot(x - 9.5 * k, y + 5.0 * k, 2.6 * k, mix(f.skin, 0xFF5A6E, 0.45))
+        p.dot(x + 9.5 * k, y + 5.0 * k, 2.6 * k, mix(f.skin, 0xFF5A6E, 0.45))
+    }
+    if (f.old && f.look % 2 == 0) || (!f.dressed && noise(f.n + 17) < 0.09) {
+        p.begin()
+        p.arc(x - 5.8 * k, y - 1.0 * k, 5.0 * k, 4.6 * k, 0.0, 0.0, std.f32.TAU)
+        p.at(x + 10.8 * k, y - 1.0 * k)
+        p.arc(x + 5.8 * k, y - 1.0 * k, 5.0 * k, 4.6 * k, 0.0, 0.0, std.f32.TAU)
+        p.stroke(INK, 1.6 * k)
+    }
+    // Paint on the cheeks in their player's colours.
+    if f.team && !f.dressed && noise(f.n + 18) < 0.22 && m.tears == 0 {
+        for s in 0..2 {
+            p.panel(x + (s.to_f32() * 16.5 - 11.5) * k, y + 3.0 * k, 6.5 * k, 4.5 * k, 1.0)
+            p.fill(f.shirt)
+        }
+    }
+    if f.dressed { dress_top(mut p, g) } else { headwear(mut p, x, y, k, f.top, f.hair, f.trim, INK) }
+    face_arms(mut p, g, arms)
+}
+
+fn chin_beard(mut p: Pen, x: f32, y: f32, k: f32, hair: u32) {
+    let r = 15.0 * k
+    p.begin()
+    p.arc(x, y + 1.0 * k, r * 0.98, r * 0.98, 0.0, 0.05, std.f32.PI - 0.05)
+    p.quad(x, y + 6.0 * k, x + r, y + 2.0 * k)
+    p.close()
+    p.fill(hair)
+    p.stroke(INK, 2.4 * k)
+}
+
+// Dressing up as their player: behind the head, on the face under the mouth, and on top.
+
+fn dress_back(mut p: Pen, f: Fan) {
+    let k = f.k
+    let (x, y) = (f.x, f.y)
+    let hair = star(f.who).hair
+    match f.who {
+        3 => {
+            p.oval(x, y - 2.0 * k, 20.0 * k, 19.0 * k)
+            p.fill(hair)
+            p.stroke(INK, 3.0 * k)
+            p.dot(x + 14.0 * k, y - 18.0 * k, 8.0 * k, hair)
+            p.stroke(INK, 3.0 * k)
+        }
+        6 => {
+            // A silver box round the head.
+            p.panel(x - 21.0 * k, y - 22.0 * k, 42.0 * k, 41.0 * k, 5.0 * k)
+            p.fill(0xC9D6E3)
+            p.stroke(INK, 3.0 * k)
+            for s in 0..2 {
+                p.dot(x + (s.to_f32() * 46.0 - 23.0) * k, y, 4.5 * k, 0xE8A53A)
+                p.stroke(INK, 2.4 * k)
+            }
+        }
+        11 => {
+            // Two braids.
+            for s in 0..2 {
+                let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+                for i in 0..3 {
+                    p.dot(x + w * (17.0 + i.to_f32()) * k, y + (3.0 + i.to_f32() * 9.0) * k, (6.0 - i.to_f32() * 0.6) * k, hair)
+                    p.stroke(INK, 2.4 * k)
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn dress_face(mut p: Pen, f: Fan) {
+    let k = f.k
+    let (x, y) = (f.x, f.y)
+    match f.who {
+        2 => {
+            // A false beard.
+            p.begin()
+            p.at(x - 16.0 * k, y - 1.0 * k)
+            p.quad(x - 22.0 * k, y + 24.0 * k, x, y + 25.0 * k)
+            p.quad(x + 22.0 * k, y + 24.0 * k, x + 16.0 * k, y - 1.0 * k)
+            p.quad(x + 8.0 * k, y + 8.0 * k, x, y + 2.0 * k)
+            p.quad(x - 8.0 * k, y + 8.0 * k, x - 16.0 * k, y - 1.0 * k)
+            p.close()
+            p.fill(star(2).hair)
+            p.stroke(INK, 2.6 * k)
+        }
+        12 => {
+            // A silver beard down to the chest.
+            p.begin()
+            p.at(x - 16.0 * k, y - 1.0 * k)
+            p.quad(x - 20.0 * k, y + 20.0 * k, x - 9.0 * k, y + 24.0 * k)
+            p.quad(x - 6.0 * k, y + 33.0 * k, x, y + 33.0 * k)
+            p.quad(x + 6.0 * k, y + 33.0 * k, x + 9.0 * k, y + 24.0 * k)
+            p.quad(x + 20.0 * k, y + 20.0 * k, x + 16.0 * k, y - 1.0 * k)
+            p.quad(x + 8.0 * k, y + 7.0 * k, x, y + 2.0 * k)
+            p.quad(x - 8.0 * k, y + 7.0 * k, x - 16.0 * k, y - 1.0 * k)
+            p.close()
+            p.fill(star(12).hair)
+            p.stroke(INK, 2.6 * k)
+            p.dot(x, y + 25.0 * k, 2.8 * k, 0xFFD23E)
+            p.stroke(INK, 1.6 * k)
+        }
+        _ => {}
+    }
+}
+
+/// A shape with straight sides, filled and outlined. Points are in head units around the face.
+fn shape(mut p: Pen, f: Fan, pts: [Peak], rgb: u32) {
+    let k = f.k
+    p.begin()
+    p.at(f.x + pts[0].x * k, f.y + pts[0].y * k)
+    for i in 1..pts.len() { p.line(f.x + pts[i].x * k, f.y + pts[i].y * k) }
+    p.close()
+    p.fill(rgb)
+    p.stroke(INK, 2.8 * k)
+}
+
+fn dress_top(mut p: Pen, f: Fan) {
+    let k = f.k
+    let (x, y) = (f.x, f.y)
+    let hair = star(f.who).hair
+    match f.who {
+        0 => shape(mut p, f, [
+            peak(-17.0, 0.0), peak(-25.0, -10.0), peak(-15.0, -12.0), peak(-20.0, -26.0), peak(-7.0, -19.0),
+            peak(-3.0, -33.0), peak(5.0, -20.0), peak(15.0, -30.0), peak(14.0, -16.0), peak(25.0, -15.0),
+            peak(17.0, 0.0), peak(12.0, -9.0), peak(0.0, -10.0), peak(-12.0, -8.0),
+        ], hair),
+        1 => {
+            p.dot(x, y - 21.0 * k, 8.0 * k, hair)
+            p.stroke(INK, 3.0 * k)
+            hair_cap(mut p, x, y, k, hair)
+            p.begin()
+            p.arc(x - 6.0 * k, y - 1.0 * k, 5.4 * k, 5.2 * k, 0.0, 0.0, std.f32.TAU)
+            p.at(x + 11.4 * k, y - 1.0 * k)
+            p.arc(x + 6.0 * k, y - 1.0 * k, 5.4 * k, 5.2 * k, 0.0, 0.0, std.f32.TAU)
+            p.stroke(0xC9971E, 2.0 * k)
+        }
+        2 => {
+            shape(mut p, f, [peak(-15.0, -8.0), peak(-17.0, -20.0), peak(0.0, -25.0), peak(17.0, -20.0), peak(15.0, -8.0)], WHITE)
+            p.box(x - 15.0 * k, y - 13.0 * k, 30.0 * k, 5.0 * k, 0x2456A8)
+            p.dot(x, y - 26.0 * k, 4.0 * k, 0xE8483F)
+            p.stroke(INK, 2.2 * k)
+        }
+        3 => {
+            hair_cap(mut p, x, y, k, hair)
+            for s in 0..2 {
+                p.oval(x + (s.to_f32() * 32.0 - 16.0) * k, y + 9.0 * k, 4.2 * k, 5.0 * k)
+                p.stroke(INK, 4.6 * k)
+                p.stroke(0xFFD23E, 2.6 * k)
+            }
+        }
+        4 => {
+            hair_cap(mut p, x, y, k, hair)
+            p.begin()
+            p.at(x - 2.0 * k, y - 16.0 * k)
+            p.cubic(x - 4.0 * k, y - 34.0 * k, x + 17.0 * k, y - 34.0 * k, x + 9.0 * k, y - 23.0 * k)
+            p.stroke(INK, 8.0 * k)
+            p.stroke(hair, 4.4 * k)
+            for s in 0..2 {
+                p.dot(x + (s.to_f32() * 13.0 - 6.5) * k, y - 11.0 * k, 5.6 * k, 0x9FE8FF)
+                p.stroke(INK, 3.0 * k)
+            }
+        }
+        5 => shape(mut p, f, [
+            peak(-6.0, -11.0), peak(-15.0, -26.0), peak(-6.0, -23.0), peak(-6.0, -35.0), peak(1.0, -27.0), peak(8.0, -36.0),
+            peak(8.0, -24.0), peak(17.0, -28.0), peak(7.0, -11.0),
+        ], hair),
+        6 => {
+            p.begin()
+            p.at(x, y - 22.0 * k)
+            p.line(x + 3.0 * k, y - 34.0 * k)
+            p.stroke(INK, 3.0 * k)
+            p.dot(x + 3.0 * k, y - 35.0 * k, 4.8 * k, 0xFF5A4A)
+            p.stroke(INK, 2.4 * k)
+            for i in 0..3 { p.dot(x + (i.to_f32() * 8.0 - 8.0) * k, y - 17.5 * k, 2.0 * k, 0x37474F) }
+        }
+        7 => {
+            shape(mut p, f, [
+                peak(-15.0, -9.0), peak(-18.0, -30.0), peak(-9.0, -20.0), peak(0.0, -33.0), peak(9.0, -20.0),
+                peak(18.0, -30.0), peak(15.0, -9.0),
+            ], 0xFFD23E)
+            p.dot(x, y - 15.0 * k, 3.4 * k, 0xD81E5B)
+            for i in 0..3 { p.dot(x + (i.to_f32() * 18.0 - 18.0) * k, y - (if i == 1 { 34.0 } else { 31.0 }) * k, 2.8 * k, 0xFFF3B0) }
+        }
+        8 => {
+            for b in [blob(-10.0, -27.0, 9.0), blob(10.0, -27.0, 9.0), blob(0.0, -32.0, 11.0)] {
+                p.dot(x + b.x * k, y + b.y * k, b.r * k, WHITE)
+                p.stroke(INK, 2.8 * k)
+            }
+            p.panel(x - 12.0 * k, y - 27.0 * k, 24.0 * k, 18.0 * k, 3.0 * k)
+            p.fill(WHITE)
+            p.stroke(INK, 2.8 * k)
+        }
+        9 => {
+            for s in 0..2 {
+                let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+                p.begin()
+                p.at(x + w * 5.0 * k, y - 13.0 * k)
+                p.quad(x + w * 6.0 * k, y - 27.0 * k, x + w * 14.0 * k, y - 31.0 * k)
+                p.stroke(INK, 6.0 * k)
+                p.stroke(0x8FD86A, 3.0 * k)
+                p.dot(x + w * 14.0 * k, y - 31.0 * k, 5.6 * k, hair)
+                p.stroke(INK, 2.6 * k)
+            }
+            p.begin()
+            p.arc(x, y - 1.0 * k, 15.0 * k, 15.0 * k, 0.0, std.f32.PI * 1.15, std.f32.PI * 1.85)
+            p.stroke(0x8FD86A, 5.0 * k)
+        }
+        10 => {
+            hair_cap(mut p, x, y, k, hair)
+            p.begin()
+            p.arc(x, y - 3.0 * k, 17.5 * k, 19.0 * k, 0.0, std.f32.PI * 1.05, std.f32.PI * 1.95)
+            p.stroke(INK, 8.0 * k)
+            p.stroke(0x37D3E6, 4.0 * k)
+            for s in 0..2 {
+                p.panel(x + (s.to_f32() * 34.0 - 22.0) * k, y - 8.0 * k, 10.0 * k, 17.0 * k, 5.0 * k)
+                p.fill(0x37D3E6)
+                p.stroke(INK, 2.8 * k)
+            }
+        }
+        11 => {
+            for s in 0..2 {
+                let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+                p.begin()
+                p.at(x + w * 12.0 * k, y - 8.0 * k)
+                p.quad(x + w * 30.0 * k, y - 9.0 * k, x + w * 24.0 * k, y - 31.0 * k)
+                p.quad(x + w * 20.0 * k, y - 19.0 * k, x + w * 11.0 * k, y - 17.0 * k)
+                p.close()
+                p.fill(0xFFF3D8)
+                p.stroke(INK, 2.6 * k)
+            }
+            p.begin()
+            p.arc(x, y - 6.0 * k, 16.0 * k, 15.0 * k, 0.0, std.f32.PI, std.f32.TAU)
+            p.close()
+            p.fill(0xAEBCCB)
+            p.stroke(INK, 3.0 * k)
+            p.box(x - 2.5 * k, y - 21.0 * k, 5.0 * k, 15.0 * k, 0xFFD23E)
+        }
+        _ => {
+            // A tall red and gold crown.
+            p.begin()
+            p.at(x - 14.0 * k, y - 14.0 * k)
+            p.cubic(x - 19.0 * k, y - 38.0 * k, x + 19.0 * k, y - 38.0 * k, x + 14.0 * k, y - 14.0 * k)
+            p.close()
+            p.fill(0xD42A3E)
+            p.stroke(INK, 2.8 * k)
+            p.begin()
+            p.at(x, y - 14.0 * k)
+            p.line(x, y - 32.0 * k)
+            p.stroke(0xFFD23E, 3.6 * k)
+            p.dot(x, y - 34.0 * k, 4.0 * k, 0xFFD23E)
+            p.stroke(INK, 2.2 * k)
+            shape(mut p, f, [
+                peak(-16.0, -8.0), peak(-18.0, -23.0), peak(-10.0, -17.0), peak(-5.0, -24.0), peak(0.0, -17.0), peak(5.0, -24.0),
+                peak(10.0, -17.0), peak(18.0, -23.0), peak(16.0, -8.0),
+            ], 0xFFD23E)
+            p.dot(x, y - 12.0 * k, 3.0 * k, 0x37D3E6)
+        }
+    }
+}
+
+/// A plain head of hair.
+fn hair_cap(mut p: Pen, x: f32, y: f32, k: f32, hair: u32) {
+    let r = 15.0 * k
+    p.begin()
+    p.arc(x, y - 1.0 * k, r, r, 0.0, std.f32.PI * 0.95, std.f32.PI * 2.05)
+    p.quad(x + 3.0 * k, y - 12.0 * k, x - r, y + 1.0 * k)
+    p.close()
+    p.fill(hair)
+    p.stroke(INK, 3.0 * k)
+}
+
+// What they hold up.
+
+/// Text that shrinks to fit a width.
+fn fitted(mut p: Pen, words: str, x: f32, y: f32, size: f32, weight: f32, wide: f32) -> Type {
+    let t = cut(size, weight, .Middle)
+    let w = text_width(words, t)
+    if w > wide { cut(size * wide / w, weight, .Middle) } else { t }
+}
+
+/// A cloth held over the heads of a few neighbours, between the first and the last of them.
+fn cloth(mut p: Pen, first: Fan, last: Fan, words: str, c: u32, ink: u32, named: bool, feel: Feel) {
+    let k = (first.k + last.k) * 0.5
+    let x = (first.x + last.x) * 0.5
+    let half = (last.x - first.x) * 0.5 + 19.0 * k
+    let y = (first.y + last.y) * 0.5
+    // Held high, or let sag.
+    let lift: f32 = match feel { .Calm => 0.0, .Gasp => 0.0, .Cheer => -7.0, .Sad => 14.0 }
+    let sag: f32 = if feel == Feel.Sad { 17.0 } else { 7.0 }
+    let top = y + (lift - 60.0) * k
+    let tall = 36.0 * k
+    for s in 0..2 {
+        let f = if s == 0 { first } else { last }
+        let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+        let hx = x + w * (half - 2.0)
+        fan_arm(mut p, f, w, w * 28.0, lift * 0.5, (hx - f.x) / f.k, (top + tall * 0.7 - f.y) / f.k, f.shirt)
+    }
+    p.begin()
+    p.at(x - half, top)
+    p.quad(x, top + sag * k, x + half, top)
+    p.line(x + half, top + tall)
+    p.quad(x, top + tall + sag * k, x - half, top + tall)
+    p.close()
+    p.fill(c)
+    p.stroke(INK, 3.2 * k)
+    for s in 0..2 {
+        let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+        hand(mut p, if s == 0 { first } else { last }, x + w * (half - 2.0), top + tall * 0.7)
+    }
+    let base = top + (if named { 28.0 } else { 25.5 }) * k + sag * 0.5 * k
+    let t = fitted(mut p, words, x, base, (if named { 23.0 } else { 18.0 }) * k, if named { 3.0 } else { 2.8 }, half * 2.0 - 12.0)
+    if named { p.sign(words, x, base, t, ink) } else { p.text(words, x, base, t, ink) }
+}
+
+/// One letter of the name, held in both hands.
+fn letter_card(mut p: Pen, f: Fan, letter: str, i: u32, kit: Kit, feel: Feel) {
+    let k = f.k
+    let lift: f32 = match feel { .Calm => 0.0, .Gasp => -2.0, .Cheer => if i % 2 == 0 { -10.0 } else { -4.0 }, .Sad => 9.0 }
+    let way: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+    let turn: f32 = match feel { .Calm => 0.05, .Gasp => 0.0, .Cheer => 0.12, .Sad => 0.2 }
+    let cy = f.y + (lift - 38.0) * k
+    for s in 0..2 {
+        let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+        fan_arm(mut p, f, w, w * 25.0, 8.0, w * 17.0, lift - 21.0, f.skin)
+    }
+    p.save()
+    p.shift(f.x, cy)
+    p.turn(way * turn)
+    p.panel(-20.0 * k, -20.0 * k, 40.0 * k, 40.0 * k, 6.0 * k)
+    p.fill(kit.shirt)
+    p.stroke(INK, 3.2 * k)
+    p.panel(-17.0 * k, -17.0 * k, 34.0 * k, 34.0 * k, 4.0 * k)
+    p.stroke(kit.trim, 2.4 * k)
+    p.sign(letter, 0.0, 12.0 * k, cut(25.0 * k, 3.0, .Middle), WHITE)
+    p.restore()
+    for s in 0..2 { hand(mut p, f, f.x + (s.to_f32() * 34.0 - 17.0) * k, f.y + (lift - 20.0) * k) }
+}
+
+/// A head on a poster or a stick shows the same mood.
+fn cut_out_face(feel: Feel) -> Face {
+    match feel {
+        .Calm => CALM,
+        .Gasp => Face { smile: 0.0, open: 0.8, eye: 1.2, brow: 1.0, ..CALM },
+        .Cheer => Face { smile: 1.0, open: 0.9, glee: 1.0, brow: 0.9, ..CALM },
+        .Sad => Face { smile: -1.0, open: 0.5, eye: 0.6, brow: -0.3, look_y: 0.8, ..CALM },
+    }
+}
+
+fn flyer(mut p: Pen, f: Fan, who: u32, kit: Kit, feel: Feel, hides: bool) {
+    let k = f.k
+    // The top of the poster. A sad fan lets it sink, and one hides behind it.
+    let top = f.y + (match feel { .Calm => -96.0, .Gasp => -96.0, .Cheer => -104.0, .Sad => if hides { -3.0 } else { -38.0 } }) * k
+    let x = f.x + (if feel == Feel.Sad && !hides { 16.0 * k } else { 0.0 })
+    // The arms go behind the poster and the hands in front of it.
+    for s in 0..2 {
+        let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+        let hy = top + 52.0 * k
+        fan_arm(mut p, f, w, w * 28.0, (hy - f.y) / k * 0.4 + 10.0, (x - f.x) / k + w * 31.0, (hy - f.y) / k, f.skin)
+    }
+    p.save()
+    p.shift(x, top + 36.0 * k)
+    p.turn(match feel { .Cheer => -0.08, .Sad => if hides { 0.0 } else { 0.22 }, _ => 0.04 })
+    p.zoom(k, k)
+    p.panel(-34.0, -36.0, 68.0, 72.0, 4.0)
+    p.fill(0xFFF8E6)
+    p.stroke(INK, 3.4)
+    p.panel(-30.0, -32.0, 60.0, 64.0, 2.0)
+    p.stroke(kit.shirt, 3.6)
+    p.save()
+    p.shift(1.0, 5.0)
+    p.zoom(0.19, 0.19)
+    draw_head(mut p, who, cut_out_face(feel))
+    p.restore()
+    // Over the head, for a tall hat reaches the top of the poster.
+    p.sign("GO", 0.0, -22.0, cut(11.0, 2.8, .Middle), kit.shirt)
+    let words = "${short_name(who)}!"
+    p.sign(words, 0.0, 29.0, fitted(mut p, words, 0.0, 29.0, 13.0, 3.0, 58.0), WHITE)
+    p.restore()
+    for s in 0..2 { hand(mut p, f, x + (s.to_f32() * 62.0 - 31.0) * k, top + 52.0 * k) }
+}
+
+fn cardboard(mut p: Pen, f: Fan, who: u32, feel: Feel) {
+    let k = f.k
+    let (one, two) = sign_words(who)
+    let t = cut(13.5, 2.7, .Middle)
+    let half = std.f32.min(std.f32.max(text_width(one, t), text_width(two, t)) * 0.5 + 8.0, 56.0)
+    let mid = f.y + (match feel { .Calm => -45.0, .Gasp => -45.0, .Cheer => -55.0, .Sad => -30.0 }) * k
+    for s in 0..2 {
+        let w: f32 = if s == 0 { -1.0 } else { 1.0 }
+        fan_arm(mut p, f, w, w * 30.0, (mid - f.y) / k * 0.3 + 8.0, w * (half - 9.0), (mid - f.y) / k + 17.0, f.skin)
+    }
+    p.save()
+    p.shift(f.x, mid)
+    p.turn(match feel { .Cheer => 0.1, .Sad => -0.2, _ => -0.05 })
+    p.zoom(k, k)
+    p.panel(-half, -20.0, half * 2.0, 39.0, 3.0)
+    p.fill(0xE8BC7A)
+    p.stroke(INK, 3.2)
+    p.text(one, 0.0, -3.0, fitted(mut p, one, 0.0, -3.0, 13.5, 2.7, half * 2.0 - 10.0), INK)
+    p.text(two, 0.0, 14.0, fitted(mut p, two, 0.0, 14.0, 13.5, 2.7, half * 2.0 - 10.0), INK)
+    p.restore()
+    for s in 0..2 { hand(mut p, f, f.x + (s.to_f32() * 2.0 - 1.0) * (half - 9.0) * k, mid + 17.0 * k) }
+}
+
+/// A big cut-out of their player's head, waved about on a stick.
+fn face_stick(mut p: Pen, f: Fan, who: u32, feel: Feel) {
+    let k = f.k
+    let way: f32 = if f.look % 2 == 0 { -1.0 } else { 1.0 }
+    let (hx, hy, turn): (f32, f32, f32) = match feel {
+        .Calm => (22.0, -40.0, 0.12),
+        .Gasp => (20.0, -44.0, 0.0),
+        .Cheer => (26.0, -55.0, 0.3),
+        .Sad => (38.0, 4.0, 1.5),
+    }
+    let (x, y) = (f.x + way * hx * k, f.y + hy * k)
+    p.begin()
+    p.at(f.x + way * 18.0 * k, f.y + 24.0 * k)
+    p.line(x, y)
+    p.stroke(INK, 6.0 * k)
+    p.stroke(0xF4DCB4, 3.0 * k)
+    fan_arm(mut p, f, way, way * 30.0, 30.0, way * 19.0, 18.0, f.shirt)
+    p.save()
+    p.shift(x, y)
+    p.turn(way * turn)
+    p.zoom(0.34 * k, 0.34 * k)
+    draw_head(mut p, who, cut_out_face(feel))
+    p.restore()
+}
+
+/// A flag with the sign of their player's own power.
+fn flag(mut p: Pen, f: Fan, who: u32, kit: Kit, feel: Feel) {
+    let k = f.k
+    let (x, hang): (f32, f32) = (f.x + 22.0 * k, if feel == Feel.Sad { 1.0 } else { 0.0 })
+    let top = f.y + (match feel { .Cheer => -78.0, .Sad => -44.0, _ => -68.0 }) * k
+    p.begin()
+    p.at(x, f.y + 14.0 * k)
+    p.line(x, top)
+    p.stroke(INK, 5.0 * k)
+    p.stroke(0xF4DCB4, 2.4 * k)
+    p.save()
+    p.shift(x, top)
+    // A flag that nobody waves droops down the pole.
+    p.turn(-hang * 0.9)
+    p.zoom(k, k)
+    p.begin()
+    p.at(0.0, 0.0)
+    p.cubic(-14.0, -9.0, -28.0, 8.0, -46.0, -1.0)
+    p.line(-46.0, 31.0)
+    p.cubic(-28.0, 40.0, -14.0, 23.0, 0.0, 32.0)
+    p.close()
+    p.fill(kit.shirt)
+    p.stroke(INK, 3.0)
+    p.shift(-23.0, 16.0)
+    p.zoom(0.56, 0.56)
+    draw_own_icon(mut p, star(who).power)
+    p.restore()
+    fan_arm(mut p, f, 1.0, 32.0, 14.0, 22.0, -6.0, f.shirt)
+}
+
+// Haze.
+
+/// Fades everything drawn since `start` towards `c`, the further away the row the more. Outlines
+/// fade less, so that faces stay clear.
+fn Pen.fog(mut p: Pen, start: u64, c: u32, t: f32) {
+    if t <= 0.0 { return }
+    let n = start
+    while n < p.out.len() {
+        let code = p.out[n].to_u32()
+        match code {
+            13 | 14 => {
+                let rgb = p.out[n + 1].to_u32()
+                p.out[n + 1] = mix(rgb, c, if rgb == INK { t * 0.5 } else { t }).to_f32()
+            }
+            15 | 16 => {
+                p.out[n + 5] = mix(p.out[n + 5].to_u32(), c, t).to_f32()
+                p.out[n + 7] = mix(p.out[n + 7].to_u32(), c, t).to_f32()
+            }
+            _ => {}
+        }
+        n += match code {
+            1 | 2 | 6 | 12 | 18 => 1,
+            4 | 17 | 20 => 2,
+            3 | 5 | 7 | 8 | 13 => 3,
+            14 | 19 => 4,
+            9 | 21 => 5,
+            22 => 6,
+            10 | 23 => 7,
+            11 => 8,
+            _ => 9,
+        }
+    }
+}
+
+// One picture.
+
+fn slogan(n: u32) -> str {
+    match n % 6 { 0 => "HELLO MUM", 1 => "USE YOUR HEAD", 2 => "WE BELIEVE", 3 => "BIG HEADS!", 4 => "GO ON!", _ => "ONE MORE!" }
+}
+
+/// One half of the fans on one side: every other column of seats, so that neighbours move at
+/// different times. Everything that is held up belongs to the second half, which is in front.
+fn crowd_picture(mut p: Pen, stage: u32, cast: [u32; 2], side: u32, half: u32, feel: Feel) {
+    let t = terrace(stage)
+    let kits: [Kit; 2] = [star(cast[0]).kit, visiting_kit(cast[0], cast[1])]
+    let who = cast[side.to_u64()]
+    let kit = kits[side.to_u64()]
+    let right = side == 1
+    let name = short_name(who)
+    let letters = name.len().to_u32()
+    let row: u32 = t.first.to_u32()
+    while row < ROWS.to_u32() {
+        let thick = t.fade(row.to_u64())
+        // Outer blocks first, so that both sides are built the same way from the middle.
+        for d in 0..5 {
+            let away: u32 = 4 - d.to_u32()
+            let b: u32 = if right { 4 + away } else { 4 - away }
+            // The first and last of whatever one group in this block holds.
+            let ends: [Fan; 2] = [fan_of(stage, row, b, 0, 0.0, who, kit, true); 2]
+            let group: Thing = .Plain
+            for s in 0..SEATS.to_u32() {
+                // From the far end towards the middle.
+                let i: u32 = if right { 7 - s } else { s }
+                if away == 0 && middle_side(row, i) != side { continue }
+                let seat: u32 = if away == 0 || right { i } else { 7 - i }
+                let x = block_x(b.to_u64()) + (i.to_f32() - 3.5) * SEAT
+                let (what, at, wide) = thing_at(away, row, seat, right, letters)
+                // Past the scenery there is nobody, but a cloth needs both its ends.
+                if what == Thing.Plain && (x < L - 40.0 || x > L + WIDE + 40.0) { continue }
+                // Some seats stay empty, and the one in front of a name on a shirt always does.
+                if what == Thing.Plain {
+                    if row > 0 && thing_at(away, row - 1, seat, right, letters).0 == Thing.Shirt { continue }
+                    if noise(row * 1711 + (b * 8 + i) * 23 + stage * 20011) < 0.1 { continue }
+                }
+                let brings = what != Thing.Plain && what != Thing.Slogan
+                if half != (if what == Thing.Plain { i % 2 } else { 1 }) { continue }
+                let lost = what == Thing.Lost
+                let mine = if lost { 1 - side } else { side }
+                let team = brings || (away > 0 && noise(row * 977 + (b * 8 + i) * 31 + 7) < 0.5)
+                let f = fan_of(stage, row, b, i, x, cast[mine.to_u64()], kits[mine.to_u64()], team)
+                let mood = if !lost { feel } else if feel == Feel.Sad { Feel.Cheer } else if feel == Feel.Cheer { Feel.Sad } else { feel }
+                if lost { f.dressed = true }
+                if what == Thing.Shirt { f.k = f.k * 1.08 }
+                let arms = match what {
+                    .Plain | .Lost | .Shirt => arms_of(f, mood),
+                    _ => Arms.Busy,
+                }
+                let from = p.out.len()
+                person(mut p, f, mood, arms, if what == Thing.Shirt { 32.0 } else { 21.0 })
+                p.fog(from, t.haze, thick * 0.85)
+                let held = p.out.len()
+                match what {
+                    .Shirt => {
+                        let size = fitted(mut p, name, f.x, f.y, 14.5 * f.k, 3.0, 52.0 * f.k)
+                        p.sign(name, f.x, f.y + 37.0 * f.k, size, WHITE)
+                    }
+                    .Flyer => flyer(mut p, f, who, kit, mood, away == 1),
+                    .Sign => cardboard(mut p, f, who, mood),
+                    .Stick => face_stick(mut p, f, who, mood),
+                    .Flag => flag(mut p, f, who, kit, mood),
+                    .Letters => letter_card(mut p, f, name[at.to_u64()..at.to_u64() + 1], at, kit, mood),
+                    // A scarf held high.
+                    .Plain => if mood == Feel.Cheer && team && f.look % 7 == 2 { raised_scarf(mut p, f) },
+                    .Banner | .Slogan => {
+                        group = what
+                        // The holders come in order of x on the right side and against it on the left.
+                        if at == 0 { ends[0] = f }
+                        if at == wide - 1 { ends[1] = f }
+                    }
+                    .Lost => {}
+                }
+                p.fog(held, t.haze, thick * 0.4)
+            }
+            if group != Thing.Plain {
+                let from = p.out.len()
+                if group == Thing.Banner {
+                    cloth(mut p, ends[0], ends[1], name, kit.shirt, WHITE, true, feel)
+                } else {
+                    // A different one on each side.
+                    let n = away + side * 3
+                    let c: u32 = match n % 3 { 0 => 0xFFFFFF, 1 => 0xFFD23E, _ => 0xFF5A4A }
+                    cloth(mut p, ends[0], ends[1], slogan(n), c, if n % 3 == 2 { WHITE } else { INK }, false, feel)
+                }
+                p.fog(from, t.haze, thick * 0.4)
+            }
+        }
+        row += 1
+    }
+}
+
+/// A scarf in the fan's colours, held over the head.
+fn raised_scarf(mut p: Pen, f: Fan) {
+    let k = f.k
+    let (x, y) = (f.x, f.y)
+    p.begin()
+    p.at(x - 27.0 * k, y - 34.0 * k)
+    p.quad(x, y - 25.0 * k, x + 27.0 * k, y - 34.0 * k)
+    p.line(x + 27.0 * k, y - 23.0 * k)
+    p.quad(x, y - 14.0 * k, x - 27.0 * k, y - 23.0 * k)
+    p.close()
+    p.fill(f.shirt)
+    p.stroke(INK, 2.6 * k)
+    p.begin()
+    for i in 0..4 {
+        let u = (i.to_f32() - 1.5) * 13.0 * k
+        p.at(x + u, y - 29.0 * k)
+        p.line(x + u, y - 20.0 * k)
+    }
+    p.stroke(f.trim, 5.0 * k)
+}

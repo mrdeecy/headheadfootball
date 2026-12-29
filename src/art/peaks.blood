@@ -1,0 +1,223 @@
+/// The stadium in the snow: mountains, pines, log shelters and a cable car.
+namespace thfc
+
+fn peaks_sky(mut p: Pen) {
+    backdrop(mut p, TOP, 520.0, 0x5FB4EE, 0xEAF6FF)
+    p.oval(360.0, 150.0, 360.0, 360.0)
+    p.glow(360.0, 150.0, 30.0, 360.0, 0xFFF8DC, 0.9, 0xFFF8DC, 0.0)
+    p.dot(360.0, 150.0, 50.0, 0xFFFBEA)
+    // Tall mountains far off, then lower and darker ones.
+    for i in 0..10 {
+        let n = along(i, 3)
+        let x = -1000.0 + i.to_f32() * 390.0 + noise(n + 710) * 90.0
+        mountain(mut p, x, 430.0, 340.0 + noise(n + 720) * 90.0, 230.0 + noise(n + 730) * 90.0, 0x9CB9E4, 0xC2D6F2, 0xF6FBFF)
+    }
+    for i in 0..13 {
+        let n = along(i, 4)
+        let x = -960.0 + i.to_f32() * 292.0 + noise(n + 740) * 80.0
+        mountain(mut p, x, 450.0, 230.0 + noise(n + 750) * 60.0, 120.0 + noise(n + 760) * 60.0, 0x6F92CC, 0x8FB0E0, WHITE)
+    }
+    // The wire that the cable cars hang from.
+    p.begin()
+    p.at(L, wire(L))
+    for i in 1..43 { p.line(L + i.to_f32() * 80.0, wire(L + i.to_f32() * 80.0)) }
+    p.stroke(0x4A5C8C, 3.0)
+}
+
+/// A peak lit from the left, `half` wide on each side, with snow down to a ragged edge.
+fn mountain(mut p: Pen, x: f32, foot: f32, half: f32, tall: f32, dark: u32, light: u32, snow: u32) {
+    let top = foot - tall
+    p.begin()
+    p.at(x - half, foot)
+    p.line(x - half * 0.42, foot - tall * 0.52)
+    p.line(x, top)
+    p.line(x + half * 0.36, foot - tall * 0.60)
+    p.line(x + half, foot)
+    p.close()
+    p.fill(light)
+    // The side in the shade.
+    p.begin()
+    p.at(x, top)
+    p.line(x + half * 0.36, foot - tall * 0.60)
+    p.line(x + half, foot)
+    p.line(x + half * 0.16, foot)
+    p.line(x - half * 0.04, foot - tall * 0.45)
+    p.line(x + half * 0.07, foot - tall * 0.70)
+    p.close()
+    p.fill(dark)
+    p.begin()
+    p.at(x, top)
+    p.line(x - half * 0.27, foot - tall * 0.69)
+    p.line(x - half * 0.17, foot - tall * 0.64)
+    p.line(x - half * 0.10, foot - tall * 0.72)
+    p.line(x + half * 0.01, foot - tall * 0.58)
+    p.line(x + half * 0.09, foot - tall * 0.70)
+    p.line(x + half * 0.18, foot - tall * 0.62)
+    p.line(x + half * 0.25, foot - tall * 0.72)
+    p.close()
+    p.fill(snow)
+}
+
+/// How high the cable car's wire hangs at `x`: it sags between masts.
+fn wire(x: f32) -> f32 {
+    let u = std.f32.rem_euclid(x - MIDDLE, 1120.0) / 1120.0
+    196.0 + 4.0 * 46.0 * u * (1.0 - u)
+}
+
+fn cable_cars(mut p: Pen, t: f32) {
+    for i in 0..5 {
+        let x = std.f32.rem_euclid(i.to_f32() * 720.0 + 300.0 + t * 26.0, WIDE + 240.0) + L - 120.0
+        let y = wire(x)
+        let c: u32 = if i % 2 == 0 { 0xE0525A } else { 0xFFC93C }
+        p.save()
+        p.shift(x, y)
+        p.turn(std.f32.sin(t * 1.1 + i.to_f32() * 2.0) * 0.05)
+        p.begin()
+        p.at(0.0, 0.0)
+        p.line(0.0, 26.0)
+        p.stroke(0x3A4A78, 5.0)
+        p.panel(-27.0, 24.0, 54.0, 44.0, 10.0)
+        p.fill(c)
+        p.stroke(INK, 4.0)
+        p.panel(-20.0, 31.0, 40.0, 17.0, 4.0)
+        p.fill(0xD8F2FF)
+        p.stroke(INK, 2.6)
+        p.restore()
+    }
+}
+
+fn pine(mut p: Pen, x: f32, y: f32, k: f32, c: u32) {
+    p.box(x - 6.0 * k, y - 26.0 * k, 12.0 * k, 30.0 * k, 0x6E4A34)
+    for i in 0..4 {
+        let half = (52.0 - i.to_f32() * 11.0) * k
+        let foot = y - (18.0 + i.to_f32() * 32.0) * k
+        let tip = foot - 60.0 * k
+        p.begin()
+        p.at(x, tip)
+        p.quad(x + half * 0.35, foot - 16.0 * k, x + half, foot)
+        p.quad(x, foot + 13.0 * k, x - half, foot)
+        p.quad(x - half * 0.35, foot - 16.0 * k, x, tip)
+        p.close()
+        p.fill(darker(c, 0.05 + 0.06 * (3 - i).to_f32()))
+        // Snow lying on the branches.
+        p.begin()
+        p.at(x, tip)
+        p.quad(x + half * 0.28, foot - 24.0 * k, x + half * 0.70, foot - 10.0 * k)
+        p.quad(x + half * 0.35, foot - 13.0 * k, x + half * 0.16, foot - 25.0 * k)
+        p.quad(x - half * 0.10, foot - 8.0 * k, x - half * 0.36, foot - 18.0 * k)
+        p.quad(x - half * 0.50, foot - 8.0 * k, x - half * 0.78, foot - 7.0 * k)
+        p.quad(x - half * 0.30, foot - 24.0 * k, x, tip)
+        p.close()
+        p.fill(0xF4FAFF)
+    }
+}
+
+fn peaks_back(mut p: Pen) {
+    hill(mut p, 450.0, 90.0, 1.7, 0xE8F3FD, 0xC8DDF2)
+    for i in 0..34 {
+        let n = along(i, 8)
+        let x = -900.0 + i.to_f32() * 104.0 + noise(n + 5) * 44.0
+        pine(mut p, x, 446.0 + noise(n + 40) * 12.0, 0.78 + noise(n + 70) * 0.42, if n % 3 == 0 { 0x2F7D78 } else { 0x2A6B62 })
+    }
+    // Masts for the cable car.
+    for way in [-1.0f32, 0.0, 1.0] {
+        if way == 0.0 { continue }
+        let x = MIDDLE + way * 1120.0
+        p.begin()
+        p.at(x - 24.0, 460.0)
+        p.line(x, 190.0)
+        p.line(x + 24.0, 460.0)
+        p.at(x - 30.0, 192.0)
+        p.line(x + 30.0, 192.0)
+        p.stroke(INK, 12.0)
+        p.stroke(0x7C8FC0, 6.0)
+    }
+    stand(mut p, 3)
+    for b in 0..4 { shelter(mut p, block_x(b * 2 + 1)) }
+    // Flags stand over the blocks between the shelters.
+    for b in 0..5 {
+        for way in [-1.0f32, 1.0] { pennant(mut p, block_x(b * 2) + way * 100.0, if b % 2 == 0 { 0xE0525A } else { 0x3F78D0 }) }
+    }
+}
+
+/// A log roof deep in snow, over one block of seats.
+fn shelter(mut p: Pen, x: f32) {
+    for way in [-1.0f32, 1.0] {
+        p.begin()
+        p.at(x + way * 192.0, 376.0)
+        p.line(x + way * 192.0, 462.0)
+        p.at(x + way * 192.0, 410.0)
+        p.line(x + way * 160.0, 380.0)
+        p.stroke(INK, 16.0)
+        p.stroke(0x9A6540, 9.0)
+    }
+    // The ends of the logs under the eaves.
+    p.panel(x - 214.0, 362.0, 428.0, 20.0, 9.0)
+    p.fill(0x9A6540)
+    p.stroke(INK, 4.5)
+    for i in 0..11 { p.dot(x + (i.to_f32() - 5.0) * 38.0, 372.0, 5.6, 0xD9A06A) }
+    // Icicles.
+    for i in 0..17 {
+        let ix = x + (i.to_f32() - 8.0) * 25.0
+        let long = 11.0 + noise(i.to_u32() * 3 + 90) * 19.0
+        p.begin()
+        p.at(ix - 5.0, 381.0)
+        p.line(ix + 5.0, 381.0)
+        p.line(ix, 381.0 + long)
+        p.close()
+        p.fill(0xDFF3FF)
+        p.trace(0x5C8AC0, 0.8, 1.8)
+    }
+    // Snow, heaped and hanging over the edge.
+    p.begin()
+    p.at(x - 226.0, 360.0)
+    p.cubic(x - 214.0, 326.0, x - 170.0, 312.0, x - 96.0, 310.0)
+    p.cubic(x - 40.0, 298.0, x + 40.0, 298.0, x + 96.0, 310.0)
+    p.cubic(x + 170.0, 312.0, x + 214.0, 326.0, x + 226.0, 360.0)
+    for i in 0..6 {
+        let e = x + 226.0 - i.to_f32() * 75.4
+        p.quad(e - 37.7, if i % 2 == 0 { 388.0 } else { 378.0 }, e - 75.4, 360.0)
+    }
+    p.close()
+    p.blend(0.0, 300.0, 0.0, 380.0, WHITE, 1.0, 0xC9DFF5, 1.0)
+    p.stroke(INK, 4.5)
+    p.begin()
+    p.at(x - 176.0, 334.0)
+    p.quad(x - 130.0, 322.0, x - 84.0, 322.0)
+    p.at(x - 60.0, 317.0)
+    p.line(x - 34.0, 315.0)
+    p.trace(WHITE, 1.0, 6.0)
+}
+
+fn pennant(mut p: Pen, x: f32, c: u32) {
+    p.begin()
+    p.at(x, 456.0)
+    p.line(x, 330.0)
+    p.stroke(INK, 8.0)
+    p.stroke(0xE4F0FC, 3.6)
+    p.begin()
+    p.at(x + 2.0, 334.0)
+    p.quad(x + 34.0, 330.0, x + 62.0, 350.0)
+    p.quad(x + 32.0, 354.0, x + 2.0, 370.0)
+    p.close()
+    p.fill(c)
+    p.stroke(INK, 3.6)
+}
+
+fn snowfall(mut p: Pen, t: f32) {
+    // Two depths, each in a single shape.
+    for d in 0..2 {
+        let near = d.to_f32()
+        p.begin()
+        for i in 0..84 {
+            let n = i.to_u32() * 5 + d.to_u32() * 700 + 8000
+            let fall = 34.0 + 30.0 * near + 22.0 * noise(n)
+            let y = std.f32.rem_euclid(noise(n + 1) * 1040.0 + t * fall, 1040.0) - 90.0
+            let x = L + std.f32.rem_euclid(noise(n + 2) * WIDE + t * (7.0 + 9.0 * near) + std.f32.sin(t * 0.8 + noise(n + 3) * 6.0) * 16.0, WIDE)
+            let r = 1.8 + 1.7 * near + noise(n + 4) * 1.6
+            p.at(x + r, y)
+            p.arc(x, y, r, r, 0.0, 0.0, std.f32.TAU)
+        }
+        p.glaze(WHITE, 0.62 + 0.28 * near)
+    }
+}

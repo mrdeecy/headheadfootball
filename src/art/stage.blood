@@ -1,19 +1,17 @@
-/// The three stadiums. Each is a stack of still layers, drawn once and kept by the page, with a few
+/// The five stadiums. Each is a stack of still layers, drawn once and kept by the page, with a few
 /// moving touches on top.
 namespace thfc
 
-pub const STAGES: u32 = 3
-pub const LAYERS: u32 = 7
+pub const STAGES: u32 = 5
+pub const LAYERS: u32 = 3
 
 pub const LAYER_SKY: u32 = 0
 pub const LAYER_BACK: u32 = 1
-/// Two halves of the crowd, sitting and then cheering, so neighbours move at different times.
-pub const LAYER_FANS: u32 = 2
-pub const LAYER_CHEER: u32 = 4
-pub const LAYER_PITCH: u32 = 6
+/// The crowd goes in front of the back and behind the pitch; its pictures are in `fans.blood`.
+pub const LAYER_PITCH: u32 = 2
 
 pub fn stage_name(stage: u32) -> str {
-    match stage { 0 => "MAPLE PARK", 1 => "LANTERN BOWL", _ => "CORAL COVE" }
+    match stage { 0 => "MAPLE PARK", 1 => "LANTERN BOWL", 2 => "CORAL COVE", 3 => "PINE PEAKS", _ => "SKYLINE DECK" }
 }
 
 /// A repeatable random number from 0 to 1.
@@ -41,10 +39,13 @@ fn backdrop(mut p: Pen, y0: f32, y1: f32, top: u32, bottom: u32) {
 
 pub fn draw_layer(mut p: Pen, stage: u32, layer: u32) {
     match layer {
-        0 => match stage { 0 => park_sky(mut p), 1 => night_sky(mut p), _ => beach_sky(mut p) },
-        1 => match stage { 0 => park_back(mut p), 1 => night_back(mut p), _ => beach_back(mut p) },
-        6 => pitch(mut p, stage),
-        _ => crowd_rows(mut p, stage, layer % 2, layer >= LAYER_CHEER),
+        0 => match stage {
+            0 => park_sky(mut p), 1 => night_sky(mut p), 2 => beach_sky(mut p), 3 => peaks_sky(mut p), _ => roof_sky(mut p),
+        },
+        1 => match stage {
+            0 => park_back(mut p), 1 => night_back(mut p), 2 => beach_back(mut p), 3 => peaks_back(mut p), _ => roof_back(mut p),
+        },
+        _ => pitch(mut p, stage),
     }
 }
 
@@ -88,49 +89,76 @@ fn tree(mut p: Pen, x: f32, y: f32, k: f32, leaf: u32) {
 }
 
 fn park_back(mut p: Pen) {
-    hill(mut p, 520.0, 170.0, 0.6, 0x9BDCC0, 0x7CCB9E)
-    hill(mut p, 560.0, 120.0, 2.9, 0x7FD08A, 0x55B568)
+    hill(mut p, 470.0, 170.0, 0.6, 0x9BDCC0, 0x7CCB9E)
+    hill(mut p, 510.0, 120.0, 2.9, 0x7FD08A, 0x55B568)
     for i in 0..29 {
         let n = along(i, 7)
         let x = -904.0 + i.to_f32() * 122.0 + noise(n + 5) * 50.0
         let leaf: u32 = match n % 4 { 0 => 0x4DB45A, 1 => 0xF2933A, 2 => 0x6CC257, _ => 0xE8653C }
-        tree(mut p, x, 520.0 + noise(n + 40) * 16.0, 0.95 + noise(n + 70) * 0.5, leaf)
+        tree(mut p, x, 462.0 + noise(n + 40) * 14.0, 0.95 + noise(n + 70) * 0.5, leaf)
     }
-    stand(mut p, 0xC98B55, 0xA96C3C, 0x7E4A2A)
-    // Bunting between poles.
-    for i in 0..10 {
-        let x = -1250.0 + i.to_f32() * 410.0
-        p.begin()
-        p.at(x, 540.0)
-        p.line(x, 408.0)
-        p.stroke(0x7E4A2A, 9.0)
-        p.stroke(0xF4DCB4, 4.0)
-        for k in 0..12 {
-            let u = (k.to_f32() + 0.5) / 12.0
-            let fx = x + 410.0 * u
-            let fy = 412.0 + 4.0 * 34.0 * u * (1.0 - u)
-            p.begin()
-            p.at(fx - 12.0, fy)
-            p.line(fx + 12.0, fy)
-            p.line(fx, fy + 25.0)
-            p.close()
-            p.fill(match k % 4 { 0 => 0xFF5A3C, 1 => 0xFFD23E, 2 => 0x2AA8E0, _ => 0xFFFFFF })
-        }
-        p.begin()
-        p.at(x, 412.0)
-        p.quad(x + 205.0, 480.0, x + 410.0, 412.0)
-        p.stroke(0x7E4A2A, 3.0)
+    stand(mut p, 0)
+    // Striped awnings over every other block, and bunting from one to the next.
+    for b in 0..5 {
+        let x = block_x(b * 2)
+        bunting(mut p, x - 208.0, x + 208.0, 346.0)
     }
+    for b in 0..4 { awning(mut p, block_x(b * 2 + 1), if b % 3 == 0 { 0x2AA8E0 } else { 0xFF6A4C }) }
 }
 
-/// Three steps of seating behind the pitch.
-fn stand(mut p: Pen, top: u32, front: u32, edge: u32) {
-    for i in 0..4 {
-        let y = 528.0 + i.to_f32() * 46.0
-        p.box(L, y, WIDE, 50.0, front)
-        p.box(L, y, WIDE, 13.0, top)
-        p.box(L, y + 13.0, WIDE, 5.0, edge)
+fn bunting(mut p: Pen, x0: f32, x1: f32, y: f32) {
+    let wide = x1 - x0
+    for k in 0..12 {
+        let u = (k.to_f32() + 0.5) / 12.0
+        let fx = x0 + wide * u
+        let fy = y + 4.0 * 34.0 * u * (1.0 - u)
+        p.begin()
+        p.at(fx - 12.0, fy)
+        p.line(fx + 12.0, fy)
+        p.line(fx, fy + 25.0)
+        p.close()
+        p.fill(match k % 4 { 0 => 0xFF5A3C, 1 => 0xFFD23E, 2 => 0x2AA8E0, _ => 0xFFFFFF })
     }
+    p.begin()
+    p.at(x0, y)
+    p.quad((x0 + x1) * 0.5, y + 68.0, x1, y)
+    p.stroke(0x7E4A2A, 3.0)
+}
+
+/// A sloping cloth roof on wooden posts, over one block of seats.
+fn awning(mut p: Pen, x: f32, c: u32) {
+    for way in [-1.0f32, 1.0] {
+        p.begin()
+        p.at(x + way * 196.0, 372.0)
+        p.line(x + way * 196.0, 462.0)
+        p.stroke(0x5E3620, 13.0)
+        p.stroke(0xB98050, 7.0)
+    }
+    // Ten strips, narrow at the top.
+    for i in 0..10 {
+        let a = i.to_f32() / 10.0 - 0.5
+        let b = a + 0.1
+        p.begin()
+        p.at(x + a * 330.0, 306.0)
+        p.line(x + b * 330.0, 306.0)
+        p.line(x + b * 436.0, 370.0)
+        p.quad(x + (a + b) * 218.0, 398.0, x + a * 436.0, 370.0)
+        p.close()
+        p.fill(if i % 2 == 0 { c } else { 0xFFF6E2 })
+    }
+    p.begin()
+    p.rect(x - 218.0, 360.0, 436.0, 12.0)
+    p.blend(0.0, 358.0, 0.0, 372.0, 0x5E3620, 0.0, 0x5E3620, 0.28)
+    p.begin()
+    p.at(x - 165.0, 306.0)
+    p.line(x + 165.0, 306.0)
+    p.line(x + 218.0, 370.0)
+    for i in 0..10 {
+        let e = x + 218.0 - i.to_f32() * 43.6
+        p.quad(e - 21.8, 398.0, e - 43.6, 370.0)
+    }
+    p.close()
+    p.stroke(0x5E3620, 5.0)
 }
 
 // Night.
@@ -154,10 +182,10 @@ fn night_sky(mut p: Pen) {
         let n = along(i, 18)
         let x = -890.0 + i.to_f32() * 45.0
         let h = 60.0 + noise(n + 50) * 130.0
-        p.box(x, 460.0 - h, 41.0, h + 60.0, 0x2A1D5E)
+        p.box(x, 350.0 - h, 41.0, h + 60.0, 0x160E3E)
         for k in 0..6 {
             if noise(n * 9 + k.to_u32() + 1000) > 0.5 {
-                p.box(x + 8.0 + (k % 2).to_f32() * 15.0, 470.0 - h + (k / 2).to_f32() * 22.0, 8.0, 10.0, 0xFFCF70)
+                p.box(x + 8.0 + (k % 2).to_f32() * 15.0, 360.0 - h + (k / 2).to_f32() * 22.0, 8.0, 10.0, 0xFFCF70)
             }
         }
     }
@@ -183,33 +211,51 @@ fn bowl(mut p: Pen, y: f32) {
 const LAMPS: [f32; 8] = [-860.0, -400.0, 60.0, 520.0, 1080.0, 1540.0, 2000.0, 2460.0]
 
 fn night_back(mut p: Pen) {
-    // The bowl: an upper tier under a roof of lights.
-    bowl(mut p, 372.0)
-    p.line(L + WIDE, 560.0)
-    p.line(L, 560.0)
+    // An upper tier under a roof of lights.
+    bowl(mut p, 236.0)
+    p.line(L + WIDE, 460.0)
+    p.line(L, 460.0)
     p.close()
-    p.blend(0.0, 380.0, 0.0, 560.0, 0x3A2A78, 1.0, 0x231850, 1.0)
-    // The lowest rows show only at the sides, where the bowl climbs.
-    for row in 0..8 {
+    p.blend(0.0, 250.0, 0.0, 430.0, 0x3A2A78, 1.0, 0x231850, 1.0)
+    // The highest rows are only at the sides, where the bowl climbs.
+    for row in 0..9 {
         for i in 0..168 {
             let n = (row * 100 + i).to_u32()
             let x = L + i.to_f32() * 20.0 + (row % 2).to_f32() * 10.0
-            let y = 420.0 + 116.0 * dip(x) + row.to_f32() * 26.0
+            let y = 306.0 + 116.0 * dip(x) + row.to_f32() * 22.0
+            // Stairways, in line with those of the lower tier.
+            let aisle = std.f32.rem_euclid(x - MIDDLE + BLOCK * 0.5, BLOCK)
+            if y > 396.0 || aisle < 13.0 || aisle > BLOCK - 13.0 { continue }
             let c: u32 = match n * 7 % 5 { 0 => 0x7A5CC8, 1 => 0xB06AC0, 2 => 0x5A78D0, 3 => 0xC88A78, _ => 0x8E7AD8 }
-            p.dot(x, y, 7.5, mix(c, 0x2A1D5E, 0.35))
+            p.panel(x - 8.5, y + 5.0, 17.0, 16.0, 6.0)
+            p.fill(mix(c, 0x2A1D5E, 0.45))
+            p.dot(x, y, 6.6, mix(match n % 3 { 0 => 0xE8B088, 1 => 0x9A6448, _ => 0xF2CBA4 }, 0x2A1D5E, 0.45))
         }
     }
-    bowl(mut p, 344.0)
+    bowl(mut p, 234.0)
     p.stroke(INK, 36.0)
     p.stroke(0x4B39A0, 27.0)
     for i in 0..57 {
         let x = -900.0 + i.to_f32() * 60.0
-        let y = 346.0 + 120.0 * dip(x)
+        let y = 236.0 + 120.0 * dip(x)
         p.oval(x, y + 8.0, 34.0, 34.0)
         p.glow(x, y + 8.0, 2.0, 34.0, 0xFFE9A8, 0.55, 0xFFE9A8, 0.0)
         p.dot(x, y + 5.0, 5.5, 0xFFF6D0)
     }
-    stand(mut p, 0x5C48B4, 0x3C2D86, 0x271C60)
+    stand(mut p, 1)
+    // A board of lights along the front of the upper tier.
+    p.box(L, 390.0, WIDE, 36.0, INK)
+    p.box(L, 394.0, WIDE, 28.0, 0x1A1040)
+    for b in 0..BLOCKS {
+        let x = block_x(b)
+        let c: u32 = match b % 2 { 0 => 0xFFD23E, _ => 0x62E6D0 }
+        p.text(match b % 4 { 0 => "MAKE SOME NOISE", 1 => "HEADS UP", 2 => "LANTERN BOWL", _ => "HEADS UP" }, x, 415.0, cut(19.0, 2.6, .Middle), c)
+        for k in 0..3 {
+            let u = 178.0 + k.to_f32() * 20.0
+            p.dot(x - u, 408.0, 4.0, 0xF77FB8)
+            p.dot(x + u, 408.0, 4.0, 0xF77FB8)
+        }
+    }
     // Floodlights.
     for x in LAMPS {
         p.begin()
@@ -234,10 +280,10 @@ fn night_back(mut p: Pen) {
 
 fn beach_sky(mut p: Pen) {
     backdrop(mut p, TOP, 470.0, 0xFF7E6B, 0xFFE3A0)
-    p.oval(800.0, 440.0, 560.0, 560.0)
-    p.glow(800.0, 440.0, 60.0, 560.0, 0xFFF6C8, 0.9, 0xFFF6C8, 0.0)
-    p.dot(800.0, 420.0, 100.0, 0xFFF3B0)
-    p.dot(800.0, 420.0, 86.0, 0xFFFCE4)
+    p.oval(800.0, 400.0, 560.0, 560.0)
+    p.glow(800.0, 400.0, 60.0, 560.0, 0xFFF6C8, 0.9, 0xFFF6C8, 0.0)
+    p.dot(800.0, 380.0, 100.0, 0xFFF3B0)
+    p.dot(800.0, 380.0, 86.0, 0xFFFCE4)
     // Bars of cloud: nine in the middle and four on each side.
     for i in 0..17 {
         let y = 90.0 + (i % 9).to_f32() * 34.0
@@ -286,15 +332,18 @@ fn palm(mut p: Pen, x: f32, y: f32, k: f32, lean: f32) {
 }
 
 fn beach_back(mut p: Pen) {
-    backdrop(mut p, 432.0, 600.0, 0x46C4D8, 0x1B8FC4)
+    backdrop(mut p, 388.0, 520.0, 0x46C4D8, 0x1B8FC4)
     for i in 0..115 {
         let n = i.to_u32()
-        let y = 440.0 + noise(n + 77) * 120.0
+        let y = 394.0 + noise(n + 77) * 50.0
         let near = std.f32.max(0.0, 1.0 - (L + noise(n) * WIDE - 800.0).abs() / 700.0)
         p.panel(L + noise(n) * WIDE, y, 30.0 + noise(n + 9) * 90.0, 4.0, 2.0)
         p.glaze(0xFFF3C0, 0.25 + 0.5 * near)
     }
     // Islands and a sail.
+    // Everything out at sea is drawn 44 lower and then lifted.
+    p.save()
+    p.shift(0.0, -44.0)
     let islands: [(f32, f32, f32, f32, u32); 4] = [
         (-780.0, -560.0, 350.0, -250.0, 0x8A62A4), (-110.0, 80.0, 330.0, 330.0, 0x7C5C9E),
         (1180.0, 1420.0, 300.0, 1740.0, 0x8A62A4), (1930.0, 2130.0, 340.0, 2440.0, 0x7C5C9E),
@@ -323,119 +372,66 @@ fn beach_back(mut p: Pen) {
     p.quad(470.0, 486.0, 526.0, 456.0)
     p.close()
     p.fill(0x5B3A6E)
-    backdrop(mut p, 552.0, 720.0, 0xFFE2A6, 0xF2C47C)
+    p.restore()
+    backdrop(mut p, 442.0, 560.0, 0xFFE2A6, 0xF2C47C)
     p.begin()
-    p.at(L, 556.0)
-    for i in 0..85 { p.line(L + i.to_f32() * 40.0, 552.0 + std.f32.sin((i.to_f32() - 20.0) * 0.9) * 5.0) }
-    p.trace(WHITE, 0.9, 9.0)
-    stand(mut p, 0xFFD9A0, 0xE8A868, 0xB87442)
-    let shades: [f32; 10] = [-870.0, -510.0, -140.0, 250.0, 610.0, 1010.0, 1390.0, 1750.0, 2130.0, 2490.0]
-    for i in 0..shades.len() {
-        let x = shades[i]
-        parasol(mut p, x, 540.0, if i % 2 == 1 { 0xFF5A6E } else { 0x2AB4D8 })
+    p.at(L, 446.0)
+    for i in 0..85 { p.line(L + i.to_f32() * 40.0, 442.0 + std.f32.sin((i.to_f32() - 20.0) * 0.9) * 4.0) }
+    p.trace(WHITE, 0.9, 8.0)
+    for way in [-1.0f32, 1.0] {
+        palm(mut p, 800.0 + way * 1490.0, 490.0, 1.05, way * -90.0)
+        palm(mut p, 800.0 + way * 1090.0, 490.0, 0.9, way * 60.0)
+        palm(mut p, 800.0 + way * 690.0, 490.0, 1.0, way * -80.0)
+        // Boards propped up behind the seats.
+        for i in 0..4 {
+            let c: u32 = match i { 0 => 0xFF5A6E, 1 => 0x2AB4D8, 2 => 0xFFD23E, _ => 0x7A5CC8 }
+            surfboard(mut p, 800.0 + way * (394.0 + i.to_f32() * 34.0), 474.0, c)
+            surfboard(mut p, 800.0 + way * (1226.0 + i.to_f32() * 34.0), 474.0, c)
+        }
     }
-    palm(mut p, -690.0, 640.0, 1.35, 110.0)
-    palm(mut p, -330.0, 640.0, 1.15, -70.0)
-    palm(mut p, 1930.0, 640.0, 1.15, 80.0)
-    palm(mut p, 2310.0, 640.0, 1.35, -110.0)
-    palm(mut p, 40.0, 640.0, 1.25, 90.0)
-    palm(mut p, 1570.0, 640.0, 1.3, -100.0)
+    for b in 0..BLOCKS {
+        if b % 2 == 1 { continue }
+        for way in [-1.0f32, 1.0] { parasol(mut p, block_x(b) + way * 104.0, 470.0, 0.78, if (b / 2) % 2 == 1 { 0xFF5A6E } else { 0x2AB4D8 }) }
+    }
+    stand(mut p, 2)
 }
 
-fn parasol(mut p: Pen, x: f32, y: f32, c: u32) {
+fn surfboard(mut p: Pen, x: f32, y: f32, c: u32) {
     p.begin()
-    p.at(x, y + 20.0)
-    p.line(x, y - 92.0)
+    p.at(x, y)
+    p.cubic(x - 19.0, y - 24.0, x - 17.0, y - 92.0, x, y - 122.0)
+    p.cubic(x + 17.0, y - 92.0, x + 19.0, y - 24.0, x, y)
+    p.close()
+    p.fill(c)
+    p.stroke(INK, 4.5)
+    p.begin()
+    p.at(x, y - 10.0)
+    p.line(x, y - 108.0)
+    p.stroke(WHITE, 4.0)
+}
+
+fn parasol(mut p: Pen, x: f32, y: f32, size: f32, c: u32) {
+    p.save()
+    p.shift(x, y)
+    p.zoom(size, size)
+    p.begin()
+    p.at(0.0, 20.0)
+    p.line(0.0, -92.0)
     p.stroke(INK, 12.0)
     p.stroke(0xFFF4DC, 6.0)
     for k in 0..5 {
         let a = std.f32.lerp(-92.0, 92.0, k.to_f32() / 5.0)
         let b = std.f32.lerp(-92.0, 92.0, (k + 1).to_f32() / 5.0)
         p.begin()
-        p.at(x, y - 142.0)
-        p.quad(x + a * 0.9, y - 130.0, x + a, y - 78.0)
-        p.quad(x + (a + b) * 0.5, y - 92.0, x + b, y - 78.0)
-        p.quad(x + b * 0.9, y - 130.0, x, y - 142.0)
+        p.at(0.0, -142.0)
+        p.quad(a * 0.9, -130.0, a, -78.0)
+        p.quad((a + b) * 0.5, -92.0, b, -78.0)
+        p.quad(b * 0.9, -130.0, 0.0, -142.0)
         p.close()
         p.fill(if k % 2 == 0 { c } else { 0xFFFBEA })
         p.stroke(INK, 4.0)
     }
-}
-
-// Crowd.
-
-fn fan(mut p: Pen, x: f32, y: f32, k: f32, n: u32, up: bool, haze: u32, thick: f32) {
-    let skin: u32 = match n * 13 % 5 { 0 => 0xFFD2AA, 1 => 0xE8A878, 2 => 0xA86A42, 3 => 0x7A4A30, _ => 0xF6C49A }
-    let shirt: u32 = match n * 11 % 7 {
-        0 => 0xFF5A4A, 1 => 0xFFC93C, 2 => 0x35B7E8, 3 => 0x58C46A, 4 => 0xF77FB8, 5 => 0xFFFFFF, _ => 0x8E6BE8,
-    }
-    let hair: u32 = match n * 17 % 6 { 0 => 0x3A2432, 1 => 0x7A4A28, 2 => 0xE8B050, 3 => 0xC8502A, 4 => 0x5A5478, _ => 0x2A2030 }
-    skin = mix(skin, haze, thick)
-    shirt = mix(shirt, haze, thick)
-    hair = mix(hair, haze, thick)
-    let edge = mix(INK, haze, thick * 0.6)
-    let r = 15.0 * k
-    if up {
-        p.begin()
-        p.at(x - 13.0 * k, y + 16.0 * k)
-        p.quad(x - 27.0 * k, y + 2.0 * k, x - 22.0 * k, y - 20.0 * k)
-        p.at(x + 13.0 * k, y + 16.0 * k)
-        p.quad(x + 27.0 * k, y + 2.0 * k, x + 22.0 * k, y - 20.0 * k)
-        p.stroke(edge, 11.0 * k)
-        p.stroke(skin, 6.5 * k)
-    }
-    p.begin()
-    p.at(x - 21.0 * k, y + 46.0 * k)
-    p.quad(x - 22.0 * k, y + 12.0 * k, x, y + 11.0 * k)
-    p.quad(x + 22.0 * k, y + 12.0 * k, x + 21.0 * k, y + 46.0 * k)
-    p.close()
-    p.fill(shirt)
-    p.stroke(edge, 3.2 * k)
-    p.dot(x, y, r, skin)
-    p.stroke(edge, 3.2 * k)
-    p.begin()
-    if n % 3 == 0 {
-        p.arc(x, y - 1.0 * k, r, r, 0.0, std.f32.PI * 0.95, std.f32.PI * 2.05)
-        p.quad(x, y - 9.0 * k, x - r, y + 1.0 * k)
-    } else {
-        p.arc(x, y - 2.0 * k, r, r * 0.95, 0.0, std.f32.PI * 1.05, std.f32.PI * 1.95)
-    }
-    p.close()
-    p.fill(hair)
-    p.stroke(edge, 3.0 * k)
-    p.dot(x - 5.0 * k, y + 1.0 * k, 2.1 * k, edge)
-    p.dot(x + 5.0 * k, y + 1.0 * k, 2.1 * k, edge)
-    p.begin()
-    if up {
-        p.arc(x, y + 5.0 * k, 5.5 * k, 6.0 * k, 0.0, 0.0, std.f32.PI)
-        p.close()
-        p.fill(mix(0x7A1F38, haze, thick))
-    } else {
-        p.at(x - 4.0 * k, y + 7.0 * k)
-        p.quad(x, y + 10.0 * k, x + 4.0 * k, y + 7.0 * k)
-        p.stroke(edge, 2.2 * k)
-    }
-}
-
-fn crowd_rows(mut p: Pen, stage: u32, half: u32, up: bool) {
-    let haze: u32 = match stage { 0 => 0xBFE3D8, 1 => 0x2A1D66, _ => 0xFFD9A8 }
-    for row in 0..3 {
-        let k = 0.98 + row.to_f32() * 0.09
-        let gap = 47.0 + row.to_f32() * 4.0
-        // Even, so that the two halves keep their places over the pitch.
-        let first: u64 = 18
-        let n = (1760.0 / gap).to_u64() + 1 + 2 * first
-        let thick = (if stage == 1 { 0.50 } else { 0.30 }) - row.to_f32() * 0.07
-        for i in 0..n {
-            let id = row.to_u32() * 211 + along(i, first) * 3 + stage * 1000
-            // Some seats are empty.
-            if (i % 2).to_u32() == half && noise(id) > 0.10 {
-                let x = -70.0 + (i.to_f32() - first.to_f32()) * gap + noise(id + 5) * 13.0 + (row % 2).to_f32() * 22.0
-                let y = 532.0 + row.to_f32() * 45.0 + noise(id + 9) * 8.0
-                fan(mut p, x, y, k, id, up, haze, thick)
-            }
-        }
-    }
+    p.restore()
 }
 
 // Pitch.
@@ -480,7 +476,17 @@ fn markings(mut p: Pen, rgb: u32) {
     }
 }
 
+/// Small flat marks scattered over sand or snow.
+fn specks(mut p: Pen, many: u32, c: u32, a: f32) {
+    for i in 0..many {
+        let n = i + 4000 + many * 7
+        p.oval(L + noise(n) * WIDE, 722.0 + noise(n + 200) * 190.0, 5.0 + noise(n + 400) * 9.0, 2.2)
+        p.glaze(c, a)
+    }
+}
+
 fn pitch(mut p: Pen, stage: u32) {
+    front_rail(mut p, stage)
     // Words made up for this game. The game's own name is in the middle.
     for i in 0..11 {
         let x = -1136.0 + i.to_f32() * 352.0
@@ -495,38 +501,42 @@ fn pitch(mut p: Pen, stage: u32) {
     let (far, near, stripe): (u32, u32, u32) = match stage {
         0 => (0x5CC24E, 0x3FA63F, 0x74D45E),
         1 => (0x2FA070, 0x1C7A5C, 0x3DB680),
-        _ => (0xFFDC98, 0xEDB868, 0xFFE8B4),
+        2 => (0xFFDC98, 0xEDB868, 0xFFE8B4),
+        3 => (0xF2FAFF, 0xBFDCF2, 0xFFFFFF),
+        _ => (0x5566C8, 0x3D489E, 0x6273D6),
     }
     backdrop(mut p, 710.0, 980.0, far, near)
-    // Mown stripes, or raked sand: twelve between the goal lines, and the same width beyond them.
+    // Mown stripes, raked sand, rolled snow or panels of a court: twelve between the goal lines, and the same width beyond them.
     let mown = (VIEW_W - 2.0 * GOAL_DEPTH) / 12.0
     for i in 0..18 {
         p.begin()
         p.rect(MIDDLE + (i.to_f32() * 2.0 - 18.0) * mown, 710.0, mown, 270.0)
         p.glaze(stripe, 0.5)
     }
-    if stage == 2 {
-        for i in 0..172 {
-            let n = i.to_u32() + 4000
-            p.oval(L + noise(n) * WIDE, 722.0 + noise(n + 200) * 190.0, 5.0 + noise(n + 400) * 9.0, 2.2)
-            p.glaze(0xC98F4A, 0.35)
+    match stage {
+        2 => specks(mut p, 172, 0xC98F4A, 0.35)
+        3 => {
+            specks(mut p, 120, 0x8FB8DC, 0.40)
+            specks(mut p, 60, WHITE, 0.95)
         }
-    } else {
-        for i in 0..286 {
-            let n = i.to_u32() + 4000
-            let x = L + noise(n) * WIDE
-            let y = 724.0 + noise(n + 200) * 190.0
-            p.begin()
-            p.at(x - 4.0, y)
-            p.line(x - 6.0, y - 7.0)
-            p.at(x, y)
-            p.line(x, y - 9.0)
-            p.at(x + 4.0, y)
-            p.line(x + 7.0, y - 6.0)
-            p.trace(lighter(stripe, 0.25), 0.55, 2.2)
+        4 => court(mut p)
+        _ => {
+            for i in 0..286 {
+                let n = i.to_u32() + 4000
+                let x = L + noise(n) * WIDE
+                let y = 724.0 + noise(n + 200) * 190.0
+                p.begin()
+                p.at(x - 4.0, y)
+                p.line(x - 6.0, y - 7.0)
+                p.at(x, y)
+                p.line(x, y - 9.0)
+                p.at(x + 4.0, y)
+                p.line(x + 7.0, y - 6.0)
+                p.trace(lighter(stripe, 0.25), 0.55, 2.2)
+            }
         }
     }
-    markings(mut p, if stage == 2 { 0x3E8FC8 } else { WHITE })
+    markings(mut p, match stage { 2 => 0x3E8FC8, 3 => 0x2F6FD0, _ => WHITE })
     // Darker towards the viewer, so the players stand out.
     p.begin()
     p.rect(L, 800.0, WIDE, 180.0)
@@ -550,14 +560,16 @@ fn cloud(mut p: Pen, x: f32, y: f32, k: f32, c: u32, a: f32) {
 
 pub fn draw_sky_life(mut p: Pen, stage: u32, t: f32) {
     if stage == 1 { return }
-    let c: u32 = if stage == 0 { WHITE } else { 0xFFD0B8 }
+    let c: u32 = match stage { 2 => 0xFFD0B8, 4 => 0xF08AA8, _ => WHITE }
+    let a: f32 = if stage == 4 { 0.42 } else { 0.82 }
     // They drift from one end of the scenery to the other.
     let span = WIDE + 400.0
     for i in 0..9 {
         let n = i.to_u32() + 60
         let x = std.f32.rem_euclid((i * 4 % 9).to_f32() / 9.0 * span + noise(n) * 200.0 + t * (7.0 + 6.0 * noise(n + 9)), span) + L - 200.0
-        cloud(mut p, x, 70.0 + (i % 5).to_f32() * 52.0, 0.8 + noise(n + 20) * 0.7, c, 0.82)
+        cloud(mut p, x, 70.0 + (i % 5).to_f32() * 52.0, 0.8 + noise(n + 20) * 0.7, c, a)
     }
+    match stage { 3 => cable_cars(mut p, t), 4 => airship(mut p, t), _ => {} }
 }
 
 pub fn draw_air_life(mut p: Pen, stage: u32, t: f32) {
@@ -588,7 +600,7 @@ pub fn draw_air_life(mut p: Pen, stage: u32, t: f32) {
                 let u = beat - std.f32.floor(beat)
                 if u < 0.12 {
                     let x = L + noise(n) * WIDE
-                    let y = 430.0 + noise(n + 3) * 210.0
+                    let y = 320.0 + noise(n + 3) * 310.0
                     p.oval(x, y, 26.0, 26.0)
                     p.glow(x, y, 1.0, 26.0, 0xFFFFFF, 0.9 * (1.0 - u / 0.12), 0xFFFFFF, 0.0)
                 }
@@ -607,6 +619,8 @@ pub fn draw_air_life(mut p: Pen, stage: u32, t: f32) {
                 p.stroke(INK, 4.5)
             }
         }
+        3 => snowfall(mut p, t)
+        4 => roof_lights(mut p, t)
         _ => {}
     }
 }

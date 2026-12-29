@@ -39,10 +39,55 @@ pub struct Player {
     pub kick_spent: bool
     /// Seconds before the head can hit the ball hard again.
     pub head_rest: f32
+    /// Until the ball on the body may sound again.
+    pub body_rest: f32
     pub last: u32
     /// Seconds left in the ice, and of running faster.
     pub frozen_t: f32
     pub boost_t: f32
+    /// Seconds left of being small, and of jumping higher.
+    pub small_t: f32
+    pub spring_t: f32
+    /// 1 is full size. It follows `small_t` smoothly.
+    pub size: f32
+    /// The player's own power while it runs, the seconds left of it, and the goes left if it has goes.
+    pub own: Power
+    pub own_t: f32
+    pub own_n: u32
+    /// Seconds left of being wrapped in wool, and of left and right being swapped.
+    pub tangled_t: f32
+    pub mixed_t: f32
+    /// Seconds before a burning ball can hurt again.
+    pub burn_t: f32
+    /// Seconds left of what the rival's power does: of the whole dance, of lying or sitting on the
+    /// ground, of running away in fear, of weighing almost nothing, and of having no boots.
+    pub dance_t: f32
+    pub down_t: f32
+    pub flee_t: f32
+    pub drift_t: f32
+    pub bare_t: f32
+    /// In the air after a throw, with no say in it until landing.
+    pub flung: bool
+    /// Seconds without control in one go and from this star, and the seconds in which nothing can
+    /// take control away again.
+    pub lost_run: f32
+    pub lost_sum: f32
+    pub safe_t: f32
+    /// Seconds still to sit after landing from a throw, and the way a frightened player runs.
+    pub land_t: f32
+    pub away: f32
+    /// A freeze that waits for `safe_t` to run out.
+    pub ice_due: bool
+    /// Seconds spent in the wool, and the side last pressed to get out of it.
+    pub tied_t: f32
+    pub wriggle: u32
+    /// The rest is about this player's own power: its strike waits until the rival can be held.
+    pub waits: bool
+    /// Seconds before a touch of the war cry can scare again.
+    pub again_t: f32
+    /// Seconds since a stomp sent out its wave, or below zero for none, and where it set out.
+    pub wave_t: f32
+    pub wave_x: f32
     pub stats: Stats
 }
 
@@ -56,6 +101,22 @@ const CUT_GRAVITY: f32 = 5600.0
 const GRACE: f32 = 0.09
 const WISH: f32 = 0.12
 const BOOST: f32 = 1.42
+const SPRING: f32 = 1.26
+pub const SMALL: f32 = 0.6
+
+/// The longest a player's own power may take control away in one go and from one star, and how long
+/// after being held nothing can hold the player again.
+pub const LOST_RUN: f32 = 1.3
+pub const LOST_SUM: f32 = 2.2
+pub const SAFE_SECONDS: f32 = 1.0
+/// A thrown player steers only a little, at this share of the usual run.
+const FLUNG_STEER: f32 = 0.5
+const FLUNG_ACCEL: f32 = 600.0
+/// What is left of gravity and of a jump for a player who has lost their weight.
+const DRIFT: f32 = 0.35
+const DRIFT_JUMP: f32 = 760.0
+/// Feet no higher than this after a throw, so that the player stays in the picture.
+const THROW_TOP: f32 = 420.0
 
 pub const KICK_SWING: f32 = 0.05
 pub const KICK_END: f32 = 0.18
@@ -65,7 +126,12 @@ pub fn Player.new(x: f32, face: f32, stats: Stats) -> Player {
     Player {
         x, y: GROUND, vx: 0.0, vy: 0.0, px: x, py: GROUND, face, grounded: true, grace: 0.0,
         jump_wish: 0.0, kick_wish: 0.0, rising: false, kick_t: -1.0, kick_spent: false,
-        head_rest: 0.0, last: 0, frozen_t: 0.0, boost_t: 0.0, stats,
+        head_rest: 0.0, body_rest: 0.0, last: 0, frozen_t: 0.0, boost_t: 0.0,
+        small_t: 0.0, spring_t: 0.0, size: 1.0,
+        own: .Nothing, own_t: 0.0, own_n: 0, tangled_t: 0.0, mixed_t: 0.0, burn_t: 0.0,
+        dance_t: 0.0, down_t: 0.0, flee_t: 0.0, drift_t: 0.0, bare_t: 0.0, flung: false,
+        lost_run: 0.0, lost_sum: 0.0, safe_t: 0.0, land_t: 0.0, away: 1.0, ice_due: false,
+        tied_t: 0.0, wriggle: 0, waits: false, again_t: 0.0, wave_t: -1.0, wave_x: 0.0, stats,
     }
 }
 
@@ -89,40 +155,171 @@ pub fn Player.leg_angle(p: Player) -> f32 {
 /// The centre of the kicking foot.
 pub fn Player.foot(p: Player) -> (f32, f32) {
     let (s, c) = std.f32.sin_cos(p.leg_angle())
-    (p.x + p.face * (6.0 + 60.0 * s), p.y - HIP_UP + 60.0 * c - FOOT_R * 0.5)
+    let k = p.size
+    (p.x + p.face * (6.0 + 60.0 * s) * k, p.y - HIP_UP * k + 60.0 * c * k - FOOT_R * 0.5 * k)
 }
 
-/// Shuts a player in a block of ice, which slides if it was moving.
+/// The middle and the size of the head.
+pub fn Player.head_y(p: Player) -> f32 { p.y - HEAD_UP * p.size }
+pub fn Player.head_r(p: Player) -> f32 { HEAD_R * p.size }
+
+/// Shuts a player in a block of ice, which slides if it was moving. The ice takes the place of a
+/// hold that is running, so that the two never add up, and waits while the player cannot be held.
 pub fn Player.freeze(mut p: Player) {
-    p.frozen_t = FREEZE_SECONDS
+    if p.safe_t > 0.0 {
+        p.ice_due = true
+        return
+    }
+    let spent = if p.caught() || p.dance_t > 0.0 { p.lost_sum } else { 0.0 }
+    p.release()
+    p.frozen_t = FREEZE_SECONDS - spent
+    p.ice_due = false
+    p.lost_run = 0.0
     p.kick_t = -1.0
     p.rising = false
+}
+
+/// The steps of the dance that have passed.
+fn Player.dance_step(p: Player) -> u32 { ((DANCE_SECONDS - p.dance_t) / STEP + 0.5).to_u32() }
+
+/// Which beat of the dance it is, from 0.
+pub fn Player.beat(p: Player) -> u32 { p.dance_step() / BEAT_STEPS }
+
+/// In the part of a beat in which the player has to dance.
+pub fn Player.dancing(p: Player) -> bool { p.dance_t > 0.0 && p.dance_step() % BEAT_STEPS < DANCE_STEPS }
+
+/// Held by a rival's power: sitting, running away, thrown, or dancing.
+fn Player.caught(p: Player) -> bool { p.down_t > 0.0 || p.flee_t > 0.0 || p.flung || p.dancing() }
+
+/// Has no say in anything just now.
+pub fn Player.helpless(p: Player) -> bool { p.frozen_t > 0.0 || p.caught() }
+
+/// A rival's power may take control away.
+pub fn Player.holdable(p: Player) -> bool { p.safe_t <= 0.0 && p.frozen_t <= 0.0 && p.lost_sum < LOST_SUM }
+
+/// Holdable and not in anything already, nor just let go, so that a new strike gets all of its time.
+pub fn Player.ready(p: Player) -> bool {
+    p.holdable() && p.lost_run == 0.0 && !p.flung && p.down_t <= 0.0 && p.flee_t <= 0.0 && p.dance_t <= 0.0
+}
+
+/// Lets go of every hold.
+pub fn Player.release(mut p: Player) {
+    p.down_t = 0.0
+    p.flee_t = 0.0
+    p.dance_t = 0.0
+    p.flung = false
+    p.land_t = 0.0
+}
+
+/// Knocks a player off their feet, `up` being how fast they rise and `sit` how long they stay down
+/// after landing.
+pub fn Player.thrown(mut p: Player, vx: f32, up: f32, sit: f32) {
+    let top = std.f32.sqrt(2.0 * GRAVITY * std.f32.max(p.y - THROW_TOP, 0.0))
+    p.vx = vx
+    p.vy = -std.f32.min(up, top)
+    p.flung = true
+    p.land_t = sit
+    p.down_t = 0.0
+    p.grounded = false
+    p.grace = 0.0
+    p.rising = false
+    p.kick_t = -1.0
+}
+
+/// Counts the time without control, and lets go when there has been enough of it.
+fn Player.reckon(mut p: Player, caught: bool) {
+    p.safe_t = std.f32.max(p.safe_t - STEP, 0.0)
+    if caught {
+        p.lost_run += STEP
+        p.lost_sum += STEP
+        if p.lost_run > LOST_RUN || p.lost_sum > LOST_SUM {
+            p.release()
+            p.lost_run = 0.0
+            p.safe_t = SAFE_SECONDS
+        }
+    } else {
+        // The gaps in a dance belong to it.
+        if p.lost_run > 0.0 && p.dance_t <= 0.0 { p.safe_t = SAFE_SECONDS }
+        p.lost_run = 0.0
+    }
 }
 
 /// One step of movement. `pressed` are the buttons held now.
 pub fn Player.advance(mut p: Player, pressed: u32, who: u32, pitch: Pitch, mut ev: Events) {
     p.px = p.x
     p.py = p.y
-    let bits = pressed
+    let bits = if p.mixed_t > 0.0 { crossed(pressed) } else { pressed }
     let fresh = bits & ~p.last
     p.last = bits
+    if p.ice_due && p.safe_t <= 0.0 { p.freeze() }
     let stiff = p.frozen_t > 0.0
-    if stiff {
-        // The press is seen but does nothing, so it does not go off when the ice breaks.
+    let dancing = p.dancing()
+    p.reckon(p.caught())
+    let caught = p.caught()
+    // What a thrown player tries to do, before the presses are taken away.
+    let wished = bits
+    if stiff || (caught && !dancing) {
+        // The press is seen but does nothing, so it does not go off later.
         bits = 0
         fresh = 0
+        p.jump_wish = 0.0
+        p.kick_wish = 0.0
+    }
+    if p.flee_t > 0.0 && !stiff { bits = if p.away > 0.0 { BTN_RIGHT } else { BTN_LEFT } }
+    if stiff {
         p.frozen_t -= STEP
         if p.frozen_t <= 0.0 {
             p.frozen_t = 0.0
+            p.safe_t = SAFE_SECONDS
             ev.add(.Thaw, who, p.x, p.y - HEAD_UP * 0.7, 0.8)
         }
     }
-    let quick: f32 = if p.boost_t > 0.0 { BOOST } else { 1.0 }
+    let sway: f32 = 0.0
+    if p.dance_t > 0.0 {
+        let n = p.dance_step()
+        if n % BEAT_STEPS == 0 { ev.add(.Beat, who, p.x, p.y, 0.6) }
+        // Out to one side and back, the other side on the next beat.
+        let way: f32 = if n / BEAT_STEPS % 2 == 0 { 1.0 } else { -1.0 }
+        let held = DANCE_STEPS.to_f32()
+        sway = way * SWAY * std.f32.PI / (held * STEP) * std.f32.sin_cos(std.f32.PI * (n % BEAT_STEPS).to_f32() / held).1
+        if n % BEAT_STEPS < DANCE_STEPS { sway += (if who == 0 { LEAD_OUT } else { -LEAD_OUT }) / (held * STEP) }
+        p.dance_t -= STEP
+        if p.dance_t < STEP * 0.5 {
+            p.dance_t = 0.0
+            p.safe_t = SAFE_SECONDS
+        }
+    }
+    if p.tangled_t > 0.0 {
+        p.tied_t += STEP
+        // Left and right in turn work the wool loose.
+        let side = fresh & (BTN_LEFT | BTN_RIGHT)
+        if (side == BTN_LEFT || side == BTN_RIGHT) && side != p.wriggle {
+            p.wriggle = side
+            p.tangled_t = std.f32.max(p.tangled_t - WRIGGLE, std.f32.max(TANGLE_LEAST - p.tied_t, 0.0))
+        }
+    }
+    let quick: f32 = if p.boost_t > 0.0 { BOOST } else if p.using(.Steam) { STEAM_PACE } else if p.using(.Moon) { FLY_PACE } else if p.using(.Dance) && !p.waits { GROOVE_PACE } else { 1.0 }
+    if p.tangled_t > 0.0 { quick *= TANGLE_PACE }
+    let floats = p.using(.Moon)
+    let whole: f32 = if p.using(.Viking) { VIKING } else { 1.0 }
     p.boost_t = std.f32.max(p.boost_t - STEP, 0.0)
+    p.spring_t = std.f32.max(p.spring_t - STEP, 0.0)
+    if p.small_t > 0.0 {
+        p.small_t -= STEP
+        if p.small_t <= 0.0 {
+            p.small_t = 0.0
+            ev.add(.Grow, who, p.x, p.head_y(), 0.7)
+        }
+    }
+    p.size = approach(p.size, if p.small_t > 0.0 { SMALL * whole } else { whole }, 1.6 * STEP)
+    let drifts = p.drift_t > 0.0
+    p.wear_off()
     p.jump_wish = if held(fresh, BTN_JUMP) { WISH } else { std.f32.max(p.jump_wish - STEP, 0.0) }
     p.kick_wish = if held(fresh, BTN_KICK) { WISH } else { std.f32.max(p.kick_wish - STEP, 0.0) }
+    if p.tangled_t > 0.0 { p.jump_wish = 0.0 }
     p.grace = if p.grounded { GRACE } else { std.f32.max(p.grace - STEP, 0.0) }
     p.head_rest = std.f32.max(p.head_rest - STEP, 0.0)
+    p.body_rest = std.f32.max(p.body_rest - STEP, 0.0)
 
     let way: f32 = 0.0
     if held(bits, BTN_LEFT) { way -= 1.0 }
@@ -130,15 +327,34 @@ pub fn Player.advance(mut p: Player, pressed: u32, who: u32, pitch: Pitch, mut e
     let goal = way * RUN * p.stats.speed * quick
     let turning = way == 0.0 || way * p.vx < 0.0
     let rate = if !p.grounded { AIR_ACCEL } else if turning { GROUND_BRAKE } else { GROUND_ACCEL }
-    p.vx = approach(p.vx, goal, if stiff { 700.0 * STEP } else { rate * quick * STEP })
+    if caught { p.kick_t = -1.0 }
+    if stiff {
+        p.vx = approach(p.vx, goal, 700.0 * STEP)
+    } else if p.flung {
+        let steer: f32 = 0.0
+        if held(wished, BTN_LEFT) { steer -= 1.0 }
+        if held(wished, BTN_RIGHT) { steer += 1.0 }
+        if steer != 0.0 && p.vx * steer < RUN * FLUNG_STEER {
+            p.vx = approach(p.vx, steer * RUN * FLUNG_STEER, FLUNG_ACCEL * STEP)
+        }
+    } else if p.down_t > CARRY_SECONDS {
+        // Carried off by a cannonball, or sitting where a wave left them.
+    } else if p.down_t > 0.0 {
+        p.vx = approach(p.vx, 0.0, GROUND_BRAKE * STEP)
+    } else if dancing {
+        p.vx = sway
+    } else {
+        p.vx = approach(p.vx, goal, rate * quick * STEP)
+    }
 
-    if p.jump_wish > 0.0 && p.grace > 0.0 {
-        p.vy = -JUMP * p.stats.jump
+    if !caught && p.jump_wish > 0.0 && p.grace > 0.0 {
+        p.vy = -JUMP * p.stats.jump * (if p.spring_t > 0.0 { SPRING } else { 1.0 })
+        if drifts { p.vy = std.f32.max(p.vy, -DRIFT_JUMP) }
         p.grounded = false
         p.rising = true
         p.grace = 0.0
         p.jump_wish = 0.0
-        ev.add(.Jump, who, p.x, p.y, 0.6)
+        ev.add(if p.spring_t > 0.0 { .Spring } else { .Jump }, who, p.x, p.y, 0.6)
     }
     if p.rising && (!held(bits, BTN_JUMP) || p.vy >= 0.0) { p.rising = false }
 
@@ -146,22 +362,32 @@ pub fn Player.advance(mut p: Player, pressed: u32, who: u32, pitch: Pitch, mut e
         p.kick_t += STEP
         if p.kick_t > KICK_REST { p.kick_t = -1.0 }
     }
-    if p.kick_wish > 0.0 && (p.kick_t < 0.0 || p.kick_t > KICK_END + 0.06) {
+    if !caught && p.kick_wish > 0.0 && (p.kick_t < 0.0 || p.kick_t > KICK_END + 0.06) {
         p.kick_t = 0.0
         p.kick_spent = false
         p.kick_wish = 0.0
         ev.add(.Swing, who, p.x, p.y - HIP_UP, 0.4)
     }
 
-    if !p.grounded {
-        // Letting go early makes a shorter jump.
-        let g = if p.vy < 0.0 && !p.rising { CUT_GRAVITY } else { GRAVITY }
+    if !p.grounded && floats && !p.flung && p.down_t <= 0.0 {
+        p.soar(bits)
+    } else if !p.grounded {
+        // Letting go early makes a shorter jump. A throw is not a jump.
+        let g = if p.flung { GRAVITY } else if drifts { GRAVITY * DRIFT } else if p.vy < 0.0 && !p.rising { CUT_GRAVITY } else { GRAVITY }
         p.vy = std.f32.min(p.vy + g * STEP, 1500.0)
+        // A drifter goes no higher than a throw, even off the head of a flyer.
+        if drifts && !p.flung { p.vy = std.f32.max(p.vy, -std.f32.sqrt(2.0 * GRAVITY * DRIFT * std.f32.max(p.y - THROW_TOP, 0.0))) }
     }
     p.x += p.vx * STEP
     p.y += p.vy * STEP
     if p.y >= GROUND {
         if !p.grounded { ev.add(.Land, who, p.x, GROUND, p.vy / 1100.0) }
+        if p.flung {
+            p.flung = false
+            p.down_t = p.land_t
+            p.land_t = 0.0
+            ev.add(.Tumble, who, p.x, GROUND, 0.7)
+        }
         p.y = GROUND
         p.vy = 0.0
         p.grounded = true
@@ -180,9 +406,9 @@ pub fn Player.stay_inside(mut p: Player, pitch: Pitch) {
     if p.y < bar + 40.0 && near < GOAL_DEPTH + BODY_R {
         near += std.f32.min(GOAL_DEPTH + BODY_R - near, 12.0)
         if p.vx * inward < 0.0 { p.vx = 0.0 }
-    } else if near < GOAL_DEPTH + 20.0 && p.y - HEAD_UP - HEAD_R < bar + BAR_R && p.y > bar + 40.0 {
+    } else if near < GOAL_DEPTH + 20.0 && p.head_y() - p.head_r() < bar + BAR_R && p.y > bar + 40.0 {
         // The head meets the underside of the bar.
-        p.y = std.f32.min(bar + BAR_R + HEAD_UP + HEAD_R, GROUND)
+        p.y = std.f32.min(bar + BAR_R + HEAD_UP * p.size + p.head_r(), GROUND)
         p.vy = std.f32.max(p.vy, 60.0)
         p.rising = false
     }
@@ -191,6 +417,14 @@ pub fn Player.stay_inside(mut p: Player, pitch: Pitch) {
         if p.vx * inward < 0.0 { p.vx = 0.0 }
     }
     p.x = if inward > 0.0 { near } else { VIEW_W - near }
+    // A gate in front of the goal this player defends keeps them out, and slides them out of it.
+    let mine: u64 = if p.face > 0.0 { 0 } else { 1 }
+    let keep = GATE_HOLD * pitch.gate[mine]
+    let home: f32 = if p.face > 0.0 { p.x } else { VIEW_W - p.x }
+    if home < keep {
+        p.x = if p.face > 0.0 { keep } else { VIEW_W - keep }
+        if p.vx * p.face < 0.0 { p.vx = 0.0 }
+    }
 }
 
 /// Stops two players from overlapping. Landing on a head springs you off it.
@@ -200,23 +434,28 @@ pub fn part(mut a: Player, mut b: Player, pitch: Pitch, mut ev: Events) {
     let side: f32 = if dx > 0.0 || (dx == 0.0 && a.face > 0.0) { 1.0 } else { -1.0 }
     let wide = dx.abs()
     let tall = dy.abs()
-    if tall >= HEAD_UP + HEAD_R || wide >= HEAD_R * 2.0 { return }
+    // The lower one's head is where they meet, and both heads together set how wide.
+    let under = if dy > 0.0 { b.size } else { a.size }
+    let both = a.head_r() + b.head_r()
+    if tall >= (HEAD_UP + HEAD_R) * under || wide >= both { return }
+    // A thrown player goes over or past the other.
+    if a.flung || b.flung { return }
     // How close the centres may come at this difference in height.
-    let gap = if tall < HEAD_R {
-        2.0 * HEAD_R * std.f32.sqrt(1.0 - (tall / (2.0 * HEAD_R)) * (tall / (2.0 * HEAD_R))) - 8.0
+    let gap = if tall < both * 0.5 {
+        both * std.f32.sqrt(1.0 - (tall / both) * (tall / both)) - 8.0
     } else {
-        HEAD_R + BODY_R
+        (HEAD_R + BODY_R) * (a.size + b.size) * 0.5
     }
     if wide >= gap { return }
     let push = std.f32.min((gap - wide) * 0.5, 7.0)
     a.x -= side * push
     b.x += side * push
-    if tall > HEAD_R * 1.4 {
+    if tall > HEAD_R * 1.4 * under {
         if dy > 0.0 { hop(mut a, b, mut ev) } else { hop(mut b, a, mut ev) }
     } else {
         let closing = (a.vx - b.vx) * side
         if closing > 0.0 {
-            if closing > 420.0 { ev.add(.Bump, 2, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - HEAD_UP, closing / 1000.0) }
+            if closing > 420.0 { ev.add(.Bump, 2, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - HEAD_UP * under, closing / 1000.0) }
             let mean = (a.vx + b.vx) * 0.5
             a.vx = mean - side * closing * 0.12
             b.vx = mean + side * closing * 0.12
@@ -227,7 +466,7 @@ pub fn part(mut a: Player, mut b: Player, pitch: Pitch, mut ev: Events) {
 }
 
 fn hop(mut upper: Player, lower: Player, mut ev: Events) {
-    if upper.vy > lower.vy && upper.y < lower.y - HEAD_UP * 0.6 {
+    if upper.vy > lower.vy && upper.y < lower.y - HEAD_UP * 0.6 * lower.size {
         ev.add(.Bump, 2, upper.x, upper.y, 0.4)
         upper.vy = std.f32.min(lower.vy, 0.0) - 420.0
         upper.rising = false

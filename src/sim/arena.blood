@@ -35,12 +35,22 @@ pub const STEP: f32 = 1.0 / 120.0
 pub struct Pitch {
     /// Height of each crossbar's front end: 0 is the left goal.
     pub goal_h: [f32; 2]
+    /// A shield covers this goal.
+    pub shut: [bool; 2]
+    /// How far the gate in front of each goal has come down, from 0 for none to 1. It keeps only the
+    /// player who defends that goal out.
+    pub gate: [f32; 2]
+    /// Seconds since the gate in front of each goal shut the ball in, or 0 while it has not.
+    pub lock_t: [f32; 2]
 }
 
-pub const PLAIN_PITCH: Pitch = Pitch { goal_h: [GOAL_H, GOAL_H] }
+pub const PLAIN_PITCH: Pitch = Pitch { goal_h: [GOAL_H, GOAL_H], shut: [false, false], gate: [0.0, 0.0], lock_t: [0.0, 0.0] }
 
 /// Which half a place is in: 0 is the left.
 pub fn end_of(x: f32) -> u32 { if x < MIDDLE { 0 } else { 1 } }
+
+/// The ball is shut in behind one of the gates.
+pub fn Pitch.locked(pitch: Pitch) -> bool { pitch.lock_t[0] > 0.0 || pitch.lock_t[1] > 0.0 }
 
 /// The height of a crossbar's centre line at a distance from the wall.
 pub fn Pitch.bar_y(pitch: Pitch, side: u32, from_wall: f32) -> f32 {

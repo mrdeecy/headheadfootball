@@ -1,6 +1,6 @@
 # HeadHeadFootball
 
-An original big-head football game for the browser, for one player against the computer or two players on one keyboard, with power-ups and a knockout cup. The game itself (rules, computer players, animation, drawing and sound) is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. A small JavaScript host only passes key presses in and puts the drawing and sound on screen.
+An original big-head football game for the browser, for one player against the computer (on a computer or a phone) or two players on one keyboard. It has thirteen characters, five stadiums, power-ups and a knockout cup. The game itself (rules, computer players, animation, drawing and sound) is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. A small JavaScript host only passes key presses and touches in and puts the drawing and sound on screen.
 
 ## Play
 
@@ -11,9 +11,22 @@ Open `dist/index.html` in a browser. It is one self-contained file.
 | Player 1 | A / D | W | Space |
 | Player 2 | Left / Right | Up | Enter |
 
-Playing alone, use the letters or the arrow keys: both sets work.
+Playing alone: the arrow keys move and jump, Space kicks. (A / D, W and Enter work as well.)
 
-**Power-ups** float over the pitch in bubbles during a match. Run into one, or kick the ball at it, to win it. The ball wins it for whoever touched it last:
+### On a phone
+
+Hold the phone on its side. There are two styles of control. Switch between them with "Controls" before a match, in the pause menu or in How to Play; the game remembers your choice.
+
+| | Move | Jump | Kick |
+|---|---|---|---|
+| Buttons | Left and right buttons, bottom left corner | Up button between them | Tap anywhere else |
+| Swipe | Swipe left or right and hold; lift to stop | Swipe up | Tap anywhere |
+
+Use both thumbs to run, jump and kick at the same time. Phones play one-player matches and the cup; two players need a keyboard.
+
+### Power-ups
+
+They float over the pitch in bubbles during a match. Run into one, or kick the ball at it, to win it. The ball wins it for whoever touched it last:
 
 | Bubble | What it does |
 |---|---|
@@ -21,12 +34,42 @@ Playing alone, use the letters or the arrow keys: both sets work.
 | Freeze | Your rival is stuck in ice for a moment |
 | Speed boost | You run faster |
 | Big goal | The goal you are shooting at gets taller |
+| Shrink | Your rival gets smaller for a few seconds |
+| High jump | You jump higher |
+| Goal shield | A barrier guards your own goal for a short time |
+| Gold star | You get the power that only your player has |
 
-They can be switched off before a match.
+Each player's own power:
 
-**The Big Head Cup** (one player) is a knockout for all eight characters: quarter-final, semi-final and final, each harder than the last. After a defeat you can try the same match again. A cup in progress waits in the main menu until the page is closed.
+| Player | Power | What it does | Lasts |
+|---|---|---|---|
+| Rusty | Full Steam | Runs much faster and flips the rival over him | 8 s |
+| Nana Boo | Yarn Tangle | Wool trips the rival, who is then slow and cannot jump. Pressing left and right in turn works it loose | 5 s |
+| Brine | Cannonball | Two far harder shots that carry off a rival they hit | Two shots, within 9 s |
+| Zuzu | Blink | Kick while the ball is out of reach to appear behind it, with the rival left on the wrong side | Twice, within 5 s |
+| Dr Fizz | Mix-Up | Makes the rival dizzy and swaps their left and right | 5 s |
+| Mo Hawk | Sky Stomp | Shakes the ground, and every landing sends a wave that floors the rival | 6 s |
+| Mr Clunk | Magnet | Pulls the ball to his feet, and the rival's boots off theirs, so they hardly kick | 5.5 s |
+| Queen Kaboom | Kaboom | Blasts the rival sky high and the ball upfield | At once |
+| Chef Bisque | Hot Ball | The ball burns a rival who comes near it | 4 s |
+| Cosmo | Moon Flight | Hold jump to fly, while the rival floats helplessly | 5.5 s |
+| DJ Loop | Dance Loop | The rival has to dance out of their goal, and DJ Loop runs faster and kicks harder | 5 beats, about 3 s |
+| Helga | Viking Size | Grows so big that the rival runs away, and kicks harder | 6 s |
+| King Rumble | Castle Gate | Locks the rival out of their own goal. A ball that gets behind the gate stays in and scores | 3 s, or until a locked-in ball is in |
+
+All of these can be switched off before a match.
+
+### The HeadHead Cup
+
+A one-player knockout for eight of the thirteen characters: quarter-final, semi-final and final, each harder than the last. King Rumble, Queen Kaboom, Mr Clunk and Nana Boo take turns waiting in the final. After a defeat you can try the same match again. A cup in progress waits in the main menu until the page is closed.
+
+### Menus and music
+
+Every match gets a new ball: there are eight color designs, and never the same one twice running. The color changes only how the ball looks.
 
 Menus: arrow keys or W / S to move, Enter to choose. P, Esc or the button at the top right pauses a match; M mutes.
+
+Each match plays three of the six pieces of music, chosen at random: one from kick-off, one from half-time, and the liveliest for the last 15 seconds and golden goal.
 
 ## Build from source
 
@@ -35,12 +78,17 @@ You need Node, LLVM and Blood 0.0.25.
 ```
 node tools/build.mjs          # writes dist/index.html
 blood test . --engine vm      # unit tests
-node tools/check.mjs          # full playthrough in headless Chrome (also measures speed)
+node tools/sounds.mjs dist/thfc.wasm   # measures every sound and piece of music
+node tools/fair.mjs dist/thfc.wasm     # win rate of every player against the others, with their own powers
+node tools/listen.mjs         # records the sound of three matches and checks it
+node tools/check.mjs          # full playthrough in headless Chrome (also a phone with touches; measures speed)
 ```
 
 ## Layout
 
-- `src/` the game, in Blood (`sim/` physics and rules, `art/` drawing, `game.blood` menus and screens, `cup.blood` the knockout cup)
+- `src/` the game, in Blood (`sim/` physics and rules, `art/` drawing, `game.blood` menus and screens, `cup.blood` the knockout cup, `touch.blood` fingers on a screen, `playlist.blood` the music of each match)
+- `assets/` the sounds and music (`sounds/`) and the goal celebrations (`celebrations/`), also in Blood: they are made by code, not recorded or drawn. The exceptions are eight recordings: `stadium-crowd.mp3` (the crowd during a match), `missed-goal.mp3` (its groan after a shot on the bar), `goal-celebration.mp3` (a goal), `victory-crowd.mp3` (the cheer for the winner at the end), `kick-one.wav` and `kick-two.wav` (each player's kick), `ball-head.wav` (the ball on a head or body) and `ball-grass.wav` (the ball on the ground)
+- `agent.md` a detailed guide to the whole project, for agents and anyone else who works on it
 - `web/` the thin browser host
 - `pkg/` Blood's motion and audio packages
 - `tools/` build and check scripts

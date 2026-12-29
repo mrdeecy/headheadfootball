@@ -1,0 +1,357 @@
+/// What a player does after conceding. There are four, and like the dances each is a pose for the
+/// joints and a move of the whole body that keep the same time.
+namespace thfc
+
+/// How many ways there are of taking it badly. `Rig.dance` chooses one.
+pub const SULKS: u32 = 4
+
+const DISBELIEF: u32 = 1
+const TANTRUM: u32 = 2
+const FLOP: u32 = 3
+
+// Seconds for one go round the ones that repeat.
+const DISBELIEF_LOOP: f32 = 4.4
+const HAMMER_BEAT: f32 = 0.68
+const TANTRUM_LOOP: f32 = 4.08
+const TWITCH_LOOP: f32 = 2.4
+
+// The first fist comes down, and how long it takes to reach the grass.
+const HAMMER_FROM: f32 = 0.65
+const HAMMER_FALL: f32 = 0.09
+
+// A flop starts to tip, and how long it takes to reach the grass.
+const TIP_FROM: f32 = 0.9
+const TIP_SECONDS: f32 = 0.55
+/// How far in front of the feet the front of a figure lying on its face reaches, in its own space.
+pub const PLANK: f32 = 28.0
+
+/// Which dance or sulk the player on `side` does next. A winner's follows their goals. A loser's
+/// first is by chance and then they take turns. `later` moves them on again for each time they are
+/// seen with no new goal: 1 at full time, 2 on the result screen.
+pub fn act_for(mood: Mood, seed: u32, score: [u32; 2], side: u32, later: u32) -> u32 {
+    if mood != Mood.Gloom { return score[side.to_u64()] + seed }
+    (seed % SULKS + score[(1 - side).to_u64()] + later) % SULKS
+}
+
+fn Rig.sulking(r: Rig, which: u32) -> bool { r.mood == Mood.Gloom && r.dance % SULKS == which }
+
+fn Rig.gloom_pose(r: Rig, mut to: [f32; 25]) {
+    match r.dance % SULKS {
+        1 => disbelief_pose(mut to, r.mood_t, r.calm),
+        2 => tantrum_pose(mut to, r.mood_t, r.calm),
+        3 => if r.calm { sit_pose(mut to, r.mood_t) } else { flop_pose(mut to, r.mood_t) },
+        _ => droop_pose(mut to, r.mood_t),
+    }
+}
+
+/// Head down, shoulders slumped.
+fn droop_pose(mut to: [f32; 25], t: f32) {
+    let shake = std.f32.sin(t * 6.0) * std.f32.max(0.0, 1.0 - t * 0.5)
+    to[J_SMILE] = -0.95
+    to[J_BROW] = 0.35
+    to[J_OPEN] = 0.0
+    to[J_LEAN] = 0.17
+    to[J_HEAD_X] = 11.0 + shake * 6.0
+    to[J_HEAD_Y] = -110.0
+    to[J_HEAD_TILT] = 0.24
+    to[J_LOOK_X] = 0.2
+    to[J_LOOK_Y] = 0.85
+    to[J_SQUASH] = 0.94
+    to[J_HAND_X] = -12.0
+    to[J_HAND_Y] = -24.0
+    to[J_OTHER_X] = 26.0
+    to[J_OTHER_Y] = -24.0
+    to[J_EYE] = 0.7
+}
+
+/// How far back a stagger has carried the body: two steps back, three forward, then one home.
+fn staggered(u: f32) -> f32 { -88.0 * ramp(0.45, 0.95, u) + 132.0 * ramp(1.05, 1.75, u) - 44.0 * ramp(3.3, 3.85, u) }
+
+/// How far the arms are out to ask the sky how: flung there, or with less motion raised slowly.
+fn asking(u: f32, calm: bool) -> f32 {
+    if calm { return ramp(1.6, 2.7, u) - ramp(3.3, 4.4, u) }
+    ramp(1.8, 2.0, u) - ramp(3.85, 4.1, u)
+}
+
+/// Hands to the head, a stagger each way, then arms spread to the sky.
+fn disbelief_pose(mut to: [f32; 25], t: f32, calm: bool) {
+    let u = std.f32.rem_euclid(t, DISBELIEF_LOOP)
+    let ask = asking(u, calm)
+    let back = arch(0.08, 0.7, u)
+    to[J_SMILE] = -0.75
+    to[J_OPEN] = 0.9
+    to[J_BROW] = 1.0
+    to[J_EYE] = 1.2
+    to[J_LOOK_X] = 0.15
+    to[J_LOOK_Y] = -0.2 - 0.8 * ask
+    to[J_LEAN] = -0.28 * back - 0.14 * ask
+    to[J_HEAD_TILT] = -0.14 * back - 0.34 * ask
+    to[J_HEAD_Y] = -124.0 - 4.0 * ask
+    if calm {
+        planted(mut to)
+    } else {
+        // Half a stride ahead, so that it starts braced with one foot back.
+        trot(mut to, staggered(u) / 88.0 + 0.5)
+        let reel = arch(0.55, 1.0, u)
+        let lurch = arch(1.1, 1.8, u)
+        to[J_LEAN] += -0.14 * reel + 0.2 * lurch
+        to[J_HIP_Y] += std.f32.sin(staggered(u) / 88.0 * std.f32.TAU * 2.0).abs() * 4.0
+        to[J_HEAD_X] = std.f32.sin(u * 17.0) * 9.0 * arch(0.5, 1.8, u)
+        to[J_HEAD_TILT] += std.f32.sin(u * 17.0 - 0.8) * 0.12 * arch(0.5, 1.8, u)
+    }
+    let out = if calm { ask } else if u > 1.8 && u < 3.9 { 1.0 } else { 0.0 }
+    let shrug = if calm { 0.0 } else { std.f32.sin(u * 7.0) * 7.0 * out }
+    hands(mut to,
+        std.f32.lerp(-46.0, -88.0, out), std.f32.lerp(-150.0, -106.0, out) + shrug,
+        std.f32.lerp(50.0, 96.0, out), std.f32.lerp(-154.0, -110.0, out) + shrug)
+}
+
+/// How long since a fist last hit the grass, one that first came down at `first`; -1 before that.
+fn since_blow(t: f32, first: f32) -> f32 {
+    let age = t - first - HAMMER_FALL
+    if age < 0.0 { return -1.0 }
+    // Not while wailing.
+    if std.f32.rem_euclid(t - HAMMER_FALL, TANTRUM_LOOP) > TANTRUM_LOOP - HAMMER_BEAT * 2.0 { return -1.0 }
+    std.f32.rem_euclid(age, HAMMER_BEAT)
+}
+
+/// Whether the fist that first came down at `first` is on its way down or resting on the grass.
+fn striking(t: f32, first: f32) -> bool { t >= first && std.f32.rem_euclid(t - first, HAMMER_BEAT) < 0.22 }
+
+/// On the knees, both fists hammering the grass in turn, and now and then a wail at the sky.
+fn tantrum_pose(mut to: [f32; 25], t: f32, calm: bool) {
+    kneel(mut to)
+    to[J_SMILE] = -1.0
+    to[J_BROW] = -0.7
+    to[J_EYE] = 0.0
+    to[J_OPEN] = 0.8
+    to[J_LOOK_Y] = 0.6
+    to[J_LEAN] = 0.34
+    // The big head carries on down as the knees land.
+    if t > 0.08 && t < 0.26 {
+        to[J_HEAD_Y] = -98.0
+        to[J_SQUASH] = 0.8
+    }
+    if calm {
+        let sob = std.f32.sin(t * 5.0)
+        to[J_HEAD_Y] += sob * 2.0
+        to[J_HEAD_TILT] = 0.16
+        to[J_OPEN] = 0.35
+        hands(mut to, 36.0, -14.0, 78.0, -14.0)
+        return
+    }
+    let u = std.f32.rem_euclid(t, TANTRUM_LOOP)
+    if u > TANTRUM_LOOP - HAMMER_BEAT * 2.0 {
+        // Head back and bawling, fists shaking.
+        let shake = std.f32.sin(t * 24.0) * 6.0
+        to[J_LEAN] = -0.12
+        to[J_HEAD_TILT] = -0.36
+        to[J_OPEN] = 1.0
+        hands(mut to, -66.0 + shake, -76.0, 92.0 - shake, -76.0)
+        return
+    }
+    let near = striking(t, HAMMER_FROM)
+    let far = striking(t, HAMMER_FROM + HAMMER_BEAT * 0.5)
+    let shake = std.f32.sin(t * 15.0)
+    to[J_HEAD_X] = shake * 8.0
+    to[J_HEAD_TILT] = 0.08 + shake * 0.16
+    to[J_OPEN] = 0.75 + 0.25 * std.f32.sin(t * 9.0)
+    if near {
+        to[J_HAND_X] = 58.0
+        to[J_HAND_Y] = -14.0
+    } else {
+        to[J_HAND_X] = -74.0
+        to[J_HAND_Y] = -142.0
+    }
+    if far {
+        to[J_OTHER_X] = 102.0
+        to[J_OTHER_Y] = -14.0
+    } else {
+        to[J_OTHER_X] = 106.0
+        to[J_OTHER_Y] = -146.0
+    }
+    if near || far {
+        // The big head is thrown down with every blow.
+        to[J_LEAN] = 0.52
+        to[J_HEAD_Y] = -100.0
+        to[J_SQUASH] = 0.86
+    }
+}
+
+/// How far a flopping figure has tipped, 0 upright to 1 on its face, leaving out the bounce.
+fn tipped(t: f32) -> f32 {
+    let k = std.f32.clamp((t - TIP_FROM) / TIP_SECONDS, 0.0, 1.0)
+    k * k
+}
+
+/// The turn of a flop about its toes, with a sway before it goes and a bounce when it lands.
+fn flop_angle(t: f32) -> f32 {
+    let down = std.f32.PI * 0.5
+    let after = t - TIP_FROM - TIP_SECONDS
+    if after > 0.0 {
+        return down - std.f32.sin(after * 11.0).abs() * 0.17 * std.f32.exp(-after * 4.5)
+    }
+    0.07 * arch(0.25, 0.6, t) - 0.13 * arch(0.6, 1.0, t) + down * tipped(t)
+}
+
+/// Stiff as a plank, over onto the face; a boot twitches and the head comes up for a look.
+fn flop_pose(mut to: [f32; 25], t: f32) {
+    planted(mut to)
+    to[J_NEAR_X] = -8.0
+    to[J_FAR_X] = 6.0
+    to[J_LEAN] = 0.0
+    to[J_HIP_X] = 0.0
+    to[J_HIP_Y] = -40.0
+    to[J_HEAD_X] = 0.0
+    to[J_HEAD_TILT] = 0.0
+    hands(mut to, -20.0, -30.0, 16.0, -32.0)
+    to[J_SMILE] = -0.6
+    to[J_OPEN] = 0.2
+    to[J_BROW] = 0.7
+    to[J_EYE] = 1.2
+    to[J_LOOK_X] = 0.3
+    to[J_LOOK_Y] = 0.0
+    let after = t - TIP_FROM - TIP_SECONDS
+    if after < -0.25 { return }
+    to[J_EYE] = 0.0
+    to[J_SMILE] = -0.9
+    if after < 0.0 { return }
+    let u = std.f32.rem_euclid(after, TWITCH_LOOP)
+    let twitch = arch(0.25, 0.65, u) * std.f32.sin(u * 32.0).abs()
+    to[J_NEAR_X] -= twitch * 34.0
+    to[J_NEAR_Y] -= twitch * 8.0
+    to[J_NEAR_TURN] = twitch * 1.3
+    if u > 0.6 && u < 1.12 {
+        to[J_HEAD_X] = -36.0
+        to[J_HEAD_TILT] = -0.55
+        to[J_EYE] = 0.8
+        to[J_BROW] = 0.2
+        to[J_LOOK_X] = 1.0
+        to[J_LOOK_Y] = -0.6
+    }
+}
+
+/// The quiet flop: a slow sink to sitting on the grass.
+fn sit_pose(mut to: [f32; 25], t: f32) {
+    let s = ramp(0.2, 1.8, t)
+    droop_pose(mut to, t + 2.0)
+    to[J_LEAN] = std.f32.lerp(0.1, -0.12, s)
+    to[J_HIP_Y] = std.f32.lerp(-40.0, -15.0, s)
+    to[J_HEAD_Y] = std.f32.lerp(-116.0, -112.0, s)
+    to[J_HEAD_X] = 10.0
+    to[J_NEAR_X] = std.f32.lerp(-13.0, 36.0, s)
+    to[J_NEAR_Y] = -8.0
+    to[J_NEAR_TURN] = -0.5 * s
+    to[J_FAR_X] = std.f32.lerp(14.0, 56.0, s)
+    to[J_FAR_Y] = -8.0
+    to[J_FAR_TURN] = -0.5 * s
+    hands(mut to, std.f32.lerp(-12.0, -48.0, s), std.f32.lerp(-30.0, -11.0, s), std.f32.lerp(26.0, 40.0, s), std.f32.lerp(-30.0, -13.0, s))
+}
+
+/// Where a loser carries the whole body, as `Rig.joy_move` does.
+fn Rig.sulk_move(r: Rig, calm: bool) -> (f32, f32, f32, f32) {
+    let t = r.mood_t
+    if calm { return (0.0, 0.0, 0.0, 1.0) }
+    match r.dance % SULKS {
+        1 => (staggered(std.f32.rem_euclid(t, DISBELIEF_LOOP)), 0.0, 0.0, 1.0),
+        2 => (0.0, -22.0 * arch(0.0, 0.2, t), 0.0, 1.0),
+        3 => {
+            let a = flop_angle(t)
+            // It tips over its toes going forward, and over its heels on the sway back.
+            let pivot: f32 = if a > 0.0 { PLANK } else { -20.0 }
+            let (s, c) = std.f32.sin_cos(a)
+            (pivot * (1.0 - c) + 90.0 * s, 90.0 * (1.0 - c) - pivot * s, a, 1.0)
+        }
+        _ => (0.0, 0.0, 0.0, 1.0),
+    }
+}
+
+/// How firmly the hands hold the head, from 0 to 1. A hand holding it is drawn there, whatever the
+/// head is doing.
+pub fn Rig.grip(r: Rig) -> f32 {
+    if !r.sulking(DISBELIEF) { return 0.0 }
+    let u = std.f32.rem_euclid(r.mood_t, DISBELIEF_LOOP)
+    let quick = if r.calm { 0.6 } else { 0.24 }
+    ramp(0.02, quick, r.mood_t) * (1.0 - asking(u, r.calm))
+}
+
+/// How large the hands are drawn: clenched into fists, or holding the head, they must be seen.
+pub fn Rig.hand_size(r: Rig) -> f32 {
+    if r.sulking(TANTRUM) && !r.calm { return 1.0 + 0.35 * ramp(0.0, 0.3, r.mood_t) }
+    1.0 + 0.25 * r.grip()
+}
+
+/// Whether the eyes are screwed up tight.
+fn Rig.wincing(r: Rig) -> f32 {
+    let dazed = r.sulking(FLOP) && !r.calm && r.mood_t > TIP_FROM + 0.3 && r.at[J_EYE] < 0.5
+    if r.sulking(TANTRUM) || dazed { 1.0 } else { 0.0 }
+}
+
+/// How far a figure is lying on its face, from 0 to 1.
+pub fn Rig.prone(r: Rig) -> f32 { if r.sulking(FLOP) && !r.calm { tipped(r.mood_t) } else { 0.0 } }
+
+/// How far back a large figure must stand so that there is room in front to fall.
+pub fn Rig.room(r: Rig, calm: bool) -> f32 { if r.sulking(FLOP) && !calm { 105.0 } else { 0.0 } }
+
+/// A round puff of dust on the grass, `age` seconds after the blow, at (x, y) in the player's space.
+fn puffs(mut p: Pen, x: f32, y: f32, ax: f32, ay: f32, age: f32, big: f32) {
+    if age < 0.0 || age > 0.45 { return }
+    let u = age / 0.45
+    let out = 1.0 - (1.0 - u) * (1.0 - u)
+    for i in 0..6 {
+        let way = if i % 2 == 0 { -1.0_f32 } else { 1.0 }
+        let k = (i / 2).to_f32()
+        // (ax, ay) is which way along the grass, and the puffs rise at right angles to it.
+        let along = way * (10.0 + out * (20.0 + k * 17.0)) * big
+        let up = (4.0 + out * (8.0 + (2.0 - k) * 9.0)) * big
+        let size = (6.0 + 8.0 * out - k) * big
+        p.oval(x + ax * along + ay * up, y + ay * along - ax * up, size, size)
+        p.glaze(0xF4EFD8, 0.9 * (1.0 - u))
+    }
+}
+
+fn drop(mut p: Pen, x: f32, y: f32, size: f32) {
+    p.oval(x, y, size, size * 1.15)
+    p.fill(0xA8E8FF)
+    p.stroke(INK, 2.6)
+    p.dot(x - size * 0.3, y - size * 0.35, size * 0.28, WHITE)
+}
+
+/// Tears thrown from both eyes of a head centred on (x, y).
+fn tears(mut p: Pen, x: f32, y: f32, t: f32, calm: bool) {
+    if t < 0.3 { return }
+    if calm {
+        for i in 0..2 {
+            let u = std.f32.rem_euclid(t * 0.6 + i.to_f32() * 0.5, 1.0)
+            drop(mut p, x + 4.0 + i.to_f32() * 38.0, y + 8.0 + u * u * 34.0, 5.0)
+        }
+        return
+    }
+    for i in 0..6 {
+        let age = std.f32.rem_euclid(t + i.to_f32() * 0.087, 0.52)
+        if age > t - 0.3 { continue }
+        let way = if i % 2 == 0 { -1.0_f32 } else { 1.0 }
+        let speed = 120.0 + (i / 2).to_f32() * 45.0
+        let from = x + 20.0 + way * 22.0
+        drop(mut p, from + way * speed * age, y - 4.0 - 210.0 * age + 560.0 * age * age, 7.0 - age * 6.0)
+    }
+}
+
+/// Tears and dust, over a figure drawn in its own space with its head at (x, y).
+fn Rig.draw_fuss(r: Rig, mut p: Pen, x: f32, y: f32) {
+    let t = r.mood_t
+    if r.sulking(TANTRUM) {
+        if !r.calm {
+            puffs(mut p, 58.0, -4.0, 1.0, 0.0, since_blow(t, HAMMER_FROM), 1.1)
+            puffs(mut p, 102.0, -4.0, 1.0, 0.0, since_blow(t, HAMMER_FROM + HAMMER_BEAT * 0.5), 1.1)
+            puffs(mut p, -4.0, -2.0, 1.0, 0.0, t - 0.18, 1.0)
+        }
+        tears(mut p, x, y, t, r.calm)
+    } else if r.sulking(FLOP) && !r.calm {
+        // Lying down, the grass runs along the figure's own line x = PLANK.
+        let age = t - TIP_FROM - TIP_SECONDS
+        // Only past the head and the boots, clear of the face.
+        puffs(mut p, PLANK, -215.0, 0.0, -1.0, age, 0.9)
+        puffs(mut p, PLANK, 15.0, 0.0, -1.0, age, 0.9)
+    }
+}

@@ -1,0 +1,845 @@
+namespace thfc
+
+const OWN: [Power; 13] = [.Steam, .Tangle, .Cannon, .Blink, .MixUp, .Stomp, .Magnet, .Kaboom, .HotBall, .Moon, .Dance, .Viking, .Gate]
+
+/// A match in play in which player `who` has just won their own power, with the ball out of the way.
+fn granted(k: Power, who: u32) -> Match {
+    let m = offered(.Star, 0.0, 0.0)
+    m.powers.own = [k, k]
+    m.players[0].x = 500.0
+    m.players[1].x = VIEW_W - 500.0
+    m.ball.y = 60.0
+    m.take(who, false)
+    m.events.clear()
+    m
+}
+
+/// Every power that took hold in these events took hold of player `r`, and one did.
+fn hit(ev: Events, r: u32) -> bool {
+    let n: u32 = 0
+    for i in 0..ev.count.to_u64() {
+        if ev.list[i].what == Happen.Struck {
+            if ev.list[i].who != r { return false }
+            n += 1
+        }
+    }
+    n > 0
+}
+
+test "a power that takes hold at once tells whom" {
+    for k in [Power.Tangle, Power.MixUp, Power.Magnet, Power.Moon, Power.Gate, Power.Kaboom, Power.Dance, Power.Viking] {
+        for who in 0..2 {
+            let w = who.to_u32()
+            let m = granted(k, w)
+            m.begin_own(w)
+            assert k == Power.Kaboom || k == Power.Dance || k == Power.Viking || hit(m.events, 1 - w)
+        }
+        for who in 0..2 {
+            let w = who.to_u32()
+            let m = offered(.Star, 0.0, 0.0)
+            m.powers.own = [k, k]
+            m.take(w, false)
+            assert hit(m.events, 1 - w)
+        }
+    }
+}
+
+test "a star's first blow reaches the rival wherever they stand" {
+    for k in [Power.Tangle, Power.MixUp, Power.Cannon, Power.Stomp] {
+        for who in 0..2 {
+            let w = who.to_u32()
+            let m = granted(k, w)
+            let r = 1 - who
+            press(mut m, w, 0, 2, true)
+            assert m.players[r].helpless()
+            press(mut m, w, 0, 180, true)
+            assert !m.players[r].helpless()
+        }
+    }
+}
+
+/// Which way player `who` attacks.
+fn way(who: u32) -> f32 { if who == 0 { 1.0 } else { -1.0 } }
+
+fn ahead(who: u32) -> u32 { if who == 0 { BTN_RIGHT } else { BTN_LEFT } }
+
+/// Steps with one player pressing, holding the ball still high up when `clear`.
+fn press(mut m: Match, who: u32, bits: u32, steps: u32, clear: bool) {
+    for _ in 0..steps {
+        m.powers.next_in = 99.0
+        if clear {
+            m.ball.x = MIDDLE
+            m.ball.y = 60.0
+            m.ball.vx = 0.0
+            m.ball.vy = 0.0
+        }
+        m.step(if who == 0 { bits } else { 0 }, if who == 1 { bits } else { 0 })
+    }
+}
+
+test "a star gives whoever wins it their own power" {
+    for who in 0..2 {
+        let m = offered(.Star, 0.0, 0.0)
+        m.powers.own = [.Magnet, .Viking]
+        m.take(who.to_u32(), false)
+        assert m.players[who].using(m.powers.own[who]) && m.powers.taken == m.powers.own[who]
+        assert m.players[1 - who].own == Power.Nothing
+        assert count(m.events, .Take) == 1
+    }
+}
+
+test "every third bubble at the latest is a star, and none without own powers" {
+    for seed in 1..40 {
+        let m = Match.new(seed, EVEN, EVEN, true)
+        m.powers.own = [.Steam, .Moon]
+        let run: u32 = 0
+        let stars: u32 = 0
+        for _ in 0..30 {
+            m.float_pickup()
+            if m.powers.pickup.kind == Power.Star { run = 0; stars += 1 } else { run += 1 }
+            assert run <= 2
+        }
+        assert stars >= 10 && stars < 22
+        let plain = Match.new(seed, EVEN, EVEN, true)
+        for _ in 0..30 {
+            plain.float_pickup()
+            assert plain.powers.pickup.kind != Power.Star
+        }
+    }
+}
+
+/// Nothing a rival's power does is left on a player.
+fn untouched(p: Player) -> bool {
+    !p.helpless() && p.dance_t == 0.0 && p.tangled_t == 0.0 && p.mixed_t == 0.0 && p.burn_t == 0.0 && p.drift_t == 0.0 && p.bare_t == 0.0
+}
+
+fn clean(m: Match) -> bool {
+    for p in m.players {
+        if !untouched(p) || p.own != Power.Nothing || p.waits || p.safe_t > 0.0 || p.wave_t >= 0.0 { return false }
+    }
+    m.pitch.gate[0] == 0.0 && m.pitch.gate[1] == 0.0
+}
+
+fn ends(from: u64, to: u64) {
+    for n in from..to {
+        let k = OWN[n]
+        for who in 0..2 {
+            let w = who.to_u32()
+            let m = granted(k, w)
+            assert own_seconds(k) > 0.0 && m.players[who].using(k)
+            press(mut m, w, 0, (own_seconds(k) * 0.9 / STEP).to_u32(), true)
+            assert m.players[who].own == k
+            press(mut m, w, 0, (own_seconds(k) * 0.2 / STEP).to_u32(), true)
+            assert m.players[who].own == Power.Nothing
+            press(mut m, w, 0, 120, true)
+            assert untouched(m.players[1 - who]) && m.pitch.gate[0] == 0.0 && m.pitch.gate[1] == 0.0
+            let again = granted(k, w)
+            press(mut again, w, 0, 30, true)
+            again.kick_off(1.0)
+            assert clean(again)
+            // A goal ends it too.
+            let scored = granted(k, w)
+            press(mut scored, w, 0, 30, true)
+            scored.ball = Ball.new(if w == 0 { VIEW_W - 30.0 } else { 30.0 }, GROUND - 40.0)
+            scored.step(0, 0)
+            assert scored.phase == Phase.Goal
+            scored.step(0, 0)
+            assert clean(scored)
+            // So does the whistle that calls for a golden goal.
+            let level = granted(k, w)
+            press(mut level, w, 0, 30, true)
+            level.clock = STEP * 0.5
+            level.step(0, 0)
+            assert level.golden && clean(level)
+        }
+    }
+}
+
+test "every own power ends on time, at a goal, a kick-off and golden goal: first four" { ends(0, 4) }
+
+test "every own power ends on time, at a goal, a kick-off and golden goal: next four" { ends(4, 8) }
+
+test "every own power ends on time, at a goal, a kick-off and golden goal: last five" { ends(8, 13) }
+
+test "full steam runs faster and flips the rival over behind its owner" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Steam, w)
+        let slow = granted(.Gate, w)
+        press(mut m, w, ahead(w), 60, true)
+        press(mut slow, w, ahead(w), 60, true)
+        assert m.players[who].vx.abs() > slow.players[who].vx.abs() * 1.2
+        m.players[1 - who].x = m.players[who].x + way(w) * 150.0
+        press(mut m, w, ahead(w), 20, true)
+        assert m.players[1 - who].flung && count(m.events, .Barge) == 1 && hit(m.events, 1 - w)
+        press(mut m, w, ahead(w), 90, true)
+        assert (m.players[1 - who].x - m.players[who].x) * way(w) < -100.0
+        assert m.players[1 - who].grounded && count(m.events, .Tumble) == 1
+        press(mut m, w, 0, 60, true)
+        assert !m.players[1 - who].helpless()
+    }
+}
+
+test "a tangled rival crawls and cannot jump, and left and right in turn work it loose" {
+    for who in 0..2 {
+        let foe = (1 - who).to_u32()
+        let m = granted(.Tangle, who.to_u32())
+        // First the wool trips them.
+        press(mut m, foe, 0, 150, true)
+        press(mut m, foe, ahead(foe) | BTN_JUMP, 80, true)
+        let p = m.players[1 - who]
+        assert p.grounded && p.vx.abs() < RUN * 0.3 && p.vx.abs() > RUN * 0.2
+        let steps: u32 = 230
+        while m.players[1 - who].tangled_t > 0.0 {
+            press(mut m, foe, if steps / 10 % 2 == 0 { BTN_LEFT } else { BTN_RIGHT }, 1, true)
+            steps += 1
+        }
+        let lasted = steps.to_f32() * STEP
+        assert lasted >= TANGLE_LEAST - 0.05 && lasted < TANGLE_SECONDS - 0.5
+        press(mut m, foe, 0, 5, true)
+        press(mut m, foe, BTN_JUMP, 10, true)
+        assert !m.players[1 - who].grounded
+    }
+}
+
+/// How fast the ball leaves a kick by player `who`.
+fn shot(mut m: Match, who: u32) -> f32 {
+    let i = who.to_u64()
+    m.ball.x = m.players[i].x + way(who) * 60.0
+    m.ball.y = GROUND - m.ball.r
+    m.ball.vx = 0.0
+    m.ball.vy = 0.0
+    let best: f32 = 0.0
+    for _ in 0..20 {
+        m.step(if who == 0 { BTN_KICK } else { 0 }, if who == 1 { BTN_KICK } else { 0 })
+        best = std.f32.max(best, m.ball.vx * way(who))
+    }
+    best
+}
+
+test "two cannonballs, each much harder than a kick, carry the rival off and sit them down" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Cannon, w)
+        let plain = granted(.Magnet, w)
+        plain.players[who].own_t = 0.0
+        let usual = shot(mut plain, w)
+        let hard = shot(mut m, w)
+        assert hard > usual * 1.4
+        assert m.players[who].using(.Cannon)
+        assert count(m.events, .Fire) == 1
+        // Straight at the rival, who the first ball may have met already.
+        m.players[1 - who].release()
+        m.players[1 - who].x = MIDDLE + way(w) * 300.0
+        m.players[1 - who].vx = 0.0
+        m.players[1 - who].lost_run = 0.0
+        m.players[1 - who].safe_t = 0.0
+        m.events.clear()
+        m.ball.x = m.players[1 - who].x - way(w) * 160.0
+        m.ball.y = GROUND - 90.0
+        m.ball.vx = way(w) * 2200.0
+        m.ball.vy = 0.0
+        m.ball.shell_t = 1.0
+        m.ball.by = w
+        let from = m.players[1 - who].x
+        press(mut m, w, 0, 20, false)
+        assert count(m.events, .Smash) == 1
+        assert hit(m.events, 1 - w)
+        assert m.players[1 - who].helpless()
+        // The ball goes on towards the goal, so it is held back from here.
+        press(mut m, w, 0, 50, true)
+        assert m.players[1 - who].helpless()
+        assert (m.players[1 - who].x - from) * way(w) > 150.0
+        press(mut m, w, 0, 60, true)
+        assert !m.players[1 - who].helpless()
+        shot(mut m, w)
+        assert !m.players[who].using(.Cannon)
+    }
+}
+
+test "a blink ends right behind the ball and leaves the rival well behind it, twice" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Blink, w)
+        for n in 0..3 {
+            let x: f32 = if n % 2 == 0 { 700.0 } else { 900.0 }
+            m.ball.x = x
+            m.ball.y = 400.0
+            m.ball.vx = 0.0
+            m.ball.vy = 0.0
+            let before = m.players[who].x
+            m.step(if w == 0 { BTN_KICK } else { 0 }, if w == 1 { BTN_KICK } else { 0 })
+            let gap = (m.ball.x - m.players[who].x) * way(w)
+            let behind = (m.ball.x - m.players[1 - who].x) * way(w)
+            if n < 2 {
+                assert gap > 30.0 && gap < 90.0 && behind > 150.0 && m.players[1 - who].helpless()
+            } else {
+                assert (m.players[who].x - before).abs() < 20.0
+            }
+            if n < 2 { assert hit(m.events, 1 - w) }
+            press(mut m, w, 0, 180, true)
+        }
+        assert count(m.events, .Blink) == 4
+    }
+}
+
+test "a blink to a ball above the picture keeps the player in it" {
+    let m = granted(.Blink, 0)
+    m.ball.x = 900.0
+    m.ball.y = 0.0
+    m.step(BTN_KICK, 0)
+    let p = m.players[0]
+    assert p.x > 700.0 && p.head_y() - p.head_r() > 40.0
+}
+
+test "a mixed-up rival goes the other way" {
+    for who in 0..2 {
+        let foe = (1 - who).to_u32()
+        let m = granted(.MixUp, who.to_u32())
+        press(mut m, foe, 0, 80, true)
+        press(mut m, foe, ahead(foe), 40, true)
+        assert m.players[1 - who].vx * way(foe) < -200.0
+        press(mut m, foe, ahead(foe), (MIX_SECONDS / STEP).to_u32(), true)
+        assert m.players[1 - who].vx * way(foe) > 200.0
+    }
+}
+
+test "a stomp's wave sits down a rival on the ground, unless they jump it or are far off" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let foe = 1 - w
+        for n in 0..3 {
+            let m = granted(.Stomp, w)
+            // The quake of the loading is over first.
+            press(mut m, w, 0, 300, true)
+            m.events.clear()
+            let gap: f32 = if n == 1 { STOMP_REACH + 150.0 } else { 300.0 }
+            m.players[1 - who].x = m.players[who].x + way(w) * gap
+            press(mut m, w, BTN_JUMP, 12, true)
+            let sat: u32 = 0
+            let jumped = false
+            for _ in 0..200 {
+                let near = m.players[who].vy > 0.0 && m.players[who].y > GROUND - 60.0
+                let bits = if n == 2 && near && !jumped { BTN_JUMP } else { 0 }
+                if bits != 0 { jumped = true }
+                press(mut m, foe, bits, 1, true)
+                if m.players[1 - who].helpless() { sat += 1 }
+            }
+            assert count(m.events, .Stomp) == 1
+            assert n != 0 || hit(m.events, 1 - w)
+            assert (sat > 60) == (n == 0) && sat < 130
+        }
+    }
+}
+
+test "without boots a rival's kick is feeble, and the magnet lets its owner's own shot go" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let foe = 1 - w
+        let m = granted(.Magnet, w)
+        let plain = granted(.Magnet, w)
+        plain.players[1 - who].bare_t = 0.0
+        plain.players[who].own_t = 0.0
+        m.players[who].own_t = 0.0
+        let usual = shot(mut plain, foe)
+        assert shot(mut m, foe) < usual * 0.55
+        let owner = granted(.Magnet, w)
+        assert shot(mut owner, w) > 500.0
+        let x = owner.ball.x
+        press(mut owner, w, 0, 30, false)
+        assert (owner.ball.x - x) * way(w) > 100.0
+    }
+}
+
+test "the magnet brings the ball to the player's feet, but never into their own goal" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Magnet, w)
+        m.ball.x = m.players[who].x + way(w) * 500.0
+        m.ball.y = 300.0
+        press(mut m, w, 0, 240, false)
+        assert (m.ball.x - m.players[who].x).abs() < 130.0 && m.ball.y > GROUND - 130.0
+        let home = granted(.Magnet, w)
+        home.players[who].x = if w == 0 { 80.0 } else { VIEW_W - 80.0 }
+        home.ball.x = home.players[who].x + way(w) * 400.0
+        home.ball.y = GROUND - 60.0
+        press(mut home, w, 0, 400, false)
+        assert home.phase == Phase.Play && home.score[0] + home.score[1] == 0
+    }
+}
+
+test "kaboom throws the rival high into the air and the ball upfield" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Kaboom, w)
+        assert m.ball.vx * way(w) > 300.0 && m.ball.vy < 0.0 && m.players[1 - who].flung
+        let top = GROUND
+        let lost: u32 = 0
+        for _ in 0..240 {
+            press(mut m, 1 - w, ahead(1 - w) | BTN_KICK, 1, true)
+            top = std.f32.min(top, m.players[1 - who].y)
+            if m.players[1 - who].helpless() { lost += 1 }
+        }
+        assert top < GROUND - 250.0 && lost > 110 && lost < 170
+    }
+}
+
+test "a burning ball gets past the rival, who hops, but not without slowing and cooling" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.HotBall, w)
+        let foe = m.players[1 - who].x
+        m.ball.x = foe - way(w) * 150.0
+        m.ball.y = GROUND - 60.0
+        m.ball.vx = way(w) * 1000.0
+        m.ball.vy = -200.0
+        m.ball.by = w
+        let hot = m.players[who].own_t
+        let top = GROUND
+        for _ in 0..60 {
+            press(mut m, w, 0, 1, false)
+            top = std.f32.min(top, m.players[1 - who].y)
+        }
+        assert (m.ball.x - foe) * way(w) > 60.0 && count(m.events, .Burn) >= 1 && hit(m.events, 1 - w)
+        assert top < GROUND - 20.0
+        assert m.ball.vx * way(w) < 700.0 && m.players[who].own_t < hot - 1.2
+        // The owner plays it like any other ball.
+        let own = granted(.HotBall, w)
+        assert shot(mut own, w) > 500.0 && own.players[who].burn_t == 0.0
+    }
+}
+
+test "holding jump flies, stays in the picture, and letting go comes down" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Moon, w)
+        press(mut m, w, BTN_JUMP, 60, true)
+        for _ in 0..200 {
+            press(mut m, w, BTN_JUMP, 1, true)
+            let p = m.players[who]
+            assert !p.grounded && p.y < GROUND - 150.0 && p.head_y() - p.head_r() > 40.0
+        }
+        press(mut m, w, 0, 90, true)
+        assert m.players[who].grounded
+    }
+}
+
+test "a flyer's kick dives into the goal, from near and far" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        for n in 0..5 {
+            let m = granted(.Moon, w)
+            let x = 500.0 + 150.0 * n.to_f32()
+            m.players[who].x = if w == 0 { x } else { VIEW_W - x }
+            m.players[who].y = 480.0
+            m.players[who].grounded = false
+            m.players[1 - who].x = if w == 0 { 100.0 } else { VIEW_W - 100.0 }
+            m.ball.x = m.players[who].x + way(w) * 62.0
+            m.ball.y = 450.0
+            m.ball.vx = 0.0
+            m.ball.vy = 0.0
+            press(mut m, w, BTN_KICK | BTN_JUMP, 240, false)
+            assert m.score[who] == 1
+        }
+    }
+}
+
+test "the dance takes control away beat by beat and gives it back in between" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let foe = 1 - w
+        let m = granted(.Dance, w)
+        let lost: u32 = 0
+        let run: u32 = 0
+        let longest: u32 = 0
+        let jumps: u32 = 0
+        for n in 0..500 {
+            // A press late in each beat still counts in the gap.
+            let bits = if n.to_u32() % BEAT_STEPS == DANCE_STEPS - 4 { BTN_JUMP } else { 0 }
+            press(mut m, foe, bits, 1, true)
+            jumps += count(m.events, .Jump)
+            assert count(m.events, .Beat) <= 1
+            lost += count(m.events, .Beat)
+            m.events.clear()
+            if m.players[1 - who].helpless() { run += 1; longest = std.num.max(longest, run) } else { run = 0 }
+        }
+        assert lost == DANCE_BEATS && jumps >= 2
+        assert longest == DANCE_STEPS && m.players[1 - who].lost_sum < LOST_SUM
+    }
+}
+
+test "the dance leads the rival out of their goal, and the winner is quicker and stronger while it lasts" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Dance, w)
+        let from = m.players[1 - who].x
+        assert m.players[who].might() == GROOVE_FORCE && m.players[1 - who].might() == 1.0
+        // The winner runs the other way, so as not to meet the dancer.
+        press(mut m, w, ahead(1 - w), 60, true)
+        assert m.players[who].vx.abs() > 1.05 * RUN * m.players[who].stats.speed
+        press(mut m, w, 0, (DANCE_SECONDS / STEP).to_u32() - 50, true)
+        let led = (m.players[1 - who].x - from) * way(1 - w)
+        assert led > 0.8 * LEAD_OUT * DANCE_BEATS.to_f32() && led < 1.3 * LEAD_OUT * DANCE_BEATS.to_f32()
+        assert m.players[who].might() == 1.0 && !m.players[1 - who].helpless()
+    }
+}
+
+test "the war cry sends the rival running, without a kick, and a touch scares them again" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let foe = 1 - w
+        let m = granted(.Viking, w)
+        let from = m.players[1 - who].x
+        press(mut m, foe, ahead(foe) | BTN_KICK, 100, true)
+        assert (m.players[1 - who].x - from) * way(w) > 250.0 && m.players[1 - who].kick_t < 0.0
+        press(mut m, foe, 0, 400, true)
+        assert !m.players[1 - who].helpless()
+        m.events.clear()
+        m.players[1 - who].x = m.players[who].x + way(w) * 100.0
+        press(mut m, w, 0, 2, true)
+        assert m.players[1 - who].flee_t > 0.0 && count(m.events, .Struck) == 1 && hit(m.events, 1 - w)
+    }
+}
+
+test "the gate keeps the rival out of their own end and lets the king through" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let foe = 1 - w
+        let m = granted(.Gate, w)
+        let line = if w == 0 { VIEW_W - GATE_HOLD } else { GATE_HOLD }
+        // The rival starts behind it and is slid out.
+        press(mut m, w, 0, 30, true)
+        assert (m.players[1 - who].x - line) * way(w) < 1.0
+        for n in 0..240 {
+            press(mut m, foe, (if foe == 0 { BTN_LEFT } else { BTN_RIGHT }) | (if n % 90 < 40 { BTN_JUMP } else { 0 }), 1, true)
+            assert (m.players[1 - who].x - line) * way(w) < 1.0
+        }
+        // The owner goes through.
+        m.players[1 - who].x = MIDDLE - way(w) * 200.0
+        m.players[who].x = line - way(w) * 40.0
+        press(mut m, w, ahead(w), 60, true)
+        assert (m.players[who].x - line) * way(w) > 50.0
+        press(mut m, w, 0, 480, true)
+        press(mut m, foe, if foe == 0 { BTN_LEFT } else { BTN_RIGHT }, 240, true)
+        assert (m.players[1 - who].x - line) * way(w) > 100.0
+    }
+}
+
+/// The gate of player `who` is down, and the ball is `near` the wall behind it with this speed
+/// towards the goal and downwards.
+fn behind_gate(who: u32, near: f32, y: f32, to: f32, down: f32) -> Match {
+    let m = granted(.Gate, who)
+    press(mut m, who, 0, 40, true)
+    m.events.clear()
+    m.powers.next_in = 99.0
+    m.ball = Ball.new(if who == 0 { VIEW_W - near } else { near }, y)
+    m.ball.vx = way(who) * to
+    m.ball.vy = down
+    m
+}
+
+/// Plays until the goal and returns how long it took. The ball must not get out on the way.
+fn rolls_in(mut m: Match, who: u32, bits: u32, foe_bits: u32) -> f32 {
+    let steps: u32 = 0
+    let shut = false
+    let side: u64 = if who == 0 { 1 } else { 0 }
+    while m.phase == Phase.Play && steps < 360 {
+        m.powers.next_in = 99.0
+        m.step(if who == 0 { bits } else { foe_bits }, if who == 0 { foe_bits } else { bits })
+        let near = if who == 0 { VIEW_W - m.ball.x } else { m.ball.x }
+        if m.pitch.lock_t[side] > 0.0 {
+            shut = true
+            assert m.pitch.gate[side] > 0.5 && !m.pitch.shut[side]
+        }
+        assert !shut || near <= GATE_AT
+        steps += 1
+    }
+    assert shut && m.phase == Phase.Goal && m.scorer == who
+    steps.to_f32() * STEP
+}
+
+const LOCK_MOST: f32 = 1.2
+
+fn any_flight(who: u32) {
+    let ready = behind_gate(who, 300.0, 100.0, 0.0, 0.0)
+    let longest: f32 = 0.0
+    let n: u32 = 0
+    for near in [40.0f32, 100.0, 160.0, 230.0, 300.0, 343.0] {
+        for y in [40.0f32, 250.0, 440.0, 600.0, 735.0] {
+            if near < GOAL_DEPTH && y > 430.0 { continue }
+            for to in [-1500.0f32, -500.0, 0.0, 700.0, 1800.0] {
+                let m = ready
+                m.ball = Ball.new(if who == 0 { VIEW_W - near } else { near }, y)
+                m.ball.vx = way(who) * to
+                m.ball.vy = match n % 4 { 0 => -1000.0, 1 => 0.0, 2 => 900.0, _ => -400.0 }
+                n += 1
+                longest = std.f32.max(longest, rolls_in(mut m, who, 0, 0))
+            }
+        }
+    }
+    assert longest < LOCK_MOST
+}
+
+test "a ball behind the gate never gets out and always goes in: the right goal" { any_flight(0) }
+
+test "a ball behind the gate never gets out and always goes in: the left goal" { any_flight(1) }
+
+test "a ball behind the gate goes in past players, with a big ball, a tall goal and a shield" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let side: u64 = if w == 0 { 1 } else { 0 }
+        let foe_home: u32 = if w == 0 { BTN_RIGHT } else { BTN_LEFT }
+        for near in [150.0f32, 250.0, 330.0] {
+            for y in [100.0f32, 450.0, 735.0] {
+                for way_in in 0..5 {
+                    let m = behind_gate(w, near, y, 300.0, 0.0)
+                    // The king stands in front of the goal, or kicks and runs.
+                    if way_in == 0 { m.players[who].x = if w == 0 { VIEW_W - 170.0 } else { 170.0 } }
+                    if way_in == 1 { m.powers.giant_t = 5.0; m.ball.r = GIANT_R }
+                    if way_in == 2 { m.powers.big_t[side] = 5.0; m.pitch.goal_h[side] = BIG_GOAL_H }
+                    if way_in == 3 { m.powers.shield_t[side] = 5.0; m.pitch.shut[side] = true }
+                    if way_in == 4 { m.players[who].x = m.ball.x - way(w) * 60.0 }
+                    let took = rolls_in(mut m, w, if way_in == 4 { BTN_KICK | ahead(w) } else { 0 }, foe_home | BTN_KICK)
+                    assert took < LOCK_MOST
+                }
+            }
+        }
+    }
+}
+
+test "a ball kicked at the gate from the field goes in and not back out" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        for y in [200.0f32, 420.0, 600.0, 735.0] {
+            let m = behind_gate(w, 460.0, y, 900.0, -150.0)
+            m.players[1 - who].x = MIDDLE
+            assert rolls_in(mut m, w, 0, 0) < LOCK_MOST + 0.25
+        }
+    }
+}
+
+test "a gate that lands on a ball shuts it in, and stays down when its time is up" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let side: u64 = if w == 0 { 1 } else { 0 }
+        let m = offered(.Star, 0.0, 0.0)
+        m.powers.own = [.Gate, .Gate]
+        m.ball.x = if w == 0 { VIEW_W - 250.0 } else { 250.0 }
+        m.ball.y = 700.0
+        m.take(w, false)
+        assert rolls_in(mut m, w, 0, 0) < LOCK_MOST + GATE_FALL
+        let late = behind_gate(w, 300.0, 100.0, 0.0, -800.0)
+        late.players[who].own_t = 0.1
+        assert rolls_in(mut late, w, 0, 0) < LOCK_MOST
+        // Without a ball behind it, it goes up again.
+        let none = granted(.Gate, w)
+        press(mut none, w, 0, (own_seconds(.Gate) / STEP).to_u32() + 60, true)
+        assert none.pitch.gate[side] == 0.0 && !none.pitch.locked()
+    }
+}
+
+test "the final whistle waits for a ball behind the gate" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        for level in [false, true] {
+            let m = behind_gate(w, 300.0, 100.0, 0.0, 0.0)
+            m.clock = 0.05
+            if level { m.score[1 - who] = 1 }
+            let took = rolls_in(mut m, w, 0, 0)
+            assert took > 0.05 && took < LOCK_MOST && m.score[who] == 1
+            for _ in 0..(GOAL_SECONDS / STEP).to_u32() + 5 { m.step(0, 0) }
+            // A win ends the match there, and a draw goes on to golden goal.
+            if level { assert m.golden && m.phase == Phase.Ready } else { assert m.phase == Phase.Over && m.leader() == w }
+        }
+    }
+}
+
+test "no power holds anyone too long, however many stars and freezes come" {
+    for k in [Power.Kaboom, Power.Dance, Power.Viking, Power.Stomp, Power.Steam] {
+        let m = granted(k, 0)
+        let run: u32 = 0
+        for n in 0..3000 {
+            if n % 100 == 99 { m.begin_own(0) }
+            if n % 333 == 300 { m.players[1].freeze() }
+            if k == Power.Steam { m.players[0].x = m.players[1].x - 100.0; m.players[0].vx = 500.0 }
+            press(mut m, 0, BTN_RIGHT | (if n % 200 < 30 { BTN_JUMP } else { 0 }), 1, true)
+            if m.players[1].helpless() && m.players[1].frozen_t <= 0.0 { run += 1 } else { run = 0 }
+            assert run.to_f32() * STEP <= LOST_RUN + 0.05
+        }
+    }
+}
+
+test "viking size is a third bigger, kicks harder and shrinks back" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Viking, w)
+        press(mut m, w, 0, 90, true)
+        assert (m.players[who].size - VIKING).abs() < 0.01
+        press(mut m, w, 0, (own_seconds(.Viking) / STEP).to_u32(), true)
+        assert (m.players[who].size - 1.0).abs() < 0.01
+    }
+}
+
+/// Plays on with one power always running on both sides, and sees that nothing leaves the pitch or
+/// sticks. `buttons` decides what is pressed.
+fn hammer(k: Power, seed: u64, giant: bool) {
+    let m = Match.new(seed, EVEN, EVEN, true)
+    m.powers.own = [k, k]
+    let r = std.rand.Rng { state: seed * 77 }
+    let (a, b) = (Brain.new(.Hard, seed), Brain.new(.Normal, seed + 9))
+    let wild: u32 = 0
+    let still: f32 = 0.0
+    for n in 0..1500 {
+        if m.phase == Phase.Play {
+            m.clock = 30.0
+            if n % 240 == 0 {
+                m.begin_own((n / 240 % 2).to_u32())
+                if giant { m.powers.giant_t = 3.0 }
+            }
+        }
+        if n % 14 == 0 { wild = (r.unit_f32() * 16.0).to_u32() }
+        let mad = n / 500 % 2 == 1
+        if n % 420 == 100 { m.players[n / 420 % 2].freeze() }
+        let one = a.think(m, 0)
+        let two = b.think(m, 1)
+        m.step(if mad { wild } else { one }, two)
+        m.events.clear()
+        let ball = m.ball
+        assert ball.x >= 0.0 && ball.x <= VIEW_W && ball.y <= GROUND && ball.y >= CEILING
+        assert ball.vx.abs() < 4000.0 && ball.vy.abs() < 4000.0
+        for p in m.players { assert p.x >= 0.0 && p.x <= VIEW_W && p.y <= GROUND && p.y > 150.0 }
+        still = if m.phase == Phase.Play && ball.speed() < 6.0 { still + STEP } else { 0.0 }
+        assert still < 4.0
+    }
+}
+
+test "nothing sticks or leaves the pitch: steam and tangle" {
+    for k in [Power.Steam, Power.Tangle] { hammer(k, 3, true) }
+}
+
+test "nothing sticks or leaves the pitch: cannonball and blink" {
+    for k in [Power.Cannon, Power.Blink] { hammer(k, 3, true) }
+}
+
+test "nothing sticks or leaves the pitch: mix-up and stomp" {
+    for k in [Power.MixUp, Power.Stomp] { hammer(k, 3, true) }
+}
+
+test "nothing sticks or leaves the pitch: magnet and kaboom" {
+    for k in [Power.Magnet, Power.Kaboom] { hammer(k, 3, true) }
+}
+
+test "nothing sticks or leaves the pitch: hot ball and flight" {
+    for k in [Power.HotBall, Power.Moon] { hammer(k, 3, true) }
+}
+
+test "nothing sticks or leaves the pitch: dance and viking" {
+    for k in [Power.Dance, Power.Viking] { hammer(k, 3, true) }
+}
+
+test "nothing sticks or leaves the pitch: the gate" {
+    for seed in 3..5 { hammer(.Gate, seed, true) }
+}
+
+/// One step with the ball and the bubbles kept out of the way.
+fn Match.quiet(mut m: Match, a: u32, b: u32) {
+    m.powers.next_in = 99.0
+    m.ball.x = 100.0
+    m.ball.y = 60.0
+    m.ball.vx = 0.0
+    m.ball.vy = 0.0
+    m.step(a, b)
+}
+
+/// Both players just won the same star.
+fn twins(k: Power) -> Match {
+    let m = granted(k, 0)
+    m.powers.pickup = Pickup { kind: .Star, x: 0.0, y: 0.0, t: 1.0 }
+    m.take(1, false)
+    m
+}
+
+test "a drifter hopping off a flyer's head stays in the picture" {
+    let m = granted(.Moon, 0)
+    m.players[0].x = 600.0
+    m.players[0].y = 500.0
+    m.players[0].vy = -460.0
+    m.players[0].grounded = false
+    m.players[1].x = 605.0
+    m.players[1].y = 370.0
+    m.players[1].vy = 300.0
+    m.players[1].grounded = false
+    let top: f32 = 900.0
+    for _ in 0..240 {
+        m.quiet(BTN_JUMP, 0)
+        top = std.f32.min(top, m.players[1].y)
+    }
+    assert top > 180.0
+}
+
+test "a blink into the air gives no jump from there" {
+    let m = granted(.Blink, 0)
+    m.players[0].x = 400.0
+    m.players[1].x = 1400.0
+    for _ in 0..10 { m.quiet(0, 0) }
+    m.ball.x = 900.0
+    m.ball.y = 300.0
+    m.step(BTN_KICK, 0)
+    let top: f32 = 900.0
+    for _ in 0..120 {
+        m.quiet(BTN_JUMP, 0)
+        top = std.f32.min(top, m.players[0].y)
+    }
+    assert top > 390.0
+}
+
+test "a strike that waited gets all of its time" {
+    let m = offered(.Star, 0.0, 0.0)
+    m.powers.own = [.Kaboom, .Kaboom]
+    m.players[1].down_t = STEP * 0.5
+    m.players[1].lost_run = 1.0
+    m.take(0, false)
+    let flown: u32 = 0
+    for _ in 0..300 {
+        m.quiet(0, 0)
+        if m.players[1].flung { flown += 1 }
+    }
+    assert flown > 90
+}
+
+test "two of the same star are even: neither side has the first word" {
+    let m = twins(.Steam)
+    m.players[0].x = 600.0
+    m.players[1].x = 1000.0
+    for _ in 0..30 { m.quiet(BTN_RIGHT, BTN_LEFT) }
+    assert m.players[0].flung && m.players[1].flung
+
+    m = twins(.Viking)
+    for _ in 0..240 { m.quiet(0, 0) }
+    m.players[0].x = 700.0
+    m.players[1].x = 900.0
+    for i in 0..2 {
+        m.players[i].again_t = 0.0
+        m.players[i].safe_t = 0.0
+        m.players[i].flee_t = 0.0
+    }
+    let (left, right) = (false, false)
+    for _ in 0..40 {
+        m.quiet(BTN_RIGHT, BTN_LEFT)
+        left = left || m.players[0].flee_t > 0.0
+        right = right || m.players[1].flee_t > 0.0
+    }
+    assert left && right
+}
+
+test "the dance gives its owner nothing while it waits for the rival" {
+    let m = offered(.Star, 0.0, 0.0)
+    m.powers.own = [.Dance, .Dance]
+    m.players[0].x = 300.0
+    m.players[1].x = 1300.0
+    m.players[1].safe_t = 1.0
+    m.take(0, false)
+    for _ in 0..50 { m.quiet(BTN_RIGHT, 0) }
+    assert m.players[1].dance_t == 0.0
+    assert m.players[0].vx < 480.0
+}

@@ -1,0 +1,231 @@
+/// The stadium on a roof at sunset: towers, water tanks, strings of lights and a painted court.
+namespace thfc
+
+fn roof_sky(mut p: Pen) {
+    backdrop(mut p, TOP, 210.0, 0x33246E, 0xC2508E)
+    backdrop(mut p, 208.0, 430.0, 0xC2508E, 0xFFB45E)
+    for i in 0..90 {
+        let n = i.to_u32() + 9100
+        let r = 0.8 + noise(n + 900) * 1.4
+        p.oval(L + noise(n) * WIDE, TOP + noise(n + 300) * 170.0, r, r)
+        p.glaze(0xFFE9D8, 0.25 + 0.5 * noise(n + 600))
+    }
+    p.oval(800.0, 306.0, 520.0, 520.0)
+    p.glow(800.0, 306.0, 40.0, 520.0, 0xFFE39A, 0.8, 0xFFE39A, 0.0)
+    p.dot(800.0, 306.0, 96.0, 0xFFD46A)
+    p.dot(800.0, 306.0, 84.0, 0xFFEFB4)
+    // Two rows of towers, the far ones pale with the light behind them.
+    for i in 0..57 {
+        let n = along(i, 14) + 300
+        let x = -890.0 + i.to_f32() * 60.0
+        let h = (60.0 + noise(n) * 120.0) * low_near_sun(x + 27.0)
+        p.box(x, 440.0 - h, 54.0, h, 0xC25A86)
+    }
+    for i in 0..38 {
+        let n = along(i, 10) + 500
+        let x = -900.0 + i.to_f32() * 90.0
+        tower(mut p, x, 78.0, (90.0 + noise(n) * 150.0) * low_near_sun(x + 39.0), n, 0x7E3C84, 0xFFC978, 0.45)
+    }
+}
+
+/// The towers in front of the sun are low, so that it shows.
+fn low_near_sun(x: f32) -> f32 { 0.42 + 0.58 * std.f32.clamp(((x - 800.0).abs() - 90.0) / 170.0, 0.0, 1.0) }
+
+fn tower(mut p: Pen, x: f32, w: f32, h: f32, n: u32, c: u32, lamp: u32, lit: f32) {
+    let top = 450.0 - h
+    p.box(x, top, w, h, c)
+    p.box(x, top, w * 0.22, h, darker(c, 0.18))
+    match n % 4 {
+        0 => {
+            p.begin()
+            p.at(x + w * 0.5, top)
+            p.line(x + w * 0.5, top - 40.0)
+            p.stroke(c, 5.0)
+        }
+        1 => p.box(x + w * 0.2, top - 14.0, w * 0.6, 15.0, c),
+        2 => {
+            p.begin()
+            p.at(x, top)
+            p.line(x + w * 0.5, top - 26.0)
+            p.line(x + w, top)
+            p.close()
+            p.fill(c)
+        }
+        _ => {}
+    }
+    let cols = (w / 19.0).to_u64()
+    let rows = (h / 24.0).to_u64()
+    for r in 0..rows {
+        for k in 0..cols {
+            if noise(n * 41 + (r * 9 + k).to_u32()) < lit {
+                p.box(x + 9.0 + k.to_f32() * (w - 14.0) / cols.to_f32(), top + 12.0 + r.to_f32() * 24.0, 9.0, 12.0, lamp)
+            }
+        }
+    }
+}
+
+/// Where the poles for the strings of lights stand: between the blocks of seats.
+const POLES: u64 = 6
+fn pole_x(i: u64) -> f32 { MIDDLE + (i.to_f32() - 2.5) * BLOCK * 1.5 }
+const POLE_TOP: f32 = 292.0
+/// The height of the string of lights, part `u` of the way from one pole to the next.
+fn string_y(u: f32) -> f32 { POLE_TOP + 4.0 * 54.0 * u * (1.0 - u) }
+
+fn roof_back(mut p: Pen) {
+    // The nearest towers, on both sides of the sun.
+    for way in [-1.0f32, 1.0] {
+        for i in 0..6 {
+            let n = i.to_u32() * 3 + 40 + (if way > 0.0 { 1u32 } else { 0u32 })
+            let w = 120.0 + noise(n) * 50.0
+            let x = 800.0 + way * (380.0 + i.to_f32() * 232.0)
+            tower(mut p, x - w * 0.5, w, 130.0 + noise(n + 1) * 120.0, n, 0x4A2A6C, 0xFFD88A, 0.62)
+        }
+        tank(mut p, 800.0 + way * 1010.0, 452.0, 1.0)
+        tank(mut p, 800.0 + way * 640.0, 452.0, 0.9)
+    }
+    stand(mut p, 4)
+    // Poles and lights.
+    for i in 0..POLES {
+        let x = pole_x(i)
+        p.begin()
+        p.at(x, 460.0)
+        p.line(x, POLE_TOP - 8.0)
+        p.stroke(INK, 13.0)
+        p.stroke(0x8C78BC, 6.5)
+        p.dot(x, POLE_TOP - 10.0, 7.0, 0xFFD9A0)
+        p.stroke(INK, 3.6)
+    }
+    for i in 0..POLES + 1 {
+        let x0 = pole_x(i) - BLOCK * 1.5
+        p.begin()
+        p.at(x0, POLE_TOP)
+        p.quad(x0 + BLOCK * 0.75, POLE_TOP + 108.0, x0 + BLOCK * 1.5, POLE_TOP)
+        p.stroke(INK, 3.4)
+        for k in 0..12 {
+            let u = (k.to_f32() + 0.5) / 12.0
+            let x = x0 + BLOCK * 1.5 * u
+            let y = string_y(u) + 9.0
+            p.oval(x, y, 22.0, 22.0)
+            p.glow(x, y, 2.0, 22.0, 0xFFE6A0, 0.55, 0xFFE6A0, 0.0)
+            p.oval(x, y, 5.6, 7.0)
+            p.fill(match k % 3 { 0 => 0xFFF2C0, 1 => 0xFFD070, _ => 0xFF9E7A })
+            p.stroke(INK, 2.2)
+        }
+    }
+    // A sign in lights on each side.
+    sign(mut p, block_x(3), "SKYLINE", 0xFF6AA8)
+    sign(mut p, block_x(5), "ROOFTOP", 0x62E6E0)
+}
+
+fn sign(mut p: Pen, x: f32, words: str, c: u32) {
+    p.begin()
+    p.at(x - 74.0, 452.0)
+    p.line(x - 74.0, 330.0)
+    p.at(x + 74.0, 452.0)
+    p.line(x + 74.0, 330.0)
+    p.stroke(INK, 11.0)
+    p.stroke(0x6A5596, 5.0)
+    p.oval(x, 352.0, 170.0, 80.0)
+    p.glow(x, 352.0, 10.0, 170.0, c, 0.35, c, 0.0)
+    p.panel(x - 112.0, 318.0, 224.0, 64.0, 14.0)
+    p.fill(0x2A1848)
+    p.stroke(INK, 6.0)
+    p.panel(x - 104.0, 326.0, 208.0, 48.0, 9.0)
+    p.trace(c, 0.9, 3.4)
+    p.letters(words, x, 360.0, cut(26.0, 2.6, .Middle))
+    p.stroke(c, 7.0)
+    p.stroke(0xFFFBEA, 2.8)
+}
+
+fn tank(mut p: Pen, x: f32, y: f32, k: f32) {
+    p.begin()
+    p.at(x - 34.0 * k, y)
+    p.line(x - 28.0 * k, y - 70.0 * k)
+    p.at(x + 34.0 * k, y)
+    p.line(x + 28.0 * k, y - 70.0 * k)
+    p.at(x - 32.0 * k, y - 12.0 * k)
+    p.line(x + 29.0 * k, y - 62.0 * k)
+    p.at(x + 32.0 * k, y - 12.0 * k)
+    p.line(x - 29.0 * k, y - 62.0 * k)
+    p.stroke(INK, 7.0 * k)
+    p.panel(x - 42.0 * k, y - 142.0 * k, 84.0 * k, 76.0 * k, 5.0 * k)
+    p.fill(0x9A5A5C)
+    p.stroke(INK, 5.0 * k)
+    p.begin()
+    for i in 0..5 {
+        let u = (i.to_f32() - 2.0) * 14.0 * k
+        p.at(x + u, y - 138.0 * k)
+        p.line(x + u, y - 70.0 * k)
+    }
+    p.trace(0x5E3048, 0.7, 2.6 * k)
+    p.begin()
+    p.at(x - 50.0 * k, y - 140.0 * k)
+    p.quad(x - 6.0 * k, y - 160.0 * k, x, y - 184.0 * k)
+    p.quad(x + 6.0 * k, y - 160.0 * k, x + 50.0 * k, y - 140.0 * k)
+    p.close()
+    p.fill(0x6E3A5C)
+    p.stroke(INK, 5.0 * k)
+}
+
+/// Painted shapes under the white lines.
+fn court(mut p: Pen) {
+    p.oval(MIDDLE, HALFWAY, 150.0, 34.0)
+    p.glaze(0xF2784C, 0.85)
+    for way in [-1.0f32, 1.0] {
+        let goal = MIDDLE + way * (MIDDLE - GOAL_DEPTH)
+        p.begin()
+        p.rect(std.f32.min(goal, goal - way * 216.0), HALFWAY - 52.0, 216.0, 104.0)
+        p.glaze(0x2BAFA8, 0.75)
+    }
+    // Joins between the panels, and scuffs.
+    p.begin()
+    for i in 0..3 {
+        let y = 746.0 + i.to_f32() * 47.0
+        p.at(L, y)
+        p.line(L + WIDE, y)
+    }
+    p.trace(0x2C357E, 0.30, 2.0)
+    specks(mut p, 70, 0xAEB8F2, 0.22)
+}
+
+/// An airship drifting past, very slowly.
+fn airship(mut p: Pen, t: f32) {
+    let x = std.f32.rem_euclid(1500.0 + t * 15.0, WIDE + 400.0) + L - 200.0
+    let y = 214.0 + std.f32.sin(t * 0.5) * 6.0
+    p.save()
+    p.shift(x, y)
+    for way in [-1.0f32, 1.0] {
+        p.begin()
+        p.at(-62.0, way * 10.0)
+        p.line(-102.0, way * 34.0)
+        p.line(-92.0, way * 4.0)
+        p.close()
+        p.fill(0x2BAFA8)
+        p.stroke(INK, 4.0)
+    }
+    p.panel(-22.0, 27.0, 46.0, 17.0, 6.0)
+    p.fill(0xFFD9A0)
+    p.stroke(INK, 4.0)
+    p.oval(0.0, 0.0, 92.0, 33.0)
+    p.blend(0.0, -33.0, 0.0, 33.0, 0xFFF1DC, 1.0, 0xF08A78, 1.0)
+    p.stroke(INK, 4.6)
+    p.text("HEADS UP", 2.0, 8.0, cut(20.0, 3.0, .Middle), 0x8A2F6C)
+    p.restore()
+}
+
+/// The bulbs glow in turn.
+fn roof_lights(mut p: Pen, t: f32) {
+    p.shine(true)
+    for i in 0..POLES + 1 {
+        for k in 0..12 {
+            if (i * 12 + k) % 4 != std.f32.floor(t * 1.6).to_u64() % 4 { continue }
+            let u = (k.to_f32() + 0.5) / 12.0
+            let wave = std.f32.sin(std.f32.rem_euclid(t * 1.6, 1.0) * std.f32.PI)
+            let x = pole_x(i) + BLOCK * 1.5 * (u - 1.0)
+            let y = string_y(u) + 9.0
+            p.oval(x, y, 24.0, 24.0)
+            p.glow(x, y, 1.0, 24.0, 0xFFE6A0, 0.6 * wave, 0xFFE6A0, 0.0)
+        }
+    }
+    p.shine(false)
+}

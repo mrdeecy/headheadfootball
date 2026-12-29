@@ -1,0 +1,86 @@
+/// The crowd's excitement and its groan.
+namespace thfc
+
+/// Runs the crowd for `seconds` and returns how many groans it gave, and how loud the last was.
+fn sit(mut s: Stands, m: Match, seconds: f32) -> (u32, f32) {
+    let n: u32 = 0
+    let loud: f32 = 0.0
+    for _ in 0..(seconds / STEP).to_u32() {
+        let g = s.advance(m, STEP)
+        if g > 0.0 {
+            n += 1
+            loud = g
+        }
+    }
+    (n, loud)
+}
+
+fn in_play(x: f32, vx: f32) -> Match {
+    let m = Match.new(1, EVEN, EVEN, false)
+    m.phase = .Play
+    m.ball.x = x
+    m.ball.vx = vx
+    m
+}
+
+test "the crowd groans once, a moment after the bar is hit" {
+    let s = CALM_STANDS
+    let m = in_play(MIDDLE, 0.0)
+    s.bar(0.7)
+    assert(sit(mut s, m, GROAN_AFTER * 0.7).0 == 0)
+    // The ball rattles on: still one groan.
+    s.bar(0.9)
+    let (n, loud) = sit(mut s, m, 0.5)
+    assert(n == 1 && loud > 0.6 && loud <= 1.0)
+    s.bar(0.9)
+    assert(sit(mut s, m, 1.0).0 == 0)
+    // The next chance comes later.
+    assert(sit(mut s, m, GROAN_REST).0 == 0)
+    s.bar(0.9)
+    assert(sit(mut s, m, 0.5).0 == 1)
+}
+
+test "no groan for a light touch, or when the ball goes in off the bar" {
+    let s = CALM_STANDS
+    let m = in_play(MIDDLE, 0.0)
+    s.bar(GROAN_FORCE * 0.9)
+    assert(sit(mut s, m, 1.0).0 == 0)
+    s.bar(0.9)
+    assert(sit(mut s, m, GROAN_AFTER * 0.5).0 == 0)
+    s.forget()
+    assert(sit(mut s, m, 1.0).0 == 0)
+}
+
+test "a harder hit gets a louder groan" {
+    let m = in_play(MIDDLE, 0.0)
+    let soft = CALM_STANDS
+    let hard = CALM_STANDS
+    soft.bar(0.3)
+    hard.bar(0.6)
+    assert(sit(mut soft, m, 0.5).1 < sit(mut hard, m, 0.5).1)
+}
+
+test "the crowd rises when a goal is near, and settles slowly" {
+    assert(stake(in_play(MIDDLE, 0.0)) == 0.0)
+    let left = stake(in_play(200.0, -900.0))
+    assert(left > 0.5 && left <= 1.0)
+    assert((stake(in_play(VIEW_W - 200.0, 900.0)) - left).abs() < 0.001)
+    // A ball on its way out worries nobody as much as a shot.
+    assert(stake(in_play(200.0, 900.0)) < left)
+    let s = CALM_STANDS
+    sit(mut s, in_play(200.0, -900.0), 1.0)
+    let high = s.thrill
+    assert(high > 0.5)
+    sit(mut s, in_play(MIDDLE, 0.0), 1.0)
+    assert(s.thrill > 0.2 && s.thrill < high * 0.6)
+}
+
+test "the last seconds and golden goal keep the crowd on edge" {
+    let m = in_play(MIDDLE, 0.0)
+    m.clock = LATE * 0.5
+    assert(stake(m) > 0.3)
+    m.golden = true
+    assert(stake(m) > 0.4)
+    m.phase = .Goal
+    assert(stake(m) == 0.0)
+}

@@ -1,0 +1,378 @@
+/// The stadium's part in a celebration: flags and scarves in the stand, camera flashes, fireworks,
+/// streamers, and the noises that go with them.
+///
+/// Everything is worked out from the time since it started, so nothing is stored for each frame,
+/// nothing is allocated, and nothing at all happens when there is nothing to celebrate.
+namespace thfc
+
+// The top and foot of the stand the supporters are in.
+pub const GALA_TOP: f32 = 400.0
+pub const GALA_FOOT: f32 = 640.0
+
+const FLAGS: u64 = 24
+const RIBBONS: u64 = 24
+const ROCKETS: u64 = 6
+const FLASHES: u64 = 12
+const CHIMES: u64 = 10
+/// Seconds a rocket climbs; the Firework sound bangs at the same moment.
+const CLIMB: f32 = 0.62
+/// Seconds a camera flash shows.
+const BLINK: f32 = 0.12
+const GOLD_PAPER: u32 = 0xFFD23E
+
+/// A sound that is due, with where on the pitch it comes from.
+@repr(C)
+@derive(Copy)
+pub struct GalaCue {
+    pub sound: Sound
+    pub gain: f32
+    pub x: f32
+    pub rate: f32
+}
+
+/// The sounds that have come due since the last look: the first `count` of `list`.
+@repr(C)
+@derive(Copy)
+pub struct GalaSounds {
+    pub list: [GalaCue; 10]
+    pub count: u32
+}
+
+@repr(C)
+@derive(Copy)
+struct Banner {
+    x: f32
+    y: f32
+    delay: f32
+    phase: f32
+    scarf: bool
+}
+
+@repr(C)
+@derive(Copy)
+struct Ribbon {
+    start: f32
+    x: f32
+    vx: f32
+    vy: f32
+    phase: f32
+    rgb: u32
+}
+
+@repr(C)
+@derive(Copy)
+struct Rocket {
+    start: f32
+    x: f32
+    y: f32
+    reach: f32
+    rgb: u32
+}
+
+@repr(C)
+@derive(Copy)
+struct Snap {
+    x: f32
+    y: f32
+    age: f32
+}
+
+@repr(C)
+@derive(Copy)
+struct Chime {
+    at: f32
+    cue: GalaCue
+}
+
+const NO_CUE: GalaCue = GalaCue { sound: .Horn, gain: 0.0, x: 800.0, rate: 1.0 }
+const NO_BANNER: Banner = Banner { x: 0.0, y: 0.0, delay: 0.0, phase: 0.0, scarf: false }
+const NO_RIBBON: Ribbon = Ribbon { start: 0.0, x: 0.0, vx: 0.0, vy: 0.0, phase: 0.0, rgb: 0 }
+const NO_ROCKET: Rocket = Rocket { start: 0.0, x: 0.0, y: 0.0, reach: 0.0, rgb: 0 }
+const NO_SNAP: Snap = Snap { x: 0.0, y: 0.0, age: 1.0 }
+
+@repr(C)
+@derive(Copy)
+pub struct Gala {
+    pub calm: bool
+    rng: u64
+    /// Seconds since it started, and when it is over.
+    t: f32
+    end: f32
+    shirt: u32
+    trim: u32
+    banners: [Banner; 24]
+    banner_count: u32
+    ribbons: [Ribbon; 24]
+    ribbon_count: u32
+    rockets: [Rocket; 6]
+    rocket_count: u32
+    snaps: [Snap; 12]
+    next_snap: u32
+    /// Seconds until the next camera flash.
+    snap_in: f32
+    chimes: [Chime; 10]
+    chime_count: u32
+    /// How many of the chimes have been handed out.
+    chimed: u32
+}
+
+pub fn Gala.new(seed: u64, calm: bool) -> Gala {
+    Gala {
+        calm, rng: seed, t: 0.0, end: 0.0, shirt: WHITE, trim: WHITE, banners: [NO_BANNER; 24], banner_count: 0,
+        ribbons: [NO_RIBBON; 24], ribbon_count: 0, rockets: [NO_ROCKET; 6], rocket_count: 0, snaps: [NO_SNAP; 12],
+        next_snap: 0, snap_in: 0.0, chimes: [Chime { at: 0.0, cue: NO_CUE }; 10], chime_count: 0, chimed: 0,
+    }
+}
+
+fn Gala.running(g: Gala) -> bool { g.t < g.end }
+
+/// A random number from `a` to `b`.
+fn Gala.roll(mut g: Gala, a: f32, b: f32) -> f32 {
+    let r = std.rand.Rng { state: g.rng }
+    let v = r.range_f32(a, b)
+    g.rng = r.state
+    v
+}
+
+fn Gala.chime(mut g: Gala, at: f32, sound: Sound, gain: f32, x: f32) {
+    if g.chime_count.to_u64() >= CHIMES { return }
+    let rate = g.roll(0.94, 1.06)
+    g.chimes[g.chime_count.to_u64()] = Chime { at, cue: GalaCue { sound, gain, x, rate } }
+    g.chime_count += 1
+}
+
+/// A goal by the player attacking from `side`, in the colours of their `kit`. `big` is for full
+/// time, a golden goal or winning the cup.
+pub fn Gala.start(mut g: Gala, kit: Kit, stage: u32, side: u32, big: bool) {
+    g.t = 0.0
+    g.end = if big { 8.0 } else { 3.6 }
+    g.shirt = kit.shirt
+    g.trim = kit.trim
+    g.snaps = [NO_SNAP; 12]
+    g.next_snap = 0
+    g.snap_in = 0.05
+    g.chime_count = 0
+    g.chimed = 0
+    g.raise_banners(side, big)
+    g.ribbon_count = 0
+    g.rocket_count = 0
+    g.chime(0.35, .Horn, if big { 0.5 } else { 0.36 }, if side == 0 { 1350.0 } else { 250.0 })
+    if g.calm { return }
+    g.throw_ribbons(big)
+    if big || stage == 1 || stage == 4 { g.load_rockets(big) }
+}
+
+/// Flags and scarves go up, mostly at the end where the goal was scored.
+fn Gala.raise_banners(mut g: Gala, side: u32, big: bool) {
+    let n: u32 = if big { 24 } else { 16 }
+    let ours: f32 = if side == 0 { 900.0 } else { -500.0 }
+    for i in 0..n {
+        // Spread evenly, then jostled, so that they do not pile up.
+        let u = (i.to_f32() + g.roll(0.1, 0.9)) / n.to_f32()
+        let x = if i % 3 == 0 { -500.0 + u * 2600.0 } else { ours + u * 1200.0 }
+        g.banners[i.to_u64()] = Banner {
+            x, y: g.roll(GALA_TOP + 80.0, GALA_FOOT - 20.0), delay: g.roll(0.0, 0.45), phase: g.roll(0.0, 6.0),
+            scarf: i % 2 == 1,
+        }
+    }
+    g.banner_count = n
+}
+
+/// Two poppers in the corners, and a second volley on a big occasion.
+fn Gala.throw_ribbons(mut g: Gala, big: bool) {
+    let n: u32 = if big { 24 } else { 14 }
+    for i in 0..n {
+        let left = i % 2 == 0
+        let late = i >= 14
+        let way: f32 = if left { 1.0 } else { -1.0 }
+        g.ribbons[i.to_u64()] = Ribbon {
+            start: (if late { 1.5 } else { 0.08 }) + g.roll(0.0, 0.12), x: if left { 30.0 } else { VIEW_W - 30.0 },
+            vx: way * g.roll(120.0, 960.0), vy: -g.roll(850.0, 1500.0), phase: g.roll(0.0, 6.0),
+            rgb: match i / 2 % 4 { 0 => g.shirt, 1 => g.trim, 2 => GOLD_PAPER, _ => WHITE },
+        }
+    }
+    g.ribbon_count = n
+    g.chime(0.08, .Popper, 0.45, 120.0)
+    g.chime(0.2, .Popper, 0.45, VIEW_W - 120.0)
+    if big { g.chime(1.5, .Popper, 0.4, MIDDLE) }
+}
+
+/// Rockets burst at either side of the scoreboard, turn and turn about.
+fn Gala.load_rockets(mut g: Gala, big: bool) {
+    let n: u32 = if big { 6 } else { 3 }
+    for i in 0..n {
+        let at = 0.1 + i.to_f32() * (if big { 0.62 } else { 0.5 }) + g.roll(0.0, 0.12)
+        let x = if i % 2 == 0 { g.roll(120.0, 500.0) } else { g.roll(1100.0, 1480.0) }
+        g.rockets[i.to_u64()] = Rocket {
+            start: at, x, y: g.roll(150.0, 300.0), reach: g.roll(100.0, 150.0),
+            rgb: match i % 3 { 0 => lighter(g.shirt, 0.3), 1 => GOLD_PAPER, _ => lighter(g.trim, 0.3) },
+        }
+        g.chime(at, .Firework, 0.45, x)
+    }
+    g.rocket_count = n
+}
+
+pub fn Gala.advance(mut g: Gala, dt: f32) {
+    if !g.running() { return }
+    g.t += dt
+    for i in 0..FLASHES { g.snaps[i].age += dt }
+    if g.calm || g.t > g.end - 1.0 { return }
+    g.snap_in -= dt
+    if g.snap_in <= 0.0 {
+        let x = g.roll(-500.0, 2100.0)
+        g.snaps[g.next_snap.to_u64()] = Snap { x, y: g.roll(GALA_TOP + 20.0, GALA_FOOT - 30.0), age: 0.0 }
+        g.next_snap = (g.next_snap + 1) % FLASHES.to_u32()
+        // Thick at first, then only now and then.
+        g.snap_in += g.roll(0.04, 0.12) * (1.0 + g.t)
+    }
+}
+
+/// The sounds that have come due. Ask once a frame.
+pub fn Gala.sounds(mut g: Gala) -> GalaSounds {
+    let due = GalaSounds { list: [NO_CUE; 10], count: 0 }
+    // Chimes are not stored in time order, so each is marked as given by moving its time away.
+    for i in 0..g.chime_count.to_u64() {
+        let c = g.chimes[i]
+        if c.at >= 0.0 && c.at <= g.t {
+            due.list[due.count.to_u64()] = c.cue
+            due.count += 1
+            g.chimes[i].at = -1.0
+        }
+    }
+    due
+}
+
+/// The part behind the pitch: the stand and the sky.
+pub fn Gala.draw_far(g: Gala, mut p: Pen) {
+    if !g.running() { return }
+    for i in 0..g.banner_count.to_u64() { g.draw_banner(mut p, g.banners[i]) }
+    for i in 0..FLASHES { if g.snaps[i].age < BLINK { draw_snap(mut p, g.snaps[i]) } }
+    for i in 0..g.rocket_count.to_u64() { draw_rocket(mut p, g.rockets[i], g.t - g.rockets[i].start) }
+}
+
+/// The part in front of the players: the streamers.
+pub fn Gala.draw_near(g: Gala, mut p: Pen) {
+    if !g.running() { return }
+    for i in 0..g.ribbon_count.to_u64() { g.draw_ribbon(mut p, g.ribbons[i]) }
+}
+
+/// A flag on a stick, or a scarf held up between two hands.
+fn Gala.draw_banner(g: Gala, mut p: Pen, b: Banner) {
+    let u = g.t - b.delay
+    if u <= 0.0 { return }
+    // Up out of the crowd, and down again at the end.
+    let held = std.f32.smoothstep(0.0, 0.35, u) * (1.0 - std.f32.smoothstep(g.end - 0.6, g.end, g.t))
+    if held <= 0.0 { return }
+    let beat = g.t * (if g.calm { 1.8 } else { 8.0 }) + b.phase
+    let amp: f32 = if g.calm { 0.4 } else { 1.0 }
+    let y = b.y + (1.0 - held) * 34.0
+    let sway = std.f32.sin(beat * 0.5) * 12.0 * amp
+    if b.scarf {
+        let x = b.x + sway
+        let top = y - 34.0
+        p.begin()
+        p.at(x - 30.0, top + sway * 0.3)
+        p.quad(x, top + 14.0 + std.f32.sin(beat) * 7.0 * amp, x + 30.0, top - sway * 0.3)
+        p.trace(INK, held, 17.0)
+        p.trace(g.shirt, held, 11.0)
+        p.trace(g.trim, held, 3.5)
+        // The hands holding it.
+        p.oval(x - 30.0, top + sway * 0.3, 6.0, 6.0)
+        p.glaze(0xE9B48C, held)
+        p.oval(x + 30.0, top - sway * 0.3, 6.0, 6.0)
+        p.glaze(0xE9B48C, held)
+        return
+    }
+    let tx = b.x + sway * 1.6
+    let ty = y - 78.0
+    p.begin()
+    p.at(b.x, y)
+    p.line(tx, ty)
+    p.trace(INK, held, 5.0)
+    let near = std.f32.sin(beat) * 8.0 * amp
+    let far = std.f32.sin(beat - 1.7) * 11.0 * amp
+    p.begin()
+    p.at(tx, ty)
+    p.quad(tx + 16.0, ty + near - 4.0, tx + 30.0, ty + near * 0.4)
+    p.quad(tx + 45.0, ty + far * 0.4, tx + 58.0, ty + far)
+    p.line(tx + 56.0, ty + far + 34.0)
+    p.quad(tx + 43.0, ty + far * 0.4 + 36.0, tx + 30.0, ty + near * 0.4 + 36.0)
+    p.quad(tx + 16.0, ty + near + 32.0, tx, ty + 36.0)
+    p.close()
+    p.glaze(g.shirt, held)
+    p.trace(INK, held, 3.5)
+    p.begin()
+    p.at(tx + 2.0, ty + 18.0)
+    p.quad(tx + 16.0, ty + near + 14.0, tx + 30.0, ty + near * 0.4 + 18.0)
+    p.quad(tx + 45.0, ty + far * 0.4 + 18.0, tx + 55.0, ty + far + 17.0)
+    p.trace(g.trim, held, 9.0)
+}
+
+/// A camera going off: a small four-pointed glint.
+fn draw_snap(mut p: Pen, s: Snap) {
+    let k = 1.0 - s.age / BLINK
+    let r = 7.0 + 9.0 * k
+    p.begin()
+    p.at(s.x - r, s.y)
+    p.line(s.x + r, s.y)
+    p.at(s.x, s.y - r)
+    p.line(s.x, s.y + r)
+    p.trace(WHITE, k, 2.6)
+    p.oval(s.x, s.y, 3.5, 3.5)
+    p.glaze(WHITE, k)
+}
+
+/// A climbing spark, then a ring of falling ones.
+fn draw_rocket(mut p: Pen, r: Rocket, u: f32) {
+    if u <= 0.0 { return }
+    if u < CLIMB {
+        let left = 1.0 - u / CLIMB
+        let y = r.y + left * left * 300.0
+        p.begin()
+        p.at(r.x, y)
+        p.line(r.x, y + 14.0 + 40.0 * left)
+        p.trace(0xFFE9B0, 0.75, 4.0)
+        return
+    }
+    let a = u - CLIMB
+    if a >= 1.4 { return }
+    let out = r.reach * (1.0 - std.f32.exp(-a * 4.0))
+    let fade = 1.0 - std.f32.smoothstep(0.55, 1.4, a)
+    let drop = 70.0 * a * a
+    for j in 0..22 {
+        let (s, c) = std.f32.sin_cos(j.to_f32() * std.f32.TAU / 22.0 + r.x)
+        // Every other spark falls short, to fill the middle.
+        let d = out * (if j % 2 == 0 { 1.0 } else { 0.62 })
+        p.begin()
+        p.at(r.x + c * d * 0.76, r.y + s * d * 0.76 + drop * 0.8)
+        p.line(r.x + c * d, r.y + s * d + drop)
+        p.trace(if j % 2 == 0 { r.rgb } else { lighter(r.rgb, 0.55) }, fade, 1.5 + 4.0 * fade)
+    }
+}
+
+/// Where a streamer's head is `u` seconds after it was thrown: it shoots up, the air stops it, and
+/// it floats down.
+fn ribbon_at(r: Ribbon, u: f32) -> (f32, f32) {
+    let drag: f32 = 2.1
+    let sink: f32 = 260.0
+    let gone = (1.0 - std.f32.exp(-drag * u)) / drag
+    let x = r.x + r.vx * gone + std.f32.sin(u * 4.0 + r.phase) * 16.0 * u
+    let y = GROUND - 20.0 + (r.vy - sink) * gone + sink * u
+    (x, std.f32.min(y, GROUND + 24.0))
+}
+
+fn Gala.draw_ribbon(g: Gala, mut p: Pen, r: Ribbon) {
+    let u = g.t - r.start
+    let fade = 1.0 - std.f32.smoothstep(2.6, 3.4, u)
+    if u <= 0.0 || fade <= 0.0 { return }
+    p.begin()
+    let (x0, y0) = ribbon_at(r, u)
+    p.at(x0, y0)
+    for j in 1..9 {
+        // The tail follows the path the head took, curling as it goes.
+        let (x, y) = ribbon_at(r, std.f32.max(u - j.to_f32() * 0.035, 0.0))
+        let curl = std.f32.sin(j.to_f32() * 1.7 - u * 11.0 + r.phase) * 9.0
+        p.line(x + curl, y + curl * 0.4)
+    }
+    p.trace(r.rgb, fade, 6.5)
+}

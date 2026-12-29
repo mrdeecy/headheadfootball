@@ -2,15 +2,25 @@
 /// ball's trail, the nets and the camera.
 namespace thfc
 
+/// The excitement of flags, lights and fans never falls below this.
+pub const HYPE_AT_REST: f32 = 0.15
+
 @repr(u32)
 @derive(Copy, Eq, Show)
 pub enum Grain {
     Nothing
     Dust
     Spark
-    Paper
     Ring
     Star
+    /// From the players' own powers: a spiky flash, the shape left by a blink, a crest of earth, a
+    /// lump of it, the ribbons of a swap and the black mark of a blast.
+    Pow
+    Ghost
+    Wave
+    Clod
+    Swirl
+    Scorch
 }
 
 @repr(C)
@@ -41,6 +51,7 @@ const TRAIL: u64 = 16
 @derive(Copy)
 pub struct Fx {
     pub motes: [Mote; 220]
+    pub paper: Confetti
     pub next: u32
     pub rng: u64
     /// The last places the ball was, newest first.
@@ -50,6 +61,8 @@ pub struct Fx {
     pub push: [f32; 2]
     pub push_v: [f32; 2]
     pub hit: [f32; 2]
+    /// How hard the bars of each gate still shake after the ball hit them.
+    pub rattle: [f32; 2]
     pub cam_x: f32
     pub cam_y: f32
     pub cam_zoom: f32
@@ -66,9 +79,9 @@ pub struct Fx {
 
 pub fn Fx.new(seed: u64, calm: bool) -> Fx {
     Fx {
-        motes: [NO_MOTE; 220], next: 0, rng: seed, trail_x: [MIDDLE; 16], trail_y: [300.0; 16],
-        push: [0.0; 2], push_v: [0.0; 2], hit: [600.0; 2], cam_x: MIDDLE, cam_y: 450.0, cam_zoom: 1.0, near: 1.0,
-        shake: 0.0, flash: 0.0, hype: 0.15, time: 0.0, calm,
+        motes: [NO_MOTE; 220], paper: NO_CONFETTI, next: 0, rng: seed, trail_x: [MIDDLE; 16], trail_y: [300.0; 16],
+        push: [0.0; 2], push_v: [0.0; 2], hit: [600.0; 2], rattle: [0.0; 2], cam_x: MIDDLE, cam_y: 450.0, cam_zoom: 1.0, near: 1.0,
+        shake: 0.0, flash: 0.0, hype: HYPE_AT_REST, time: 0.0, calm,
     }
 }
 
@@ -120,30 +133,11 @@ fn Fx.stars(mut f: Fx, x: f32, y: f32, n: u32, rgb: u32) {
     }
 }
 
-/// Confetti fired from the ground in one corner, in the scorer's colours.
-fn Fx.confetti(mut f: Fx, x: f32, y: f32, lean: f32, n: u32, a: u32, b: u32) {
-    for i in 0..n {
-        let rgb: u32 = match i % 4 { 0 => a, 1 => b, 2 => 0xFFD23E, _ => WHITE }
-        let m = Mote {
-            kind: .Paper, x: x + f.roll(-20.0, 20.0), y, vx: lean * f.roll(60.0, 620.0) + f.roll(-60.0, 60.0),
-            vy: -f.roll(620.0, 1450.0), span: f.roll(1.9, 3.4), size: f.roll(8.0, 14.0), turn: f.roll(0.0, 6.0),
-            spin: f.roll(-9.0, 9.0), rgb, ..NO_MOTE
-        }
-        f.toss(m)
-    }
-}
-
-/// Celebrates a goal at one end of the pitch.
-pub fn Fx.party(mut f: Fx, kit: Kit) {
-    f.confetti(140.0, GROUND - 20.0, 1.0, 60, kit.shirt, kit.trim)
-    f.confetti(VIEW_W - 140.0, GROUND - 20.0, -1.0, 60, kit.shirt, kit.trim)
-}
-
 fn Fx.jolt(mut f: Fx, amount: f32) { f.shake = std.f32.min(std.f32.max(f.shake, amount), 1.0) }
 
 /// Reacts to one thing that happened in the match.
 pub fn Fx.react(mut f: Fx, e: Event, stage: u32, kit: Kit) {
-    let earth: u32 = match stage { 0 => 0xBFE8A0, 1 => 0x8FD8B4, _ => 0xFFE9BC }
+    let earth: u32 = match stage { 0 => 0xBFE8A0, 1 => 0x8FD8B4, 2 => 0xFFE9BC, 3 => 0xFFFFFF, _ => 0xB9C2F4 }
     match e.what {
         .Kick => {
             f.sparks(e.x, e.y, 4 + (e.force * 8.0).to_u32(), e.force, 0xFFF3C0)
@@ -176,6 +170,32 @@ pub fn Fx.react(mut f: Fx, e: Event, stage: u32, kit: Kit) {
             f.hype = 1.0
         }
         .Jump => f.dust(e.x, GROUND, 5, 0.35, earth),
+        .Spring => {
+            f.dust(e.x, GROUND, 9, 0.7, earth)
+            f.ring(e.x, GROUND, 84.0, 0xFFE27A)
+        }
+        .Shield => {
+            f.ring(e.x, e.y, 70.0 + 50.0 * e.force, 0x9BF5E2)
+            f.sparks(e.x, e.y, 8, e.force, 0xD6FFF6)
+            f.jolt(e.force * 0.2)
+        }
+        .Locked | .Clang => {
+            let i = std.num.min(e.who, 1).to_u64()
+            let hard = e.what == Happen.Clang
+            if hard {
+                f.rattle[i] = std.f32.max(f.rattle[i], e.force)
+                f.sparks(e.x, e.y, 14, e.force, 0xFFD23E)
+                f.sparks(e.x, e.y, 6, e.force * 0.6, WHITE)
+                f.jolt(0.2 + e.force * 0.3)
+            }
+            f.ring(e.x, e.y, if hard { 90.0 } else { 70.0 }, if hard { 0xFFD23E } else { 0xF2A5FF })
+            f.hype = std.f32.max(f.hype, 0.8)
+        }
+        .Unshield => f.sparks(e.x, e.y, 10, 0.4, 0x9BF5E2),
+        .Grow => {
+            f.ring(e.x, e.y, 90.0, 0xFFC2DE)
+            f.stars(e.x, e.y, 5, 0xFF8FC4)
+        }
         .Land => if e.force > 0.3 { f.dust(e.x, GROUND, 6, e.force * 0.7, earth) },
         .Bump => f.stars(e.x, e.y, 5, 0xFFD23E),
         .Pop => f.ring(e.x, e.y, 80.0, 0xFFD23E),
@@ -195,8 +215,27 @@ pub fn Fx.react(mut f: Fx, e: Event, stage: u32, kit: Kit) {
             f.dust(e.x, e.y + 60.0, 10, 0.8, 0xE6FBFF)
         }
         .FullTime => f.hype = 1.0,
+        .Barge | .Fire | .Smash | .Blink | .Stomp | .Burn | .Beat | .Tumble => f.own_event(e, stage),
+        // Gone by the time play starts again.
+        .Count => if e.force < 0.5 { f.paper.sweep(0.5) },
+        .Go => f.paper.sweep(0.0),
         _ => {}
     }
+}
+
+/// Where a place in the world is in the picture, as `Fx.frame` shows it but without the shake.
+pub fn Fx.seen(f: Fx, x: f32, y: f32) -> (f32, f32) {
+    let zoom = f.closeness()
+    let half_w = std.f32.min(VIEW_W * 0.5 * f.near / zoom, MIDDLE)
+    let half_h = 450.0 / zoom
+    let cx = std.f32.clamp(f.cam_x, half_w, VIEW_W - half_w)
+    let cy = std.f32.clamp(f.cam_y, half_h - 78.0, VIEW_H + 40.0 - half_h)
+    (800.0 + (x - cx) * zoom, 450.0 + (y - cy) * zoom)
+}
+
+/// The black mark a blast leaves on the grass.
+pub fn Fx.scorch(mut f: Fx, x: f32) {
+    f.toss(Mote { kind: .Scorch, x, y: GROUND + 2.0, span: 2.4, size: 96.0, ..NO_MOTE })
 }
 
 /// A power reaches the player who won it with the ball.
@@ -225,6 +264,8 @@ pub fn Fx.follow(mut f: Fx, b: Ball) {
 /// Moves everything on. `dt` is match time and `real` is time on the clock on the wall.
 pub fn Fx.advance(mut f: Fx, dt: f32, real: f32) {
     f.time += dt
+    // The blast keeps its speed while the match is in slow motion.
+    f.paper.advance(real)
     for i in 0..MOTES {
         if f.motes[i].kind == Grain.Nothing { continue }
         let m = f.motes[i]
@@ -234,18 +275,11 @@ pub fn Fx.advance(mut f: Fx, dt: f32, real: f32) {
             continue
         }
         match m.kind {
-            .Paper => {
-                // Paper soon slows to a flutter.
-                m.vy += 1500.0 * dt
-                let drag = std.f32.exp(-dt * if m.vy > 0.0 { 7.0 } else { 1.9 })
-                m.vx = m.vx * std.f32.exp(-dt * 1.2) + std.f32.sin(m.age * 6.0 + m.size * 5.0) * 260.0 * dt
-                m.vy *= drag
-            }
             .Dust => {
                 m.vx *= std.f32.exp(-dt * 5.0)
                 m.vy *= std.f32.exp(-dt * 4.0)
             }
-            .Star => m.vy += 1100.0 * dt,
+            .Star | .Clod => m.vy += 1100.0 * dt,
             .Spark => {
                 m.vx *= std.f32.exp(-dt * 6.0)
                 m.vy *= std.f32.exp(-dt * 6.0)
@@ -255,15 +289,6 @@ pub fn Fx.advance(mut f: Fx, dt: f32, real: f32) {
         m.x += m.vx * dt
         m.y += m.vy * dt
         m.turn += m.spin * dt
-        if m.kind == Grain.Paper {
-            // Each piece settles at its own depth on the grass.
-            let floor = GROUND - 12.0 + 130.0 * noise(i.to_u32() * 7 + 3)
-            if m.y > floor {
-                m.y = floor
-                m.vx = 0.0
-                m.spin = 0.0
-            }
-        }
         f.motes[i] = m
     }
     for i in 0..2 {
@@ -276,10 +301,11 @@ pub fn Fx.advance(mut f: Fx, dt: f32, real: f32) {
             left -= h
         }
         f.push[i] = std.f32.clamp(f.push[i], -40.0, 60.0)
+        f.rattle[i] = std.f32.max(f.rattle[i] - dt * 2.4, 0.0)
     }
     f.shake = std.f32.max(f.shake - real * 2.1, 0.0)
     f.flash = std.f32.max(f.flash - real * 1.9, 0.0)
-    f.hype += (0.15 - f.hype) * (1.0 - std.f32.exp(-dt * 0.45))
+    f.hype += (HYPE_AT_REST - f.hype) * (1.0 - std.f32.exp(-dt * 0.45))
 }
 
 /// The closest a wide window brings the camera; closer, and the play would not fit in its height.
@@ -351,9 +377,18 @@ pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, r: f32, speed: f32) {
     }
 }
 
-pub fn Fx.draw_motes(f: Fx, mut p: Pen) {
+/// The spiky flashes of a hit, drawn before the players so that no face is hidden.
+pub fn Fx.draw_bursts(f: Fx, mut p: Pen) {
     for i in 0..MOTES {
-        if f.motes[i].kind == Grain.Nothing { continue }
+        let k = f.motes[i].kind
+        if k == Grain.Pow || k == Grain.Scorch { draw_own_mote(mut p, f.motes[i], f.motes[i].age / f.motes[i].span) }
+    }
+}
+
+pub fn Fx.draw_motes(f: Fx, mut p: Pen) {
+    f.draw_paper(mut p, true)
+    for i in 0..MOTES {
+        if f.motes[i].kind == Grain.Nothing || f.motes[i].kind == Grain.Pow || f.motes[i].kind == Grain.Scorch { continue }
         let m = f.motes[i]
         let u = m.age / m.span
         match m.kind {
@@ -384,21 +419,7 @@ pub fn Fx.draw_motes(f: Fx, mut p: Pen) {
                 p.glaze(m.rgb, std.f32.min(1.0, 3.0 * (1.0 - u)))
                 p.trace(INK, std.f32.min(1.0, 3.0 * (1.0 - u)), 3.0)
             }
-            .Paper => {
-                let fade = std.f32.min(1.0, 4.0 * (1.0 - u))
-                let (s, c) = std.f32.sin_cos(m.turn)
-                // Tumbling makes a scrap look narrower and wider.
-                let flip = std.f32.cos(m.age * 9.0 + m.size)
-                let w = m.size * 0.6
-                let h = m.size * flip
-                p.begin()
-                p.at(m.x + c * w - s * h, m.y + s * w + c * h)
-                p.line(m.x - c * w - s * h, m.y - s * w + c * h)
-                p.line(m.x - c * w + s * h, m.y - s * w - c * h)
-                p.line(m.x + c * w + s * h, m.y + s * w - c * h)
-                p.close()
-                p.glaze(if flip > 0.0 { m.rgb } else { darker(m.rgb, 0.22) }, fade)
-            }
+            .Pow | .Ghost | .Wave | .Clod | .Swirl => draw_own_mote(mut p, m, u),
             _ => {}
         }
     }

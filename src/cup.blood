@@ -1,4 +1,4 @@
-/// The knockout cup: eight players, three rounds, one trophy.
+/// The knockout cup: eight places, three rounds, one trophy.
 namespace thfc
 
 pub const ROUNDS: u32 = 3
@@ -11,6 +11,8 @@ pub struct Cup {
     pub live: bool
     /// Who the person plays as. They are always at the top left of the draw.
     pub who: u32
+    /// Who waits in the final.
+    pub boss: u32
     /// The next match to play: 0 is the quarter-final and 2 the final. 3 once it is won.
     pub round: u32
     /// Everyone still in at each round. Neighbours play each other.
@@ -20,12 +22,14 @@ pub struct Cup {
     pub first_score: [u32; 8]
     pub semis_score: [u32; 4]
     pub finals_score: [u32; 2]
+    /// Where each round is played.
+    pub grounds: [u32; 3]
     pub rng: u64
 }
 
 pub const NO_CUP: Cup = Cup {
-    live: false, who: 0, round: 0, first: [NOBODY; 8], semis: [NOBODY; 4], finals: [NOBODY; 2],
-    first_score: [0; 8], semis_score: [0; 4], finals_score: [0; 2], rng: 1,
+    live: false, who: 0, boss: NOBODY, round: 0, first: [NOBODY; 8], semis: [NOBODY; 4], finals: [NOBODY; 2],
+    first_score: [0; 8], semis_score: [0; 4], finals_score: [0; 2], grounds: [0, 2, 1], rng: 1,
 }
 
 pub fn round_name(round: u32) -> str {
@@ -37,11 +41,15 @@ pub fn the_round(round: u32) -> str {
     match round { 0 => "THE QUARTER-FINAL", 1 => "THE SEMI-FINAL", _ => "THE FINAL" }
 }
 
-/// The park, then the beach, then the big stadium at night.
-pub fn round_stage(round: u32) -> u32 { match round { 0 => 0, 1 => 2, _ => 1 } }
+/// Where the next match is played.
+pub fn Cup.stage(c: Cup) -> u32 { c.grounds[std.num.min(c.round, ROUNDS - 1)] }
 
-/// Who waits in the final.
-pub fn boss(who: u32) -> u32 { if who == CHAMPION { UNDERSTUDY } else { CHAMPION } }
+/// Whose turn it is to wait in the final: 1 is the first of `BOSSES`. `last` had the turn before, and
+/// 0 means nobody had it yet, so chance decides. Whoever you play as is passed over.
+pub fn next_turn(last: u32, who: u32, seed: u64) -> u32 {
+    let turn = if last >= 1 && last <= 4 { last % 4 + 1 } else { (seed % 4).to_u32() + 1 }
+    if BOSSES[(turn - 1).to_u64()] == who { turn % 4 + 1 } else { turn }
+}
 
 fn Cup.below(mut c: Cup, n: u32) -> u32 {
     let r = std.rand.Rng { state: c.rng }
@@ -50,28 +58,29 @@ fn Cup.below(mut c: Cup, n: u32) -> u32 {
     std.num.min((v * n.to_f32()).to_u32(), n - 1)
 }
 
-/// Draws the cup: everyone else in a random order, with the boss in the other half.
-pub fn Cup.new(who: u32, seed: u64) -> Cup {
-    let c = Cup { live: true, who, rng: seed, ..NO_CUP }
+/// Draws the cup: you, the boss somewhere in the other half, and anyone else in the places left.
+pub fn Cup.new(who: u32, boss: u32, seed: u64) -> Cup {
+    let c = Cup { live: true, who, boss, rng: seed, ..NO_CUP }
     c.first[0] = who
     let place = 4 + c.below(4)
-    c.first[place.to_u64()] = boss(who)
+    c.first[place.to_u64()] = boss
+    // Everyone else goes in a hat, and one name comes out for each free place.
+    let hat: [u32; 13] = [NOBODY; 13]
+    let left: u32 = 0
     for i in 0..CAST {
-        if i == who || i == boss(who) { continue }
-        // The nth place that is still free.
-        let free: u32 = 0
-        for k in 0..8 { if c.first[k] == NOBODY { free += 1 } }
-        let nth = c.below(free)
-        for k in 0..8 {
-            if c.first[k] == NOBODY {
-                if nth == 0 {
-                    c.first[k] = i
-                    break
-                }
-                nth -= 1
-            }
-        }
+        if i == who || i == boss { continue }
+        hat[left.to_u64()] = i
+        left += 1
     }
+    for k in 1..8 {
+        if c.first[k] != NOBODY { continue }
+        let nth = c.below(left)
+        c.first[k] = hat[nth.to_u64()]
+        left -= 1
+        hat[nth.to_u64()] = hat[left.to_u64()]
+    }
+    // The park or the snow, then the beach or the roof, then the big stadium at night.
+    c.grounds = [if c.below(2) == 0 { 0 } else { 3 }, if c.below(2) == 0 { 2 } else { 4 }, 1]
     c
 }
 
@@ -84,8 +93,7 @@ pub fn Cup.rival(c: Cup) -> u32 {
 fn Cup.settle(mut c: Cup, a: u32, b: u32) -> (u32, u32, u32) {
     let low = c.below(3)
     let high = low + 1 + c.below(3)
-    let strong = boss(c.who)
-    if a == strong || (b != strong && c.below(2) == 0) { (a, high, low) } else { (b, low, high) }
+    if a == c.boss || (b != c.boss && c.below(2) == 0) { (a, high, low) } else { (b, low, high) }
 }
 
 /// Records a win for the person, and plays the other matches of the round.

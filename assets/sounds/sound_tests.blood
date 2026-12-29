@@ -1,0 +1,121 @@
+namespace thfc
+
+/// The long sounds are too much work for the test VM. `tools/sounds.mjs` checks every sound in the
+/// real build.
+test "effects are audible, finite and do not clip" {
+    let ids: [u32; 8] = [12, 5, 13, 14, 15, 18, 19, 20]
+    for id in ids {
+        let s = sound_from(id)
+        let b = render_sound(s)
+        assert b.all_finite()
+        assert b.frames() == sound_frames(s)
+        let peak: f32 = 0.0
+        for i in 0..b.samples.len() { peak = std.f32.max(peak, b.samples[i].abs()) }
+        assert peak > 0.1 && peak < 0.95
+    }
+}
+
+test "the six tracks have different energies and sensible lengths" {
+    let seen: [bool; 6] = [false; 6]
+    for i in 0..TRACKS {
+        let e = track_energy(i).to_u64()
+        assert(e < 6 && !seen[e])
+        seen[e] = true
+        let n = track_frames(i)
+        assert(n >= 24 * 48000 && n <= 40 * 48000)
+    }
+    assert(sound_frames(.Music) == track_frames(0))
+}
+
+test "the power and party effects are short and listed in order" {
+    assert(sound_from(24) == Sound.Shrink && sound_from(32) == Sound.Horn && SOUND_COUNT == 59)
+    for i in 24..SOUND_COUNT { assert(sound_ms(sound_from(i)) <= 1500.0) }
+}
+
+test "the bounce off the barrier and the popper are audible and do not clip" {
+    let ids: [u32; 2] = [28, 31]
+    for i in ids {
+        let s = sound_from(i)
+        let b = render_sound(s)
+        assert(b.all_finite())
+        assert(b.frames() == sound_frames(s))
+        let peak: f32 = 0.0
+        for i in 0..b.samples.len() { peak = std.f32.max(peak, b.samples[i].abs()) }
+        assert(peak > 0.1 && peak < 0.95)
+    }
+}
+
+/// The sounds from `from` up to `to` are short, sound, and start and stop without a click.
+fn well_made(from: u32, to: u32) {
+    for id in from..to {
+        let s = sound_from(id)
+        assert(sound_ms(s) <= 900.0)
+        let b = render_sound(s)
+        assert(b.all_finite())
+        assert(b.frames() == sound_frames(s))
+        let peak: f32 = 0.0
+        for i in 0..b.samples.len() { peak = std.f32.max(peak, b.samples[i].abs()) }
+        assert(peak > 0.1 && peak < 0.9)
+        assert(b.samples[0].abs() < 0.02 && b.samples[1].abs() < 0.02)
+        assert(b.samples[b.samples.len() - 2].abs() < 0.02 && b.samples[b.samples.len() - 1].abs() < 0.02)
+    }
+}
+
+test "the players' own sounds are listed in order" {
+    assert(sound_from(FIRST_OWN) == Sound.StarAppear && sound_from(52) == Sound.Burst)
+    assert(sound_from(53) == Sound.GoalClip && sound_frames(.GoalClip) == 0)
+    assert(sound_from(1) == Sound.Crowd && sound_from(9) == Sound.Cheer && sound_from(10) == Sound.Missed)
+    assert(sound_frames(.Crowd) == 0 && sound_frames(.Missed) == 0 && sound_frames(.Cheer) == 0)
+    // The ball's contacts are recordings too.
+    assert(sound_from(2) == Sound.KickOne && sound_from(3) == Sound.KickTwo && sound_from(4) == Sound.Header && sound_from(58) == Sound.Grass)
+    assert(sound_frames(.KickOne) == 0 && sound_frames(.KickTwo) == 0 && sound_frames(.Header) == 0 && sound_frames(.Grass) == 0)
+    let cues: [Sound; 7] = [.Barge, .Fire, .Smash, .Blink, .Stomp, .Burn, .Burst]
+    for i in 0..7 { assert(sound_from(FIRST_OWN + 13 + i.to_u32()) == cues[i]) }
+}
+
+test "the star and the first powers sound short and clean" { well_made(33, 38) }
+
+test "the middle powers sound short and clean" { well_made(38, 42) }
+
+test "the last powers sound short and clean" { well_made(42, 44) }
+
+test "the loud powers sound short and clean" { well_made(44, 46) }
+
+test "what the powers do sounds short and clean" { well_made(46, 53) }
+
+test "what a held rival does sounds short and clean" { well_made(54, 58) }
+
+test "each power of a player's own is won with a sound of its own" {
+    let all: [Power; 13] = [.Steam, .Tangle, .Cannon, .Blink, .MixUp, .Stomp, .Magnet, .Kaboom, .HotBall, .Moon, .Dance, .Viking, .Gate]
+    for i in 0..13 {
+        assert(own_sound(all[i]) != Sound.Take)
+        for k in (i + 1)..13 { assert(own_sound(all[i]) != own_sound(all[k])) }
+    }
+}
+
+/// The pitch of a plucked string, found as the delay at which it best matches itself.
+fn pluck_pitch(hz: f32) -> f32 {
+    let b = Band.new(240.0, 1, 0.0, 3)
+    b.pluck(0, hz, 0.2, 0.6, 1.0, 0.0, 0.5, 0.0)
+    let near = std.f32.round(SR / hz).to_u64()
+    let match3: [f32; 9] = [0.0; 9]
+    let best: u64 = 4
+    for k in 0..9 {
+        let lag = near + k - 4
+        for i in 2000..4000 { match3[k] = match3[k] + b.mix[i * 2] * b.mix[(i + lag) * 2] }
+        if match3[k] > match3[best] { best = k }
+    }
+    // A parabola through the peak gives the part of a sample.
+    let part: f32 = 0.0
+    if best > 0 && best < 8 {
+        let a = match3[best - 1]
+        let c = match3[best + 1]
+        part = 0.5 * (a - c) / (a - 2.0 * match3[best] + c)
+    }
+    SR / ((near + best - 4).to_f32() + part)
+}
+
+test "plucked strings are in tune" {
+    let wanted: [f32; 3] = [220.0, 440.0, 659.3]
+    for hz in wanted { assert((pluck_pitch(hz) / hz - 1.0).abs() < 0.006) }
+}

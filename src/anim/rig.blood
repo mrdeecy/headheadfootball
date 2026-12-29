@@ -58,8 +58,15 @@ pub struct Rig {
     pub last_vx: f32
     pub last_vy: f32
     pub glee: f32
-    /// Which celebration to do.
+    /// Which celebration, or which sulk, to do.
     pub dance: u32
+    /// Less motion.
+    pub calm: bool
+    /// How far a thrown player has turned over, in radians.
+    pub turn: f32
+    /// Seconds since a power struck this player, and which.
+    pub struck: f32
+    pub by: Power
 }
 
 fn standing() -> [f32; 25] {
@@ -84,7 +91,8 @@ fn standing() -> [f32; 25] {
 pub fn Rig.new(seed: u32) -> Rig {
     Rig {
         at: standing(), vel: [0.0; 25], stride: 0.0, time: seed.to_f32() * 0.37, mood: .Game, mood_t: 0.0,
-        blink: 1.0 + seed.to_f32() * 0.7, jolt: 0.0, last_vx: 0.0, last_vy: 0.0, glee: 0.0, dance: seed,
+        blink: 1.0 + seed.to_f32() * 0.7, jolt: 0.0, last_vx: 0.0, last_vy: 0.0, glee: 0.0, dance: seed, calm: false,
+        turn: 0.0, struck: 99.0, by: .Nothing,
     }
 }
 
@@ -141,6 +149,9 @@ pub fn Rig.advance(mut r: Rig, p: Player, look_x: f32, look_y: f32, dt: f32) {
         r.air_pose(mut to, p)
     }
     if p.kick_t >= 0.0 { kick_pose(mut to, p) }
+    r.struck += dt
+    r.tumble_on(p, dt)
+    if r.mood == Mood.Game { held_pose(mut to, p, t) }
 
     match r.mood {
         .Game => {}
@@ -264,75 +275,6 @@ fn kick_pose(mut to: [f32; 25], p: Player) {
     }
 }
 
-fn Rig.joy_pose(r: Rig, mut to: [f32; 25]) {
-    let t = r.mood_t
-    to[J_SMILE] = 1.0
-    to[J_OPEN] = 0.85
-    to[J_BROW] = 0.9
-    match r.dance % 3 {
-        0 => {
-            // Bouncing with both fists in the air.
-            let hop = std.f32.sin(t * 11.0)
-            let up = std.f32.max(hop, 0.0)
-            to[J_HIP_Y] -= up * 26.0
-            to[J_HEAD_Y] -= up * 28.0
-            to[J_NEAR_Y] -= up * 24.0
-            to[J_FAR_Y] -= up * 24.0
-            to[J_SQUASH] = 1.0 + hop * 0.09
-            to[J_HAND_X] = -74.0 + hop * 5.0
-            to[J_HAND_Y] = -138.0 - hop * 16.0
-            to[J_OTHER_X] = 78.0 - hop * 5.0
-            to[J_OTHER_Y] = -138.0 - hop * 16.0
-        }
-        1 => {
-            // A side to side shimmy with a rolling pointing arm.
-            let s = std.f32.sin(t * 8.0)
-            to[J_LEAN] = s * 0.20
-            to[J_HIP_X] = s * 9.0
-            to[J_HEAD_X] = -s * 8.0
-            to[J_HEAD_TILT] = s * 0.18
-            to[J_HAND_X] = -48.0 + s * 10.0
-            to[J_HAND_Y] = -92.0 - s * 52.0
-            to[J_OTHER_X] = 52.0 + s * 10.0
-            to[J_OTHER_Y] = -92.0 + s * 52.0
-            to[J_NEAR_Y] -= std.f32.max(s, 0.0) * 14.0
-            to[J_FAR_Y] -= std.f32.max(-s, 0.0) * 14.0
-        }
-        _ => {
-            // Aeroplane arms, tilting.
-            let s = std.f32.sin(t * 5.0)
-            to[J_LEAN] = s * 0.24
-            to[J_HEAD_TILT] = s * 0.12
-            to[J_HAND_X] = -66.0
-            to[J_HAND_Y] = -74.0 - s * 30.0
-            to[J_OTHER_X] = 68.0
-            to[J_OTHER_Y] = -74.0 + s * 30.0
-            let patter = std.f32.sin(t * 20.0)
-            to[J_NEAR_Y] -= std.f32.max(patter, 0.0) * 12.0
-            to[J_FAR_Y] -= std.f32.max(-patter, 0.0) * 12.0
-        }
-    }
-}
-
-fn Rig.gloom_pose(r: Rig, mut to: [f32; 25]) {
-    let shake = std.f32.sin(r.mood_t * 6.0) * std.f32.max(0.0, 1.0 - r.mood_t * 0.5)
-    to[J_SMILE] = -0.95
-    to[J_BROW] = 0.35
-    to[J_OPEN] = 0.0
-    to[J_LEAN] = 0.17
-    to[J_HEAD_X] = 11.0 + shake * 6.0
-    to[J_HEAD_Y] = -110.0
-    to[J_HEAD_TILT] = 0.24
-    to[J_LOOK_X] = 0.2
-    to[J_LOOK_Y] = 0.85
-    to[J_SQUASH] = 0.94
-    to[J_HAND_X] = -12.0
-    to[J_HAND_Y] = -24.0
-    to[J_OTHER_X] = 26.0
-    to[J_OTHER_Y] = -24.0
-    to[J_EYE] = 0.7
-}
-
 /// A knock: landing squashes the body, a ball on the head snaps it back.
 pub fn Rig.land(mut r: Rig, force: f32) {
     r.vel[J_SQUASH] -= 5.5 * force
@@ -354,6 +296,6 @@ pub fn Rig.face(r: Rig) -> Face {
     Face {
         smile: a[J_SMILE], open: std.f32.clamp(a[J_OPEN], 0.0, 1.0), eye: std.f32.clamp(a[J_EYE], 0.0, 1.2),
         brow: a[J_BROW], look_x: std.f32.clamp(a[J_LOOK_X], -1.0, 1.0), look_y: std.f32.clamp(a[J_LOOK_Y], -1.0, 1.0),
-        glee: r.glee, sway_x: std.f32.clamp(a[J_HAIR_X], -20.0, 20.0), sway_y: std.f32.clamp(a[J_HAIR_Y], -20.0, 20.0),
+        glee: r.glee, wince: r.wincing(), sway_x: std.f32.clamp(a[J_HAIR_X], -20.0, 20.0), sway_y: std.f32.clamp(a[J_HAIR_Y], -20.0, 20.0),
     }
 }

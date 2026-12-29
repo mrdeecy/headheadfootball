@@ -2,12 +2,56 @@
 namespace thfc
 
 pub fn power_colour(k: Power) -> u32 {
-    match k { .Freeze => 0x4CC3F5, .Speed => 0x7BD93B, .BigGoal => 0xB45CF0, _ => 0xFF8A2A }
+    match k {
+        .Freeze => 0x4CC3F5,
+        .Speed => 0x7BD93B,
+        .BigGoal => 0xB45CF0,
+        .Shrink => 0xFF6FB0,
+        .HighJump => 0xF2B418,
+        .Shield => 0x22C3A6,
+        .Star => 0xFFCF1A,
+        .Steam => 0x8EA4B8,
+        .Tangle => 0x7B48B8,
+        .Cannon => 0x454058,
+        .Blink => 0xD6187A,
+        .MixUp => 0x9DB814,
+        .Stomp => 0x9C6134,
+        .Magnet => 0x2F6FD6,
+        .Kaboom => 0xE0303A,
+        .HotBall => 0xFF5A14,
+        .Moon => 0x3F3CA8,
+        .Dance => 0x0FA3C4,
+        .Viking => 0x2F7D46,
+        .Gate => 0x6A2FA8,
+        _ => 0xFF8A2A,
+    }
 }
 
 /// Shouted when it is taken.
 pub fn power_name(k: Power) -> str {
-    match k { .Freeze => "FREEZE!", .Speed => "SPEED BOOST!", .BigGoal => "BIG GOAL!", _ => "GIANT BALL!" }
+    match k {
+        .Freeze => "FREEZE!",
+        .Speed => "SPEED BOOST!",
+        .BigGoal => "BIG GOAL!",
+        .Shrink => "SHRINK!",
+        .HighJump => "HIGH JUMP!",
+        .Shield => "GOAL SHIELD!",
+        .Star => "STAR POWER!",
+        .Steam => "FULL STEAM!",
+        .Tangle => "YARN TANGLE!",
+        .Cannon => "CANNONBALL!",
+        .Blink => "BLINK!",
+        .MixUp => "MIX-UP!",
+        .Stomp => "SKY STOMP!",
+        .Magnet => "MAGNET!",
+        .Kaboom => "KABOOM!",
+        .HotBall => "HOT BALL!",
+        .Moon => "MOON FLIGHT!",
+        .Dance => "DANCE LOOP!",
+        .Viking => "VIKING SIZE!",
+        .Gate => "CASTLE GATE!",
+        _ => "GIANT BALL!",
+    }
 }
 
 /// White with a dark edge, so that it reads on every colour.
@@ -34,7 +78,7 @@ pub fn draw_power_icon(mut p: Pen, k: Power) {
             }
             p.save()
             p.zoom(0.42, 0.42)
-            draw_ball(mut p, 0.0)
+            draw_ball(mut p, CLASSIC_BALL, 0.0)
             p.restore()
         }
         .Freeze => {
@@ -78,11 +122,64 @@ pub fn draw_power_icon(mut p: Pen, k: Power) {
                 icon_line(mut p, 4.0)
             }
         }
+        .Shrink => {
+            // A little face with arrows pressing in on it.
+            for pass in 0..2 {
+                for i in 0..4 {
+                    let a = (i.to_f32() + 0.5) * std.f32.TAU / 4.0
+                    let (s, c) = std.f32.sin_cos(a)
+                    p.arrow(c * 19.0, s * 19.0, if pass == 0 { 7.0 } else { 5.0 }, -c, -s, if pass == 0 { INK } else { WHITE })
+                }
+            }
+            p.oval(0.0, 0.0, 8.5, 8.5)
+            p.stroke(INK, 5.0)
+            p.fill(WHITE)
+            p.dot(-3.0, -1.5, 1.7, INK)
+            p.dot(3.4, -1.5, 1.7, INK)
+            p.begin()
+            p.at(-3.0, 3.2)
+            p.quad(0.2, 5.6, 3.4, 3.2)
+            p.stroke(INK, 1.6)
+        }
+        .HighJump => {
+            // A coiled spring with an arrow over it.
+            p.begin()
+            p.at(-11.0, 21.0)
+            p.line(11.0, 21.0)
+            p.line(-10.0, 13.0)
+            p.line(10.0, 7.0)
+            p.line(-9.0, 1.0)
+            p.line(9.0, -4.0)
+            icon_line(mut p, 4.0)
+            p.arrow(0.0, -15.0, 11.0, 0.0, -1.0, INK)
+            p.arrow(0.0, -15.0, 8.0, 0.0, -1.0, WHITE)
+        }
+        .Shield => {
+            p.begin()
+            p.at(0.0, -21.0)
+            p.quad(9.0, -14.0, 18.0, -15.0)
+            p.cubic(18.0, 5.0, 12.0, 15.0, 0.0, 22.0)
+            p.cubic(-12.0, 15.0, -18.0, 5.0, -18.0, -15.0)
+            p.quad(-9.0, -14.0, 0.0, -21.0)
+            p.close()
+            p.stroke(INK, 7.0)
+            p.fill(WHITE)
+            p.begin()
+            p.at(-8.0, 0.0)
+            p.line(-2.0, 7.0)
+            p.line(9.0, -7.0)
+            p.stroke(darker(power_colour(.Shield), 0.25), 5.0)
+        }
+        _ => draw_own_icon(mut p, k),
     }
 }
 
 /// A shiny bubble of radius 36 at the origin.
 pub fn draw_bubble(mut p: Pen, k: Power) {
+    if k == Power.Star {
+        draw_star_bubble(mut p)
+        return
+    }
     let c = power_colour(k)
     p.oval(0.0, 0.0, PICKUP_R, PICKUP_R)
     p.glow(-6.0, -10.0, 4.0, 44.0, lighter(c, 0.45), 1.0, c, 1.0)
@@ -102,8 +199,11 @@ pub fn draw_pickup(mut p: Pen, k: Pickup, time: f32, calm: bool) {
     let beat = std.f32.sin(time * 3.0)
     p.save()
     p.shift(k.x, k.y + if calm { 0.0 } else { beat * 5.0 })
-    // Rays behind it catch the eye.
-    for i in 0..8 {
+    // Rays behind it catch the eye; a star has its own.
+    let star = k.kind == Power.Star
+    if star { draw_star_rays(mut p, time, size, std.f32.clamp(left, 0.0, 1.0), calm) }
+    let rays: u64 = if star { 0 } else { 8 }
+    for i in 0..rays {
         let a = i.to_f32() * std.f32.TAU / 8.0 + if calm { 0.0 } else { time * 0.7 }
         let (s, c) = std.f32.sin_cos(a)
         let far = (54.0 + 5.0 * beat) * size
@@ -198,6 +298,65 @@ pub fn draw_boost(mut p: Pen, pace: f32, left: f32, time: f32, calm: bool) {
     }
 }
 
+/// Springy marks round a player with a high jump, whose feet are at the origin.
+pub fn draw_spring(mut p: Pen, left: f32, time: f32, calm: bool) {
+    let ending = std.f32.clamp(left * 1.5, 0.0, 1.0)
+    p.oval(0.0, 2.0, 60.0, 10.0)
+    p.trace(0xFFE27A, 0.95 * ending, 6.0)
+    for i in 0..4 {
+        let s: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let run = if calm { 0.2 + 0.4 * (i / 2).to_f32() } else { std.f32.fract(time * 1.3 + i.to_f32() * 0.27) }
+        let y = -6.0 - run * 92.0
+        let x = s * (68.0 + 6.0 * run)
+        p.begin()
+        p.at(x - 11.0, y + 9.0)
+        p.line(x, y)
+        p.line(x + 11.0, y + 9.0)
+        p.trace(0xFFE27A, 0.95 * ending * std.f32.sin(run * std.f32.PI), 6.0)
+    }
+}
+
+/// The barrier across a shut goal. `left` is seconds to go.
+pub fn draw_shield(mut p: Pen, side: u32, tall: f32, left: f32, time: f32, calm: bool) {
+    if left <= 0.0 { return }
+    let c = power_colour(.Shield)
+    let open = std.f32.clamp((SHIELD_SECONDS - left) * 5.0, 0.0, 1.0)
+    // It flickers before it goes.
+    let on = if left > 1.0 { 1.0 } else if calm { 0.55 } else { 0.55 + 0.4 * std.f32.sin(left * 24.0) }
+    let bulge: f32 = 30.0
+    let high = (tall + 16.0) * open
+    p.save()
+    if side == 1 {
+        p.shift(VIEW_W, 0.0)
+        p.zoom(-1.0, 1.0)
+    }
+    p.shift(GOAL_DEPTH, GROUND + 4.0)
+    p.fade(on)
+    p.begin()
+    p.at(0.0, 0.0)
+    p.quad(bulge * 2.0, -high * 0.5, 0.0, -high)
+    p.line(FAR_X, FAR_Y - high)
+    p.quad(FAR_X + bulge * 2.0, FAR_Y - high * 0.5, FAR_X, FAR_Y)
+    p.close()
+    p.blend(-20.0, 0.0, 70.0, 0.0, c, 0.30, lighter(c, 0.55), 0.62)
+    p.stroke(lighter(c, 0.55), 5.0)
+    // Bands of light climb it.
+    for i in 0..4 {
+        let u = if calm { (i.to_f32() + 0.5) / 4.0 } else { std.f32.fract(time * 0.5 + i.to_f32() / 4.0) }
+        let y = -high * u
+        let x = 4.0 * bulge * u * (1.0 - u)
+        p.begin()
+        p.at(x, y)
+        p.line(x + FAR_X, y + FAR_Y)
+        p.trace(WHITE, 0.75 * std.f32.sin(u * std.f32.PI), 5.0)
+    }
+    p.begin()
+    p.at(0.0, 0.0)
+    p.quad(bulge * 2.0, -high * 0.5, 0.0, -high)
+    p.trace(WHITE, 0.9, 5.0)
+    p.restore()
+}
+
 /// A small round timer that empties as the effect runs out. `share` is what is left, 0 to 1.
 pub fn draw_timer(mut p: Pen, x: f32, y: f32, k: Power, share: f32) {
     let c = power_colour(k)
@@ -244,6 +403,7 @@ pub fn draw_prize(mut p: Pen, w: Powers, x: f32, y: f32, t: f32, calm: bool) {
     p.save()
     p.shift(x, top)
     p.zoom(size * 0.95, size * 0.95)
+    if is_own(w.taken) { draw_star_rim(mut p) }
     draw_bubble(mut p, w.taken)
     p.arrow(0.0, 53.0, 10.0, 0.0, 1.0, INK)
     p.arrow(0.0, 53.0, 7.0, 0.0, 1.0, c)
@@ -256,7 +416,7 @@ pub fn draw_timers(mut p: Pen, m: Match) {
     if w.giant_t > 0.0 { draw_timer(mut p, 800.0, 146.0, .Giant, w.giant_t / GIANT_SECONDS) }
     for i in 0..2 {
         let s: f32 = if i == 0 { -1.0 } else { 1.0 }
-        let x = 800.0 + s * (342.0 + PLATE_GAP)
+        let x = 800.0 + s * (PORTRAIT_X - 76.0 + PLATE_GAP)
         if m.players[i].boost_t > 0.0 {
             draw_timer(mut p, x, 130.0, .Speed, m.players[i].boost_t / SPEED_SECONDS)
             x -= s * 62.0
@@ -265,6 +425,24 @@ pub fn draw_timers(mut p: Pen, m: Match) {
             draw_timer(mut p, x, 130.0, .BigGoal, w.big_t[1 - i] / BIG_GOAL_SECONDS)
             x -= s * 62.0
         }
-        if m.players[1 - i].frozen_t > 0.0 { draw_timer(mut p, x, 130.0, .Freeze, m.players[1 - i].frozen_t / FREEZE_SECONDS) }
+        if m.players[1 - i].frozen_t > 0.0 {
+            draw_timer(mut p, x, 130.0, .Freeze, m.players[1 - i].frozen_t / FREEZE_SECONDS)
+            x -= s * 62.0
+        }
+        if m.players[1 - i].small_t > 0.0 {
+            draw_timer(mut p, x, 130.0, .Shrink, m.players[1 - i].small_t / SMALL_SECONDS)
+            x -= s * 62.0
+        }
+        if m.players[i].spring_t > 0.0 {
+            draw_timer(mut p, x, 130.0, .HighJump, m.players[i].spring_t / SPRING_SECONDS)
+            x -= s * 62.0
+        }
+        if w.shield_t[i] > 0.0 {
+            draw_timer(mut p, x, 130.0, .Shield, w.shield_t[i] / SHIELD_SECONDS)
+            x -= s * 62.0
+        }
+        let me = m.players[i]
+        // A blast is over before its timer could be read.
+        if me.own_t > 0.0 && me.own != Power.Kaboom { draw_timer(mut p, x, 130.0, me.own, me.own_t / own_seconds(me.own)) }
     }
 }

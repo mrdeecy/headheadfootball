@@ -1,0 +1,67 @@
+/// What is said after a defeat.
+namespace thfc
+
+test "every score gets the right kind of defeat" {
+    for lost_by in 1u32..10 {
+        let want: Loss = if lost_by == 1 { .Close } else if lost_by <= 3 { .Clear } else { .Heavy }
+        assert(loss_of(lost_by, false, 0) == want)
+        assert(loss_of(lost_by, false, 1) == want)
+        assert(loss_of(lost_by, false, 2) == Loss.Slipped)
+    }
+    // Golden goal says more than a lead that was lost.
+    assert(loss_of(1, true, 0) == Loss.Golden && loss_of(1, true, 3) == Loss.Golden)
+}
+
+test "the same words never come twice running, and all of them come" {
+    let seen: [bool; 13] = [false; 13]
+    let last = NO_LINE
+    for i in 0..400 {
+        let n = i.to_u32()
+        let gap = if n % 5 == 0 { 1 } else { 1 + (noise(n + 900) * 6.0).to_u32() }
+        let v = judge(gap, gap == 1 && n % 2 == 0, if n % 7 == 0 { 2 } else { 0 }, last, n * 31 + 17)
+        assert(v.line != last && v.line < LINES)
+        let (list, _) = lines_for(v.loss)
+        assert(list[0] == v.line || list[1] == v.line || list[2] == v.line)
+        seen[v.line.to_u64()] = true
+        last = v.line
+    }
+    for i in 0..13 { assert(seen[i]) }
+    // The only way to lose, again and again.
+    let one = judge(1, false, 0, NO_LINE, 5)
+    for i in 0..20 {
+        let next = judge(1, false, 0, one.line, i.to_u32())
+        assert(next.line != one.line)
+        one = next
+    }
+}
+
+test "the small line tells the facts" {
+    assert(judge(1, false, 0, NO_LINE, 1).fact() == "ONE GOAL IN IT")
+    assert(judge(3, false, 1, NO_LINE, 1).fact() == "BEATEN BY 3")
+    assert(judge(7, false, 0, NO_LINE, 1).fact() == "BEATEN BY 7")
+    assert(judge(2, false, 4, NO_LINE, 1).fact() == "YOU LED BY 4")
+    assert(judge(1, true, 0, NO_LINE, 1).fact() == "BEATEN BY THE GOLDEN GOAL")
+}
+
+test "every line fits between the players, and gold is left to winners" {
+    for i in 0..LINES {
+        let words = line_words(i)
+        assert(text_width(words, cut(line_size(words), 3.0, .Left)) < 1100.0)
+        for c in 0..words.len() { assert(words.byte(c) == 32 || one_letter(words.byte(c)) != " ") }
+    }
+    for gap in 1u32..8 { assert(judge(gap, false, 0, NO_LINE, 1).colour() != GOLD) }
+}
+
+test "the picture stands still before the buttons react, and always with less motion" {
+    for gap in 1u32..8 {
+        let v = judge(gap, false, 0, NO_LINE, 1)
+        for i in 0..60 {
+            let t = i.to_f32() * 0.05
+            let (x, y) = v.jolt(t, false)
+            if t > 1.5 { assert(x == 0.0 && y == 0.0) }
+            assert(x.abs() < 30.0 && y.abs() < 30.0)
+            let (cx, cy) = v.jolt(t, true)
+            assert(cx == 0.0 && cy == 0.0)
+        }
+    }
+}

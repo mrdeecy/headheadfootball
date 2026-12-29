@@ -1,0 +1,141 @@
+/// How a player looks while a rival's power holds them: thrown, sitting, running away, weightless or
+/// made to dance. `rig.blood` calls these after the player's own moves.
+namespace thfc
+
+fn held_pose(mut to: [f32; 25], p: Player, t: f32) {
+    if p.flung {
+        // Arms and legs everywhere.
+        let w = std.f32.sin(t * 19.0)
+        hands(mut to, -72.0, -112.0 + w * 34.0, 76.0, -112.0 - w * 34.0)
+        to[J_NEAR_X] = -32.0 + w * 9.0
+        to[J_NEAR_Y] = -24.0
+        to[J_NEAR_TURN] = 0.6
+        to[J_FAR_X] = 34.0 - w * 9.0
+        to[J_FAR_Y] = -34.0
+        to[J_FAR_TURN] = -0.4
+        startled(mut to)
+    } else if p.down_t > 0.0 {
+        // Sat on the grass, seeing stars.
+        let sway = std.f32.sin(t * 7.0)
+        to[J_HIP_Y] = -15.0
+        to[J_LEAN] = -0.14 + sway * 0.05
+        to[J_SQUASH] = 0.96
+        to[J_HEAD_X] = sway * 9.0
+        to[J_HEAD_Y] = -110.0
+        to[J_HEAD_TILT] = sway * 0.17
+        to[J_NEAR_X] = 36.0
+        to[J_NEAR_Y] = -8.0
+        to[J_NEAR_TURN] = -0.5
+        to[J_FAR_X] = 56.0
+        to[J_FAR_Y] = -8.0
+        to[J_FAR_TURN] = -0.5
+        hands(mut to, -48.0, -11.0, 40.0, -13.0)
+        dazed(mut to, t)
+    } else if p.flee_t > 0.0 {
+        // Both arms waving over the head.
+        let w = std.f32.sin(t * 24.0)
+        hands(mut to, -56.0 + w * 9.0, -156.0 + w * 16.0, 60.0 + w * 9.0, -156.0 - w * 16.0)
+        startled(mut to)
+        to[J_OPEN] = 1.0
+    } else if p.dance_t > 0.0 {
+        if !p.dancing() { return }
+        planted(mut to)
+        // One of the game's own dances to each beat.
+        match p.beat() % 3 {
+            0 => shimmy_pose(mut to, t),
+            1 => robot_pose(mut to, t),
+            _ => bounce_pose(mut to, t),
+        }
+        startled(mut to)
+        to[J_OPEN] = 0.55
+    } else if p.drift_t > 0.0 {
+        if !p.grounded {
+            // Slow swimming.
+            let (s, c) = std.f32.sin_cos(t * 4.2)
+            to[J_NEAR_X] = -15.0 + s * 20.0
+            to[J_NEAR_Y] = -18.0 + c * 12.0
+            to[J_FAR_X] = 18.0 - s * 20.0
+            to[J_FAR_Y] = -18.0 - c * 12.0
+            to[J_NEAR_TURN] = 0.4 * s
+            to[J_FAR_TURN] = -0.4 * s
+            hands(mut to, -62.0 - c * 14.0, -82.0 + s * 26.0, 66.0 + c * 14.0, -82.0 - s * 26.0)
+            to[J_LEAN] = s * 0.12
+        } else {
+            // Down again but still light: arms afloat at the sides.
+            let s = std.f32.sin(t * 2.6)
+            hands(mut to, -60.0, -74.0 + s * 16.0, 64.0, -74.0 - s * 16.0)
+            to[J_LEAN] += s * 0.1
+        }
+        to[J_SMILE] = -0.1
+        to[J_OPEN] = 0.3
+        to[J_BROW] = 0.8
+    } else if p.tangled_t > 0.0 {
+        // Arms tied to the sides, straining.
+        let w = std.f32.sin(t * 11.0)
+        hands(mut to, -24.0 + w * 3.0, -46.0, 28.0 + w * 3.0, -46.0)
+        to[J_LEAN] += w * 0.06
+        to[J_SMILE] = -0.5
+        to[J_BROW] = -0.8
+    } else if p.mixed_t > 0.0 {
+        to[J_HEAD_TILT] += std.f32.sin(t * 7.0) * 0.2
+        to[J_HEAD_X] += std.f32.cos(t * 7.0) * 7.0
+        dazed(mut to, t)
+    } else if p.burn_t > 0.0 {
+        startled(mut to)
+        to[J_OPEN] = 1.0
+        hands(mut to, -66.0, -118.0, 70.0, -118.0)
+    } else if p.bare_t > 0.0 {
+        to[J_SMILE] = -0.4
+        to[J_BROW] = 0.7
+    }
+}
+
+fn startled(mut to: [f32; 25]) {
+    to[J_SMILE] = -0.4
+    to[J_EYE] = 1.2
+    to[J_BROW] = 1.0
+}
+
+fn dazed(mut to: [f32; 25], t: f32) {
+    to[J_SMILE] = -0.35
+    to[J_OPEN] = 0.22
+    to[J_EYE] = 0.45
+    to[J_BROW] = 0.6
+    to[J_LOOK_X] = std.f32.cos(t * 9.0)
+    to[J_LOOK_Y] = std.f32.sin(t * 9.0)
+}
+
+/// Seconds for one somersault in the air.
+const TUMBLE_SECONDS: f32 = 0.6
+
+/// Turns a thrown player head over heels, and finishes the turn once they are down.
+fn Rig.tumble_on(mut r: Rig, p: Player, dt: f32) {
+    let high = p.flung && p.y < GROUND - 30.0
+    if !high && r.turn == 0.0 { return }
+    let way: f32 = if r.turn != 0.0 { std.f32.signum(r.turn) } else if p.vx * p.face > 0.0 { 1.0 } else { -1.0 }
+    let pace: f32 = std.f32.TAU / TUMBLE_SECONDS * if high { 1.0 } else { 1.7 }
+    let next = r.turn.abs() + pace * dt
+    if !high && std.f32.floor(next / std.f32.TAU) > std.f32.floor(r.turn.abs() / std.f32.TAU) {
+        r.turn = 0.0
+    } else {
+        r.turn = way * next
+    }
+}
+
+/// Where a power carries the whole body of a player, as `Rig.joy_move` does.
+pub fn Rig.held_move(r: Rig, p: Player) -> (f32, f32, f32, f32) {
+    if r.mood != Mood.Game { return (0.0, 0.0, 0.0, 1.0) }
+    // Running away, with the back turned to what they run from.
+    let wide: f32 = if p.flee_t > 0.0 && p.vx * p.face < -40.0 { -1.0 } else { 1.0 }
+    if r.calm { return (0.0, 0.0, 0.0, wide) }
+    if r.turn != 0.0 { return (0.0, 0.0, r.turn, wide) }
+    if p.dance_t > 0.0 && p.dancing() && p.grounded {
+        let s = std.f32.sin(r.time * 12.0)
+        return (0.0, -18.0 * s.abs(), if p.beat() % 3 == 2 { s * 0.14 } else { 0.0 }, wide)
+    }
+    if p.drift_t > 0.0 && p.grounded {
+        // Every slow step leaves the grass for a moment.
+        return (0.0, -16.0 * std.f32.sin(r.time * 4.0).abs(), 0.0, wide)
+    }
+    (0.0, 0.0, 0.0, wide)
+}

@@ -1,0 +1,30 @@
+/// Sheets for checking the confetti by eye.
+namespace thfc
+
+/// Sheets 30 to 34 are a goal's confetti `t` seconds after it, one stadium each. Sheet 35 is the
+/// same seen from very close.
+fn draw_party_sheet(mut p: Pen, sheet: u32, t: f32) {
+    let stage = if sheet < 35 { sheet - 30 } else { 1 }
+    let f = Fx.new(7, false)
+    f.party(star(2).kit)
+    for _ in 0..(t * 60.0).to_u32() { f.advance(1.0 / 60.0, 1.0 / 60.0) }
+    p.save()
+    if sheet == 35 {
+        p.zoom(3.0, 3.0)
+        p.shift(-520.0, -360.0)
+    }
+    draw_layer(mut p, stage, LAYER_SKY)
+    draw_layer(mut p, stage, LAYER_BACK)
+    draw_crowd(mut p, stage, [0, 1], .Calm)
+    draw_layer(mut p, stage, LAYER_PITCH)
+    f.draw_paper(mut p, false)
+    for i in 0..2 {
+        p.save()
+        p.shift(520.0 + 560.0 * i.to_f32(), GROUND)
+        p.zoom(if i == 0 { 1.0 } else { -1.0 }, 1.0)
+        draw_player(mut p, i.to_u32() * 2, star(i.to_u32() * 2).kit, Rig.new(i.to_u32()), Player { y: 0.0, ..Player.new(0.0, 1.0, EVEN) })
+        p.restore()
+    }
+    f.draw_paper(mut p, true)
+    p.restore()
+}

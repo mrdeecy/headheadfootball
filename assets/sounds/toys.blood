@@ -1,0 +1,142 @@
+/// Sliding tones and noise bursts, and the sounds of the power-ups and the party made from them.
+namespace thfc
+
+/// One sliding tone. The pitch moves evenly by ear from `from` to `to`.
+@derive(Copy)
+struct Slide {
+    from: f32
+    to: f32
+    /// A wobble of the pitch: how fast, and how far as a share of the pitch.
+    wobble: f32 = 0.0
+    depth: f32 = 0.0
+    /// How quickly the wobble dies away; 0 keeps it.
+    settle: f32 = 0.0
+    /// How many overtones, each weaker than the one before.
+    partials: u32 = 1
+    attack: f32 = 0.008
+    release: f32 = 0.08
+    /// How much of the loudness is lost by the end, 0 to 1.
+    fade: f32 = 0.0
+}
+
+fn slide(mut tr: audio.sfx.Track, start_ms: f64, dur_ms: f64, s: Slide, pan: f32, gain: f32) {
+    let sr = audio.SR_F32
+    let first = audio.ns_to_frame(at(start_ms), audio.SR)
+    let n = audio.ns_to_frame(at(dur_ms), audio.SR)
+    let ratio = std.f32.log2(s.to / s.from)
+    let phase: f32 = 0.0
+    for i in 0..n {
+        let t = i.to_f32() / sr
+        let u = i.to_f32() / n.to_f32()
+        let env = std.f32.min(1.0, t / s.attack) * std.f32.min(1.0, (n - i).to_f32() / (s.release * sr)) * (1.0 - s.fade * u)
+        let depth = s.depth * std.f32.exp(-s.settle * t)
+        let hz = s.from * std.f32.exp(u * ratio * 0.6931472) * (1.0 + depth * std.f32.sin(t * s.wobble * std.f32.TAU))
+        phase = std.f32.fract(phase + hz / sr)
+        let v: f32 = 0.0
+        for k in 1..(s.partials + 1) { v += sine(std.f32.fract(phase * k.to_f32())) / k.to_f32() }
+        v = v * env * gain
+        add(mut tr, first + i, v * (1.0 - pan), v * (1.0 + pan))
+    }
+}
+
+/// A burst of noise between two filter settings (0 to 1), dying away over `decay` seconds.
+fn burst(mut tr: audio.sfx.Track, start_ms: f64, dur_ms: f64, low: f32, high: f32, attack: f32, decay: f32, pan: f32, gain: f32) {
+    let sr = audio.SR_F32
+    let first = audio.ns_to_frame(at(start_ms), audio.SR)
+    let n = audio.ns_to_frame(at(dur_ms), audio.SR)
+    let base: f32 = 0.0
+    let top: f32 = 0.0
+    let top2: f32 = 0.0
+    for i in 0..n {
+        let t = i.to_f32() / sr
+        let x = tr.white_noise().to_f32()
+        base += (x - base) * low
+        top += (x - base - top) * high
+        top2 += (top - top2) * high
+        let env = std.f32.min(1.0, t / attack) * std.f32.exp(-t / decay) * std.f32.min(1.0, (n - i).to_f32() / 480.0)
+        let v = top2 * env * gain
+        add(mut tr, first + i, v * (1.0 - pan), v * (1.0 + pan))
+    }
+}
+
+/// Takes the hiss off the top of a sound.
+fn soften(mut xs: Vec<f32>, keep: f32) {
+    let l: f32 = 0.0
+    let r: f32 = 0.0
+    for i in 0..(xs.len() / 2) {
+        l += (xs[i * 2] - l) * keep
+        r += (xs[i * 2 + 1] - r) * keep
+        xs[i * 2] = l
+        xs[i * 2 + 1] = r
+    }
+}
+
+fn shrink_sound(mut tr: audio.sfx.Track) {
+    // A slide whistle on the way down, then a tiny plop.
+    slide(mut tr, 0.0, 620.0, Slide { from: 1500.0, to: 330.0, wobble: 11.0, depth: 0.045, partials: 3, release: 0.05 }, 0.0, 0.15)
+    slide(mut tr, 660.0, 110.0, Slide { from: 380.0, to: 820.0, partials: 2, release: 0.06, fade: 0.6 }, 0.0, 0.2)
+}
+
+fn grow_sound(mut tr: audio.sfx.Track) {
+    slide(mut tr, 0.0, 560.0, Slide { from: 270.0, to: 1100.0, wobble: 13.0, depth: 0.05, partials: 3, release: 0.06 }, 0.0, 0.17)
+    tr.chime(at(540.0), 1318.5, 300.0, 0.3, -0.2, 0.3)
+    tr.chime(at(560.0), 1760.0, 300.0, 0.2, 0.2, 0.22)
+}
+
+fn spring_sound(mut tr: audio.sfx.Track) {
+    slide(mut tr, 0.0, 520.0, Slide { from: 210.0, to: 390.0, wobble: 17.0, depth: 0.32, settle: 6.0, partials: 6, attack: 0.004, fade: 0.8 }, 0.0, 0.22)
+    burst(mut tr, 0.0, 40.0, 0.05, 0.4, 0.001, 0.008, 0.0, 0.3)
+}
+
+fn shield_up_sound(mut tr: audio.sfx.Track) {
+    let notes: [f32; 4] = [392.0, 587.3, 783.99, 1174.7]
+    for i in 0..4 {
+        let ms = i.to_f64() * 70.0
+        slide(mut tr, ms, 700.0 - ms, Slide { from: notes[i] * 0.75, to: notes[i], wobble: 9.0, depth: 0.012, partials: 2, attack: 0.09, release: 0.3 }, (i.to_f32() - 1.5) * 0.15, 0.09)
+    }
+    burst(mut tr, 0.0, 600.0, 0.12, 0.25, 0.3, 0.3, 0.0, 0.16)
+}
+
+fn shield_hit_sound(mut tr: audio.sfx.Track) {
+    tr.strike(0, .Glass, 880.0, 450.0, 0.7, -0.1, 0.8)
+    tr.strike(at(6.0), .Glass, 1320.0, 300.0, 0.5, 0.15, 0.4)
+    slide(mut tr, 0.0, 280.0, Slide { from: 950.0, to: 300.0, wobble: 55.0, depth: 0.12, partials: 3, attack: 0.002, fade: 0.9 }, 0.0, 0.3)
+    tr.tap(0, 330.0, 0.5, 90.0, 0.4, 0.0, 0.6)
+}
+
+fn shield_down_sound(mut tr: audio.sfx.Track) {
+    let notes: [f32; 3] = [1174.7, 880.0, 587.3]
+    for i in 0..3 {
+        let ms = i.to_f64() * 110.0
+        slide(mut tr, ms, 460.0, Slide { from: notes[i], to: notes[i] * 0.66, wobble: 14.0, depth: 0.02, partials: 2, attack: 0.02, release: 0.2, fade: 0.7 }, (i.to_f32() - 1.0) * 0.2, 0.13)
+    }
+    burst(mut tr, 0.0, 650.0, 0.08, 0.15, 0.05, 0.22, 0.0, 0.2)
+}
+
+/// Far off: a thin whistle climbing, a soft boom and a scatter of crackles.
+fn firework_sound(mut tr: audio.sfx.Track) {
+    slide(mut tr, 0.0, 520.0, Slide { from: 650.0, to: 1500.0, wobble: 23.0, depth: 0.015, attack: 0.15, release: 0.15 }, -0.2, 0.07)
+    tr.tap(at(620.0), 260.0, 0.45, 420.0, 0.3, 0.0, 0.55)
+    burst(mut tr, 620.0, 800.0, 0.03, 0.22, 0.004, 0.2, 0.0, 0.55)
+    let rng = std.rand.seeded(0xF12E)
+    for i in 0..22 {
+        let ms = 700.0 + i.to_f64() * 30.0 + rng.range_f32(0.0, 25.0).to_f64()
+        burst(mut tr, ms, 22.0, 0.14, 0.45, 0.001, 0.005, rng.range_f32(-0.4, 0.4), 0.3 * (1.0 - i.to_f32() / 26.0))
+    }
+}
+
+fn popper_sound(mut tr: audio.sfx.Track) {
+    burst(mut tr, 0.0, 120.0, 0.09, 0.4, 0.0005, 0.018, 0.0, 1.1)
+    slide(mut tr, 0.0, 90.0, Slide { from: 620.0, to: 240.0, partials: 2, attack: 0.002, fade: 0.8 }, 0.0, 0.4)
+    // The streamers rustle out.
+    for i in 0..6 { burst(mut tr, 60.0 + i.to_f64() * 48.0, 70.0, 0.2, 0.4, 0.012, 0.02, (i.to_f32() - 2.5) * 0.12, 0.22 - 0.025 * i.to_f32()) }
+}
+
+/// A supporter's air horn: two blasts of three reeds that do not quite agree.
+fn horn_sound(mut tr: audio.sfx.Track) {
+    let reeds: [f32; 3] = [349.2, 440.0, 523.3]
+    for hz in reeds {
+        slide(mut tr, 0.0, 190.0, Slide { from: hz * 0.93, to: hz, partials: 7, attack: 0.015, release: 0.04 }, -0.15, 0.1)
+        slide(mut tr, 250.0, 760.0, Slide { from: hz * 0.97, to: hz * 1.004, wobble: 31.0, depth: 0.004, partials: 7, attack: 0.02, release: 0.18 }, 0.15, 0.1)
+    }
+}

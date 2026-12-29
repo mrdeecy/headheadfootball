@@ -1,0 +1,379 @@
+/// Sheets showing the players' own powers, for checking by eye: ids 40 to 49, and from 100 one
+/// power played out for one side (100 + two per power + side, and 30 more for less motion).
+namespace thfc
+
+pub fn draw_specials_sheet(mut p: Pen, sheet: u32, t: f32) {
+    match sheet {
+        40 => own_icons_sheet(mut p, t),
+        41 => star_sheet(mut p, t),
+        42 | 43 | 44 => own_strips_sheet(mut p, sheet - 42, t, false),
+        45 => own_scene(mut p, 0, t),
+        46 => own_scene(mut p, 1, t),
+        47 => own_scene(mut p, 2, t),
+        48 => own_strips_sheet(mut p, 1, t, true),
+        s if s >= 100 => series_sheet(mut p, (s - 100) % 30, s >= 130, t),
+        _ => prize_sheet(mut p, t),
+    }
+}
+
+/// The star and the thirteen powers that come of it, counting from 0.
+fn own_kind(n: u32) -> Power {
+    let all: [Power; 14] = [.Star, .Steam, .Tangle, .Cannon, .Blink, .MixUp, .Stomp, .Magnet, .Kaboom, .HotBall, .Moon, .Dance, .Viking, .Gate]
+    all[std.num.min(n, 13).to_u64()]
+}
+
+fn own_icons_sheet(mut p: Pen, t: f32) {
+    let backs: [u32; 4] = [0x8FD0F0, 0x241B45, 0x57B34A, 0xF3F0FF]
+    for i in 0..14 {
+        let k = own_kind(i.to_u32())
+        let x = 58.0 + i.to_f32() * 114.0
+        for row in 0..4 {
+            let y = 40.0 + row.to_f32() * 215.0
+            p.box(x - 56.0, y - 34.0, 112.0, 210.0, backs[row])
+            p.save()
+            p.shift(x, y + 24.0)
+            p.zoom(1.25, 1.25)
+            draw_bubble(mut p, k)
+            p.restore()
+            p.save()
+            p.shift(x, y + 102.0)
+            p.zoom(0.95, 0.95)
+            draw_bubble(mut p, k)
+            p.restore()
+            draw_timer(mut p, x, y + 150.0, k, 0.3)
+        }
+    }
+    // The ordinary seven, to compare.
+    for i in 0..7 { draw_timer(mut p, 80.0 + i.to_f32() * 70.0, 878.0, power_from(i.to_u32()), 0.3) }
+    for i in 0..14 { draw_timer(mut p, 620.0 + i.to_f32() * 68.0, 878.0, own_kind(i.to_u32()), 0.3) }
+}
+
+/// A part of a stadium, `w` by `h` on the sheet at `(x, y)`, showing the world from `(wx, wy)` at
+/// `zoom`. The caller restores twice.
+fn window(mut p: Pen, stage: u32, x: f32, y: f32, w: f32, h: f32, wx: f32, wy: f32, zoom: f32) {
+    p.save()
+    p.begin()
+    p.rect(x, y, w, h)
+    p.clip()
+    p.save()
+    p.shift(x, y)
+    p.zoom(zoom, zoom)
+    p.shift(-wx, -wy)
+    draw_layer(mut p, stage, LAYER_SKY)
+    draw_layer(mut p, stage, LAYER_BACK)
+    draw_crowd(mut p, stage, [0, 1], .Calm)
+    draw_layer(mut p, stage, LAYER_PITCH)
+}
+
+fn star_sheet(mut p: Pen, t: f32) {
+    for stage in 0..5 {
+        let col = stage % 2
+        let row = stage / 2
+        window(mut p, stage.to_u32(), col.to_f32() * 800.0, row.to_f32() * 300.0, 800.0, 300.0, 250.0, 260.0, 0.75)
+        draw_pickup(mut p, Pickup { kind: .Star, x: 500.0, y: 450.0, t: 1.2 }, t + 0.35 * stage.to_f32(), false)
+        draw_pickup(mut p, Pickup { kind: .Freeze, x: 700.0, y: 450.0, t: 1.2 }, t, false)
+        draw_pickup(mut p, Pickup { kind: .Giant, x: 870.0, y: 450.0, t: 1.2 }, t, false)
+        draw_pickup(mut p, Pickup { kind: .HighJump, x: 1040.0, y: 450.0, t: 1.2 }, t, false)
+        draw_pickup(mut p, Pickup { kind: .Star, x: 1180.0, y: 340.0, t: 1.2 }, t, true)
+        p.restore()
+        p.restore()
+    }
+}
+
+/// A match set up for one picture: `side` holds power `n` (1 to 12) and it began `age` seconds ago.
+fn own_setup(n: u32, side: u64, age: f32, calm: bool) -> Game {
+    let g = Game.new(7, if calm { PREF_CALM } else { 0 })
+    let k = own_kind(n)
+    let other = 1 - side
+    g.cast[side] = n - 1
+    g.cast[other] = (n + 4) % CAST
+    g.m.phase = .Play
+    g.screen = .Play
+    g.time = 3.3 + age
+    g.stage = n % 5
+    let face: f32 = if side == 0 { 1.0 } else { -1.0 }
+    g.m.players[side] = Player { x: MIDDLE - face * 230.0, face, ..Player.new(MIDDLE, face, EVEN) }
+    g.m.players[other] = Player { x: MIDDLE + face * 190.0, face: -face, ..Player.new(MIDDLE, -face, EVEN) }
+    g.m.players[side].own = k
+    g.m.players[side].own_t = std.f32.max(own_seconds(k) - age, 0.05)
+    if k == Power.Blink { g.m.players[side].own_n = 2 }
+    if k == Power.Cannon { g.m.players[side].own_n = 1 }
+    if k == Power.Viking { g.m.players[side].size = VIKING }
+    g.m.ball = Ball.new(MIDDLE + face * 20.0, GROUND - BALL_R)
+    g
+}
+
+/// Settles the rigs and the interpolation on the match as it has been set.
+fn own_settle(mut g: Game) {
+    for i in 0..2 {
+        g.m.players[i].px = g.m.players[i].x
+        g.m.players[i].py = g.m.players[i].y
+        let who = g.m.players[i]
+        for _ in 0..30 { g.rigs[i].advance(who, g.m.ball.x - who.x, g.m.ball.y - who.y + HEAD_UP, 0.016) }
+    }
+    g.m.ball.px = g.m.ball.x
+    g.m.ball.py = g.m.ball.y
+}
+
+/// Plays an event into the effects and lets `age` seconds pass over them.
+fn own_happen(mut g: Game, what: Happen, who: u64, x: f32, y: f32, force: f32, age: f32) {
+    g.fx.react(Event { what, who: who.to_u32(), x, y, force }, g.stage, g.kit(who))
+    for _ in 0..(age / 0.02).to_u32() { g.fx.advance(0.02, 0.02) }
+}
+
+/// Moment `m` of power `n`: 0 as it is won, 1 at work, 2 its other trick or its ending, for the
+/// player on the right.
+fn own_moment(n: u32, m: u32, t: f32, calm: bool) -> Game {
+    let side: u64 = if m == 2 { 1 } else { 0 }
+    let k = own_kind(n)
+    let late = own_seconds(k) - 0.55
+    let age: f32 = if m == 0 { 0.14 } else if m == 1 { 1.3 + t } else { late + t }
+    let g = own_setup(n, side, age, calm)
+    let other = 1 - side
+    let face: f32 = if side == 0 { 1.0 } else { -1.0 }
+    let x = g.m.players[side].x
+    let rx = g.m.players[other].x
+    if m > 0 {
+        match k {
+            .Steam => {
+                g.m.players[side].vx = face * 560.0
+                if m == 2 { g.m.players[side].x = rx - face * 80.0 }
+            }
+            .Tangle => {
+                g.m.players[other].tangled_t = if m == 1 { TANGLE_SECONDS - 1.3 } else { 0.5 }
+                g.m.players[side].own_t = g.m.players[other].tangled_t
+            }
+            .Cannon => if m == 2 {
+                g.m.players[side].own_t = 0.0
+                g.m.players[side].own_n = 0
+                g.m.ball = Ball { x: x + face * 250.0, y: GROUND - 190.0, vx: face * 1500.0, vy: -250.0, shell_t: 0.8, ..g.m.ball }
+            },
+            .Blink => if m == 2 { g.m.players[side].own_n = 1 },
+            .MixUp => {
+                g.m.players[other].mixed_t = if m == 1 { 2.0 } else { 0.5 }
+                g.m.players[side].own_t = g.m.players[other].mixed_t
+            }
+            .Magnet => g.m.ball = Ball { x: x + face * 290.0, y: GROUND - 180.0, vx: -face * 200.0, ..g.m.ball },
+            .HotBall => if m == 1 {
+                g.m.ball = Ball { x: MIDDLE, y: GROUND - 170.0, vx: face * 520.0, vy: -300.0, ..g.m.ball }
+            } else {
+                g.m.players[other].burn_t = 0.35
+                g.m.players[other].y = GROUND - 50.0
+                g.m.players[other].grounded = false
+                g.m.ball = Ball { x: rx - face * 70.0, y: GROUND - BALL_R, ..g.m.ball }
+            },
+            .Moon => {
+                g.m.players[side].y = GROUND - 120.0
+                g.m.players[side].vy = -200.0
+                g.m.players[side].grounded = false
+            }
+            .Dance => g.m.players[other].dance_t = DANCE_SECONDS - 0.2 - t,
+            .Viking => g.m.players[side].vx = face * 300.0,
+            _ => {}
+        }
+    }
+    own_settle(mut g)
+    let y = g.m.players[side].y
+    if m == 0 {
+        own_happen(mut g, .Nothing, side, x, y, 1.0, 0.0)
+        g.fx.power_won(k, x, y - HEAD_UP)
+        for _ in 0..7 { g.fx.advance(0.02, 0.02) }
+        if k == Power.Tangle { g.m.players[other].tangled_t = TANGLE_SECONDS - 0.14 }
+        if k == Power.MixUp { g.m.players[other].mixed_t = MIX_SECONDS - 0.14 }
+        return g
+    }
+    match k {
+        .Steam => if m == 2 { own_happen(mut g, .Barge, side, rx - face * 24.0, GROUND - HEAD_UP * 0.7, 0.9, 0.08) },
+        .Cannon => if m == 1 { } else { own_happen(mut g, .Fire, side, x + face * 60.0, GROUND - 60.0, 1.0, 0.1) },
+        .Blink => if m == 1 {
+            own_happen(mut g, .Blink, side, x - face * 190.0, y - HEAD_UP * 0.6, 0.5, 0.0)
+            own_happen(mut g, .Blink, side, x, y - HEAD_UP * 0.6, 1.0, 0.1)
+        },
+        .Stomp => own_happen(mut g, .Stomp, side, x, GROUND, 1.0, if m == 1 { 0.14 } else { 0.3 }),
+        .HotBall => if m == 2 { own_happen(mut g, .Burn, other, rx, GROUND - 20.0, 1.0, 0.1) },
+        .Dance => if m == 2 { own_happen(mut g, .Beat, other, rx, GROUND, 0.6, 0.12) },
+        _ => {}
+    }
+    g
+}
+
+/// One step of a match as the game plays it, without the sound and the camera.
+fn series_step(mut g: Game, side: u64, bits: u32) {
+    g.latch = [0, 0]
+    g.latch[side] = bits
+    g.input.held = g.latch
+    g.step()
+    for i in 0..2 {
+        let who = g.m.players[i]
+        if who.frozen_t <= 0.0 { g.rigs[i].advance(who, g.m.ball.x - who.x, g.m.ball.y - who.head_y(), STEP) }
+    }
+    g.fx.advance(STEP, STEP)
+    g.time += STEP
+}
+
+/// The buttons that power `k`'s owner holds, `n` steps after winning it.
+fn series_bits(k: Power, side: u64, n: u32) -> u32 {
+    let toward = if side == 0 { BTN_RIGHT } else { BTN_LEFT }
+    match k {
+        .Steam => toward,
+        .Cannon => if n >= 20 && n < 24 { BTN_KICK } else { 0 },
+        .Blink => if n >= 40 && n < 44 { BTN_KICK } else { 0 },
+        .Stomp => if n >= 10 && n < 40 { BTN_JUMP } else { 0 },
+        _ => 0,
+    }
+}
+
+/// Seconds after power `k` has struck at which its moments are pictured: as it hits and while it
+/// holds.
+fn series_times(k: Power) -> (f32, f32) {
+    match k {
+        .Steam => (0.2, 0.55),
+        .Cannon => (0.1, 0.3),
+        .Blink => (0.06, 0.2),
+        .Stomp => (0.1, 0.45),
+        .Kaboom => (0.12, 0.5),
+        .HotBall => (0.1, 0.25),
+        .Viking => (0.2, 0.7),
+        .Gate => (0.12, 1.5),
+        .Dance => (0.15, 1.4),
+        _ => (0.2, 1.5),
+    }
+}
+
+/// A match in which `side` plays power `n` against the next but three, played up to moment `m`:
+/// 0 before, 1 as it hits, 2 while it holds, 3 just after it has let go.
+fn series_play(n: u32, side: u64, m: u32, t: f32, calm: bool) -> Game {
+    let k = own_kind(n)
+    let g = own_setup(n, side, 0.0, calm)
+    let other = 1 - side
+    let face: f32 = if side == 0 { 1.0 } else { -1.0 }
+    g.two = true
+    g.demo = false
+    g.time = 3.0
+    g.m.players[side] = Player { x: MIDDLE - face * 170.0, face, ..Player.new(MIDDLE, face, EVEN) }
+    g.m.players[other].x = MIDDLE + face * 150.0
+    g.m.ball = Ball.new(MIDDLE - face * 480.0, GROUND - BALL_R)
+    if k == Power.Cannon { g.m.ball = Ball.new(MIDDLE - face * 90.0, GROUND - BALL_R) }
+    if k == Power.Blink { g.m.ball = Ball.new(MIDDLE + face * 60.0, 300.0) }
+    own_settle(mut g)
+    if m == 0 { return g }
+    g.m.powers.own[side] = k
+    g.m.begin_own(side.to_u32())
+    if k == Power.HotBall {
+        let rival = g.m.players[other]
+        g.m.ball = Ball { x: rival.x - face * 120.0, y: rival.head_y(), vx: face * 700.0, vy: -120.0, ..g.m.ball }
+    }
+    let (hit, held) = series_times(k)
+    let since: f32 = -1.0
+    let free: f32 = 0.0
+    for step in 0..900 {
+        series_step(mut g, side, series_bits(k, side, step.to_u32()))
+        if since < 0.0 && g.rigs[other].struck < 0.02 { since = 0.0 }
+        if since < 0.0 { continue }
+        since += STEP
+        if m == 1 && since >= hit + t { break }
+        if m == 2 && since >= held + t { break }
+        let who = g.m.players[other]
+        let still = who.helpless() || who.tangled_t > 0.0 || who.mixed_t > 0.0 || who.drift_t > 0.0
+            || who.bare_t > 0.0 || g.m.pitch.gate[other] > 0.0 || since < 0.8
+        if still { continue }
+        free += STEP
+        if m == 3 && free >= 0.2 { break }
+    }
+    g
+}
+
+fn series_sheet(mut p: Pen, which: u32, calm: bool, t: f32) {
+    let n = which / 2 + 1
+    let side = (which % 2).to_u64()
+    for m in 0..4 {
+        let g = series_play(n, side, m.to_u32(), t, calm)
+        let x = (m % 2).to_f32() * 800.0
+        let y = (m / 2).to_f32() * 450.0
+        window(mut p, g.stage, x, y, 798.0, 448.0, 240.0, 190.0, 0.69)
+        g.draw_world(mut p, true)
+        g.draw_struck(mut p)
+        p.restore()
+        p.restore()
+    }
+    p.sign(power_name(own_kind(n)), 200.0, 30.0, cut(22.0, 3.0, .Middle), WHITE)
+}
+
+/// Four powers to a sheet, a row each.
+fn own_strips_sheet(mut p: Pen, page: u32, t: f32, calm: bool) {
+    for row in 0..4 {
+        let n = page * 4 + row.to_u32() + 1
+        for m in 0..3 {
+            let g = own_moment(n, m.to_u32(), t, calm)
+            window(mut p, g.stage, m.to_f32() * 533.0, row.to_f32() * 225.0, 531.0, 223.0, 370.0, 470.0, 0.62)
+            g.draw_people(mut p)
+            g.fx.draw_motes(mut p)
+            p.restore()
+            p.restore()
+        }
+        p.sign(power_name(own_kind(n)), 100.0, row.to_f32() * 225.0 + 26.0, cut(22.0, 3.0, .Middle), WHITE)
+    }
+}
+
+/// Whole scenes as the game draws them, both players' powers at once.
+fn own_scene(mut p: Pen, which: u32, t: f32) {
+    let first: u32 = match which { 0 => 8, 1 => 1, _ => 12 }
+    let second: u32 = match which { 0 => 10, 1 => 9, _ => 7 }
+    let g = own_setup(first, 0, 0.22 + t, false)
+    g.stage = which * 2
+    g.cast[1] = second - 1
+    let k = own_kind(second)
+    g.m.players[1].own = k
+    g.m.players[1].own_t = own_seconds(k) - 1.0
+    match which {
+        0 => {
+            // A giant ball, a blast, and a flier.
+            g.m.players[1].y = GROUND - 150.0
+            g.m.players[1].grounded = false
+            g.m.ball.r = BALL_R * 2.0
+            g.m.ball.y = GROUND - 260.0
+            g.m.ball.vx = 500.0
+        }
+        1 => {
+            // A shrunk rival, and a burning ball.
+            g.m.players[0].vx = 560.0
+            g.m.players[1].size = SMALL
+            g.m.players[1].small_t = 3.0
+            g.m.ball = Ball { x: MIDDLE + 30.0, y: GROUND - 250.0, vx: -700.0, vy: -200.0, ..g.m.ball }
+        }
+        _ => {
+            // A frozen rival, a magnet and a giant.
+            g.m.players[1].frozen_t = 1.5
+            g.m.players[0].frozen_t = 0.0
+            g.m.ball = Ball { x: MIDDLE - 30.0, y: GROUND - 200.0, ..g.m.ball }
+        }
+    }
+    own_settle(mut g)
+    if which == 0 { g.fx.power_won(own_kind(first), g.m.players[0].x, g.m.players[0].head_y()) }
+    for _ in 0..8 { g.fx.advance(0.02, 0.02) }
+    // The sheet has no kept scenery, so it is drawn here, under the game's own picture.
+    draw_layer(mut p, g.stage, LAYER_SKY)
+    draw_layer(mut p, g.stage, LAYER_BACK)
+    draw_crowd(mut p, g.stage, [0, 1], .Calm)
+    draw_layer(mut p, g.stage, LAYER_PITCH)
+    g.draw_world(mut p, true)
+    draw_timers(mut p, g.m)
+}
+
+/// The moment of giving: the badge over the winner and the words.
+fn prize_sheet(mut p: Pen, t: f32) {
+    for i in 0..12 {
+        let col = i % 4
+        let row = i / 4
+        let n = i.to_u32() + 1
+        window(mut p, (i % 5).to_u32(), col.to_f32() * 400.0, row.to_f32() * 300.0, 398.0, 298.0, 370.0, 300.0, 0.6)
+        let g = own_setup(n, 0, 0.6, false)
+        own_settle(mut g)
+        g.draw_people(mut p)
+        let who = g.m.players[0]
+        g.m.powers.taken = own_kind(n)
+        draw_prize(mut p, g.m.powers, who.x, who.y - HEAD_UP * who.size, 0.6 + t, false)
+        p.restore()
+        p.restore()
+    }
+}
