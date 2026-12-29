@@ -425,6 +425,12 @@ pub fn Player.stay_inside(mut p: Player, pitch: Pitch) {
         p.x = if p.face > 0.0 { keep } else { VIEW_W - keep }
         if p.vx * p.face < 0.0 { p.vx = 0.0 }
     }
+    // It stops its owner just the same: only the ball gets past a gate.
+    let away = GATE_HOLD * pitch.gate[1 - mine]
+    if VIEW_W - home < away {
+        p.x = if p.face > 0.0 { VIEW_W - away } else { away }
+        if p.vx * p.face > 0.0 { p.vx = 0.0 }
+    }
 }
 
 /// Stops two players from overlapping. Landing on a head springs you off it.

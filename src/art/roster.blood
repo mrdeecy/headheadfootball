@@ -122,7 +122,7 @@ pub fn star(who: u32) -> Star {
             kit: Kit { shirt: 0x6F1FA6, trim: 0xFFD23E, shorts: 0x3E1A6E, boots: 0xFFD23E, pattern: .Ermine },
             spare: Kit { shirt: 0xFFF1D6, trim: 0xB3202E, shorts: 0x8E1626, boots: 0xFFD23E, pattern: .Ermine },
             stats: Stats { speed: 0.92, jump: 0.94, power: 1.10 },
-            power: .Gate, gift: "LOCKS THEM OUT, BALL IN",
+            power: .Gate, gift: "LOCKS THEM OUT OF THE GOAL",
         },
     }
 }

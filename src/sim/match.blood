@@ -101,11 +101,8 @@ pub fn Match.step(mut m: Match, a_bits: u32, b_bits: u32) {
                 m.clock -= STEP
                 if m.clock <= 0.0 {
                     m.clock = 0.0
-                    // A ball behind a gate is as good as in: the whistle waits for it.
-                    if !m.pitch.locked() {
-                        m.time_up()
-                        return
-                    }
+                    m.time_up()
+                    return
                 }
             }
         }

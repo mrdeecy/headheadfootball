@@ -215,7 +215,7 @@ pub fn Fx.react(mut f: Fx, e: Event, stage: u32, kit: Kit) {
             f.dust(e.x, e.y + 60.0, 10, 0.8, 0xE6FBFF)
         }
         .FullTime => f.hype = 1.0,
-        .Barge | .Fire | .Smash | .Blink | .Stomp | .Burn | .Beat | .Tumble => f.own_event(e, stage),
+        .Barge | .Fire | .Smash | .Blink | .Stomp | .Burn | .Beat | .Tumble | .Slam => f.own_event(e, stage),
         // Gone by the time play starts again.
         .Count => if e.force < 0.5 { f.paper.sweep(0.5) },
         .Go => f.paper.sweep(0.0),
@@ -360,8 +360,8 @@ pub fn Fx.frame(f: Fx, mut p: Pen) -> (f32, f32) {
     (x, y)
 }
 
-/// The streak behind a fast ball.
-pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, r: f32, speed: f32) {
+/// The streak behind a fast ball: a golden one, broader and brighter, after a `royal` shot.
+pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, r: f32, speed: f32, royal: bool) {
     let k = std.f32.smoothstep(560.0, 1350.0, speed)
     if k <= 0.01 { return }
     let ax = x
@@ -371,7 +371,12 @@ pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, r: f32, speed: f32) {
         p.begin()
         p.at(ax, ay)
         p.line(f.trail_x[i], f.trail_y[i])
-        p.trace(0xFFF6D8, 0.10 + 0.34 * u * k, r * 1.75 * u * k)
+        if royal {
+            p.trace(0xFFB81F, (0.25 + 0.55 * u) * k, r * 2.1 * u * k)
+            p.trace(0xFFF0A0, (0.20 + 0.60 * u) * k, r * 0.9 * u * k)
+        } else {
+            p.trace(0xFFF6D8, 0.10 + 0.34 * u * k, r * 1.75 * u * k)
+        }
         ax = f.trail_x[i]
         ay = f.trail_y[i]
     }

@@ -64,7 +64,7 @@ pub fn Ball.fly(mut ball: Ball, mut a: Player, mut b: Player, pitch: Pitch, mut 
     let keep = 1.0 - DRAG * dt
     ball.carry_on()
     let side = end_of(ball.x)
-    let lock_t = pitch.lock_t[side.to_u64()]
+    let locked = pitch.lock_t[side.to_u64()] > 0.0
     let hot_a = b.using(.HotBall) && a.holdable()
     let hot_b = a.using(.HotBall) && b.holdable()
     for _ in 0..SUBSTEPS {
@@ -73,14 +73,13 @@ pub fn Ball.fly(mut ball: Ball, mut a: Player, mut b: Player, pitch: Pitch, mut 
         ball.vx = (ball.vx + ax * dt) * keep
         ball.vy = (ball.vy + ay * dt) * keep
         ball.spin *= 1.0 - 0.35 * dt
-        if lock_t > 0.0 { ball.drawn_in(pitch, side, lock_t, dt) }
         ball.cap()
         ball.x += ball.vx * dt
         ball.y += ball.vy * dt
         ball.angle = std.f32.rem_euclid(ball.angle + ball.spin * dt, std.f32.TAU)
-        if lock_t > 0.0 {
+        if locked {
+            // Out of everybody's reach: whether it goes in is up to the shot.
             ball.meet_gate(side, mut ev)
-            if side == 1 { ball.helped_in(mut a, 0, mut ev) } else { ball.helped_in(mut b, 1, mut ev) }
             ball.meet_bar(pitch, mut ev)
             ball.meet_walls(pitch, mut ev)
             continue

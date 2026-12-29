@@ -24,11 +24,11 @@ What there is to play: one player against the computer (three levels), two playe
 | | |
 |---|---|
 | On GitHub (https://github.com/mrdeecy/headheadfootball.git, branch `main`, commit `368a47e`, pushed on 2026-12-29 after the owner played it) | Phone controls, six pieces of music, the `assets` folder, stands and crowds, five more characters, two more stadiums, dances and fireworks, eight ball designs, bigger phone buttons, the complete white glow, the loading animation, no key note under the main menu, no "P" under pause, the star bubble with thirteen own powers that strike the rival, the three new losing animations, the owner's recordings (goal clip, stadium crowd, groan off the bar, winner's cheer), confetti over the whole pitch, lines that fit the defeat, arrows and Space shown to one player, King Rumble's lockdown, the HeadHead Cup with four bosses who take turns, names of one size on the scoreboard, fans who support one player with signs and faces, ball sounds from the owner's recording, an icon in the browser tab |
-| Finished, not on GitHub yet | Nothing |
+| Finished, not on GitHub yet | King Rumble's lockdown no longer scores by itself, and King Rumble cannot walk through the gate. The gate lands with a thud that throws the rival (royal slam), and King Rumble kicks harder with a golden trail while it is down (royal shot) |
 | **In progress** | Nothing |
-| **Next step** | The owner plays the game on the hosted page and listens to it. Correct what they do not like. Push only after their word |
+| **Next step** | The owner plays King Rumble's new Castle Gate, and the rest of the game on the hosted page. Correct what they do not like. Push only after their word |
 
-Everything is committed and pushed (`368a47e`). Keep it that way: commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
+Everything else is committed and pushed (`368a47e`). Commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
 
 ---
 
@@ -52,7 +52,7 @@ These come from the owner. Do not undo any of them, even if it looks like an imp
 | The words after a defeat depend on the score, there are several for each kind, and they arrive with an impact. | "SO CLOSE!" came after every defeat, however heavy |
 | **The key guide at kick-off shows one set when one person plays:** arrows and Space. With two players each sees their own. Only the picture differs: the letters and Enter still work alone. | "When the user is playing as 1 player ... use the arrow keys and spacebar" |
 | Fans belong to a character and show it in many ways (flyer, name on the shirt, banner, signs), and goals show on their faces. | Asked for: "be creative with this" |
-| **King Rumble's gate is a lockdown:** a ball that gets behind it stays in, rolls into the goal and counts. | "Nothing should come out of it" |
+| **King Rumble's gate is a lockdown, not a goal:** the rival cannot defend their goal for a while. A ball that gets behind it stays in, nobody touches it, and it goes in or not by the force of the shot. Never pull it into the goal. King Rumble cannot walk through the gate either. On top of the lock: the **royal slam** as the gate lands and the **royal shot** while it is down. The computer defender stays calm about a ball left in front of its goal. | "The ball should not score on its own" (this replaced an earlier version that rolled it in); then asked for the power to be better, "just like everyone else", and chose these two and "Keep it calm"; and on walking through the locked gate: "remove that" |
 | The cup is **THE HEADHEAD CUP**, and its final has four bosses who take turns: King Rumble, Queen Kaboom, Mr Clunk, Nana Boo. | "Not only limited to the queen" |
 | All names on the scoreboard have one size. | King Rumble's was smaller |
 | An own power must weaken the rival, so that a goal becomes possible, and it must be plain to see what hit them. | "It seems to not make any meaning especially for DJ Loop" |
@@ -324,7 +324,7 @@ Everyone has a spare kit. The player on the right wears it when the two shirts a
 
 Win rates against all others with own powers on, 2,040 matches for each number, easy / normal / hard, measured on 2026-12-29. The target is 42 to 58%, and on hard not above about 56 for King Rumble.
 
-Rusty 51.0 / 48.1 / 49.1 · Nana Boo 49.8 / 48.3 / 47.8 · Brine 49.1 / 51.5 / 50.0 · Zuzu 49.0 / 48.0 / 54.6 · Dr Fizz 49.0 / 48.2 / 46.6 · Mo Hawk 48.3 / 46.0 / 47.9 · Mr Clunk 51.9 / 55.7 / 54.4 · Queen Kaboom 51.7 / 51.3 / 52.0 · Chef Bisque 51.3 / 52.4 / 49.0 · Cosmo 47.1 / 43.4 / 44.0 · DJ Loop 48.3 / 49.8 / 51.2 · Helga 51.1 / 50.6 / 49.0 · King Rumble 52.4 / 56.8 / 54.5
+Rusty 51.1 / 48.3 / 48.6 · Nana Boo 50.1 / 48.8 / 47.9 · Brine 49.4 / 51.2 / 49.9 · Zuzu 49.6 / 47.7 / 54.6 · Dr Fizz 48.9 / 48.0 / 46.7 · Mo Hawk 48.1 / 46.8 / 48.0 · Mr Clunk 52.3 / 56.1 / 55.0 · Queen Kaboom 52.0 / 51.4 / 52.5 · Chef Bisque 51.7 / 52.6 / 49.6 · Cosmo 47.5 / 43.9 / 44.1 · DJ Loop 48.7 / 49.4 / 51.3 · Helga 51.1 / 50.6 / 49.0 · King Rumble 49.6 / 55.1 / 52.9
 
 ---
 
@@ -380,9 +380,11 @@ The rule behind all of them: they weaken the rival, so that a goal becomes possi
 | Moon Flight (Cosmo) | 5.5 s | Thrown up, then floats down slowly for 4 s | Hold jump to fly; runs × 1.4, kicks × 1.3 in the air |
 | Dance Loop (DJ Loop) | 5 beats, 3.25 s | Has to dance for two thirds of each beat, and every beat leads them 90 out of their goal | DJ Loop runs and kicks × 1.15 meanwhile |
 | Viking Size (Helga) | 6 s | Runs away for 1.2 s when she comes near | 1.33 times bigger, kicks × 1.1 |
-| Castle Gate (King Rumble) | 3 s, longer while a ball is locked in | Locked out of their own goal by a gate that falls in 0.2 s and stands 345 from their wall | The lockdown, below |
+| Castle Gate (King Rumble) | 3 s | Thrown away from their goal as the gate lands, sit for 0.5 s, and are locked out by it: it falls in 0.2 s and stands 345 from their wall | Kicks 1.15 times as hard while the gate is down, and the ball leaves a golden trail. The lockdown, below |
 
-**The lockdown:** a ball that passes the gate cannot get out again, neither through it nor over it (`Ball.meet_gate`). After at most 0.35 s it drops and rolls into the goal (`Ball.drawn_in`, harder the longer it takes), and that counts. The gate stays down until then. "BALL LOCKED IN!" stands over the goal meanwhile. In its last second a gate without a ball behind it strains at its chains, as a warning. Tests allow 1.2 s from going in to the goal; measured in 20,359 cases: 0.43 s on average, never above 1 s, which is what the owner was promised.
+**The lockdown:** the power is the lock and never a goal by itself. The rival cannot defend their goal while the gate is down. A ball that passes it cannot get out again, neither through it nor over it (`Ball.meet_gate`), and from then on **nobody can touch it**, and no power moves it. The gate stops **both** players for as long as it is down, King Rumble too, with or without a ball behind it, running or jumping. Whoever stands inside as it falls is slid out (`Player.stay_inside`). Only the ball gets past. It flies, bounces and rolls as anywhere else, and leaves the bars with 0.6 of its speed (`GATE_BOUNCE`), so a good shot goes in, straight or off the bar and the gate, and a weak one lies in front of the goal. The gate lifts when its time is up, ball or no ball, and a ball that is still there is in play again. A shield on that goal breaks. The final whistle does not wait. "LOCKED OUT!" stands over the goal for 1.5 s, and in its last second the gate strains at its chains, as a warning. `lock_t` in `Pitch` tells that a ball is behind it. Measured in 10,761 cases with computer players: 73 / 70 / 65% of the balls go in while the gate is down (easy, normal, hard). Once it lifts, the computer defender goes over a ball that lies there and clears it (`left_t` in `src/ai.blood`); before that it ran at the ball and pushed most of them in. Do not steer the ball, and do not let King Rumble walk through the gate: the owner had that removed.
+
+**The royal slam and the royal shot:** in the step in which the gate reaches the ground (`Match.resize` in `src/sim/power.blood`), `Match.slam` throws the rival up and away from their goal (`SLAM_BACK` 330, `SLAM_UP` 640) and they sit for `SLAM_SIT` 0.5 s. It happens once, does not move the ball, and keeps to the limits on holding a rival: one who was held just before is locked out but not thrown. The event `Slam` draws the clods, dust, ring and shake; the iron in the sound `GateUp` already lands at that moment, so no sound was added. While the gate is down `Player.might` gives King Rumble `ROYAL_FORCE` 1.15, and `draw_trail` turns gold when they were the last to touch the ball. If King Rumble ever gets too strong, trim in this order: `ROYAL_FORCE` down to 1.08, `SLAM_SIT`, then the gate's time, not under 2.5 s. Pictures: sheets 124 and 125.
 
 **Seeing who has a power:** the winner of every star stands on a colored ring that blinks before the power ends, and a small clock under the scoreboard counts it down. A word over the rival says what hit them (`struck_word`).
 
@@ -390,8 +392,8 @@ The rule behind all of them: they weaken the rival, so that a goal becomes possi
 
 **What a star is worth** (`node tools/fair.mjs dist/thfc.wasm 85 <level> worth`). The targets: whoever wins a star scores first within 8 s in at least 40, 35 and 30% of cases (easy, normal, hard), and at least 90% of the stars reach the rival. Measured on 2026-12-29 with 2,040 matches per character and level, easy / normal / hard:
 
-- **Scored first after a star, %:** Rusty 62 / 56 / 51 · Nana Boo 39 / 42 / 37 · Brine 50 / 58 / 59 · Zuzu 56 / 54 / 57 · Dr Fizz 43 / 38 / 32 · Mo Hawk 55 / 51 / 46 · Mr Clunk 40 / 49 / 44 · Queen Kaboom 53 / 50 / 41 · Chef Bisque 42 / 44 / 43 · Cosmo 54 / 52 / 51 · DJ Loop 53 / 54 / 48 · Helga 40 / 42 / 37 · King Rumble 56 / 63 / 62
-- **Gain** (how much the lead in first goals grows, in points, against the same star with nothing in it): Rusty 25 / 21 / 15 · Nana Boo 11 / 24 / 26 · Brine 10 / 27 / 34 · Zuzu 30 / 35 / 42 · Dr Fizz 13 / 19 / 13 · Mo Hawk 25 / 32 / 26 · Mr Clunk 21 / 35 / 32 · Queen Kaboom 25 / 33 / 22 · Chef Bisque 16 / 22 / 27 · Cosmo 25 / 34 / 40 · DJ Loop 21 / 28 / 18 · Helga 16 / 23 / 25 · King Rumble 29 / 44 / 53
+- **Scored first after a star, %:** Rusty 62 / 56 / 50 · Nana Boo 39 / 42 / 37 · Brine 50 / 58 / 59 · Zuzu 56 / 54 / 57 · Dr Fizz 43 / 38 / 31 · Mo Hawk 56 / 51 / 46 · Mr Clunk 41 / 49 / 45 · Queen Kaboom 52 / 50 / 41 · Chef Bisque 42 / 44 / 43 · Cosmo 54 / 52 / 51 · DJ Loop 53 / 55 / 48 · Helga 40 / 42 / 38 · King Rumble 51 / 59 / 57
+- **Gain** (how much the lead in first goals grows, in points, against the same star with nothing in it): Rusty 26 / 22 / 15 · Nana Boo 11 / 24 / 26 · Brine 11 / 27 / 33 · Zuzu 30 / 35 / 43 · Dr Fizz 13 / 19 / 13 · Mo Hawk 25 / 32 / 26 · Mr Clunk 21 / 35 / 32 · Queen Kaboom 24 / 33 / 23 · Chef Bisque 16 / 22 / 27 · Cosmo 25 / 35 / 39 · DJ Loop 22 / 29 / 18 · Helga 17 / 22 / 25 · King Rumble 19 / 38 / 48
 - **Stars that reach the rival:** 91% or more for everyone.
 
 Nana Boo's 39% on easy is one point under the target. Wool that lasts 5.6 or 6 s gives the same 39%, so she stayed as she was.
@@ -405,7 +407,7 @@ Nana Boo's 39% on easy is one point under the target. Wool that lasts 5.6 or 6 s
 | Kicks when it could | 50% | 80% | 100% |
 | Jumps when it could | 35% | 70% | 95% |
 
-It uses the same buttons as a person and never runs faster than one.
+It uses the same buttons as a person and never runs faster than one. A gate stops its run, and after the gate lifts it jumps over a ball left in front of its goal before clearing it.
 
 ### The cup (`src/cup.blood`)
 
@@ -442,7 +444,7 @@ It is called THE HEADHEAD CUP. Eight of the thirteen, you at the top left. Quart
 | 46–52 | Barge, Fire, Smash, Blink, Stomp, Burn, Burst | Own powers at work. Burst is no longer played |
 | 53 | GoalClip | The owner's recording, only when a goal is scored |
 | 54 / 55 / 56 | Beat / Tumble / Yelp | A beat of the Dance Loop / a thrown rival comes down / a rival runs away from Viking Size |
-| 57 | GateUp | The Castle Gate falls |
+| 57 | GateUp | The Castle Gate falls, and its iron lands 0.2 s later, with the slam |
 | 58 | Grass | Ball on the ground. A recording |
 
 **The ball** (`Game.hear`): force decides loudness and, a little, pitch: kick 0.3 + 0.7 × force, header 0.28 + 0.6, body 0.2 + 0.6, grass 0.06 + 0.5. The ball on a body is heard only when they meet faster than 200, and then not again for 0.25 s (`BODY_REST`), so dribbling does not rattle. A rolling ball is silent. Measured: from contact to sound 3 to 8 ms; over music and crowd the kicks 16 to 17 dB, head and body 13, grass 8.
@@ -702,8 +704,11 @@ After each: tests, pictures or measurements, this guide, `README.md` if players 
 
 ## 13. Change log
 
-Newest first. "Local" means not on GitHub yet; everything up to 2026-12-29 went up in `368a47e`.
+Newest first. "Local" means not on GitHub yet. Everything below the first three entries went up in `368a47e`.
 
+- **2026-12-29, local:** King Rumble can no longer walk through their own gate. It stopped them only once a ball was behind it; now it stops both players for as long as it is down. The balance did not move, as the computer player always shot from outside.
+- **2026-12-29, local:** King Rumble's Castle Gate got a royal slam (the landing throws the rival away from their goal) and a royal shot (harder kicks with a golden trail while it is down). Won matches went from 50.4 / 54.0 / 49.4% to 49.6 / 55.1 / 52.9%, scored first after a star from 48 / 51 / 46% to 51 / 59 / 57%. A scene of it in sheets 124 and 125.
+- **2026-12-29, local:** King Rumble's Castle Gate locks the rival out and no longer scores by itself: a ball behind it moves by its own force, nobody can touch it, and the gate lifts on time. The computer defender then goes over the ball instead of pushing it in. `Ball.drawn_in` and `Ball.helped_in` are gone.
 - **2026-12-29, local:** an icon for the browser's tab: Rusty's head (`web/icon.svg`, `web/icon.png`), inside the page like everything else.
 - **2026-12-29, local:** five faults in the own powers, found by a review with random play: a drifting rival could hop off a flyer's head and leave the picture; a Blink into the air allowed a jump from there; a strike that waited could be cut short at once; with the same star on both sides the left player always won; a waiting Dance Loop already made DJ Loop faster. A locked-in ball now always scores within a second.
 - **2026-12-29, local:** fans who support one player: colors, wigs, names, signs, and four moods (`src/art/fans.blood`). They are drawn a part at a time, so kick-off no longer stutters, and need half the memory of the old crowd.

@@ -55,7 +55,7 @@ Each player's own power:
 | Cosmo | Moon Flight | Hold jump to fly, while the rival floats helplessly | 5.5 s |
 | DJ Loop | Dance Loop | The rival has to dance out of their goal, and DJ Loop runs faster and kicks harder | 5 beats, about 3 s |
 | Helga | Viking Size | Grows so big that the rival runs away, and kicks harder | 6 s |
-| King Rumble | Castle Gate | Locks the rival out of their own goal. A ball that gets behind the gate stays in and scores | 3 s, or until a locked-in ball is in |
+| King Rumble | Castle Gate | Lands with a thud that throws the rival away, and locks them out of their own goal. Neither player gets through it, only the ball. King Rumble kicks harder while it is down, and the ball leaves a golden trail. A ball that gets behind the gate stays there, out of everybody's reach, and goes in if the shot was good enough | 3 s |
 
 All of these can be switched off before a match.
 

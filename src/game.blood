@@ -586,7 +586,8 @@ fn Game.draw_people(g: Game, mut p: Pen) {
         shadow(mut p, std.f32.lerp(who.px, who.x, u) + dx * who.face * who.size, std.f32.lerp(who.py, who.y, u) + dy * who.size, 54.0 * who.size * g.rigs[i].shadow_size(g.calm))
     }
     draw_pickup(mut p, g.m.powers.pickup, g.time, g.calm)
-    g.fx.draw_trail(mut p, bx, by, b.r, b.speed())
+    let royal = b.by < 2 && g.m.players[b.by.to_u64()].using(.Gate)
+    g.fx.draw_trail(mut p, bx, by, b.r, b.speed(), royal)
     draw_own_under(mut p, g.m, u, g.time, g.calm)
     g.fx.draw_bursts(mut p)
     g.draw_gates(mut p, false)
@@ -641,8 +642,8 @@ fn Game.draw_gates(g: Game, mut p: Pen, near: bool) {
         p.save()
         // Struck from inside, it swings out on its chains.
         if !g.calm { p.shift(g.fx.rattle[i] * 13.0 * std.f32.sin(g.time * 62.0), 0.0) }
-        // In its last second it strains at the chains, unless a ball holds it down.
-        if g.m.pitch.lock_t[i] <= 0.0 && by.using(.Gate) {
+        // In its last second it strains at the chains.
+        if by.using(.Gate) {
             let strain = std.f32.smoothstep(1.0, 0.7, by.own_t)
             p.shift(0.0, -strain * (if g.calm { 14.0 } else { 14.0 + 7.0 * std.f32.sin(g.time * 40.0) }))
         }
@@ -650,6 +651,9 @@ fn Game.draw_gates(g: Game, mut p: Pen, near: bool) {
         p.restore()
     }
 }
+
+/// How long the word stands over a goal whose gate has shut the ball in.
+const LOCK_WORD: f32 = 1.5
 
 /// The word over a player whom a power has just struck: inside the picture, clear of the ball and
 /// below the score.
@@ -661,11 +665,13 @@ fn Game.draw_struck(g: Game, mut p: Pen) {
         let who = g.m.players[i]
         g.word_at(mut p, struck_word(rig.by), who.x, who.head_y() - who.head_r() - 26.0, rig.struck, 1.0 - std.f32.smoothstep(0.7, 0.9, rig.struck), bright_colour(rig.by))
     }
-    // Behind the gate the ball has only one way to go.
+    // The ball is behind the gate and the goal has nobody to defend it.
     for i in 0..2 {
         let held = g.m.pitch.lock_t[i]
-        if held <= 0.0 { continue }
-        g.word_at(mut p, "BALL LOCKED IN!", if i == 0 { GATE_AT * 0.5 } else { VIEW_W - GATE_AT * 0.5 }, GROUND - 400.0, held, 1.0, bright_colour(.Gate))
+        // The player who is kept out may still carry the same word.
+        let said = g.rigs[i].by == Power.Gate && g.rigs[i].struck < 0.9
+        if held <= 0.0 || held >= LOCK_WORD || said { continue }
+        g.word_at(mut p, "LOCKED OUT!", if i == 0 { GATE_AT * 0.5 } else { VIEW_W - GATE_AT * 0.5 }, GROUND - 400.0, held, 1.0 - std.f32.smoothstep(LOCK_WORD - 0.3, LOCK_WORD, held), bright_colour(.Gate))
     }
 }
 

@@ -219,6 +219,7 @@ fn series_bits(k: Power, side: u64, n: u32) -> u32 {
         .Cannon => if n >= 20 && n < 24 { BTN_KICK } else { 0 },
         .Blink => if n >= 40 && n < 44 { BTN_KICK } else { 0 },
         .Stomp => if n >= 10 && n < 40 { BTN_JUMP } else { 0 },
+        .Gate => if n >= 64 && n < 68 { BTN_KICK } else { 0 },
         _ => 0,
     }
 }
@@ -234,7 +235,7 @@ fn series_times(k: Power) -> (f32, f32) {
         .Kaboom => (0.12, 0.5),
         .HotBall => (0.1, 0.25),
         .Viking => (0.2, 0.7),
-        .Gate => (0.12, 1.5),
+        .Gate => (0.32, 0.72),
         .Dance => (0.15, 1.4),
         _ => (0.2, 1.5),
     }
@@ -253,7 +254,8 @@ fn series_play(n: u32, side: u64, m: u32, t: f32, calm: bool) -> Game {
     g.m.players[side] = Player { x: MIDDLE - face * 170.0, face, ..Player.new(MIDDLE, face, EVEN) }
     g.m.players[other].x = MIDDLE + face * 150.0
     g.m.ball = Ball.new(MIDDLE - face * 480.0, GROUND - BALL_R)
-    if k == Power.Cannon { g.m.ball = Ball.new(MIDDLE - face * 90.0, GROUND - BALL_R) }
+    if k == Power.Gate { g.m.players[other].x = MIDDLE + face * 500.0 }
+    if k == Power.Cannon || k == Power.Gate { g.m.ball = Ball.new(MIDDLE - face * 90.0, GROUND - BALL_R) }
     if k == Power.Blink { g.m.ball = Ball.new(MIDDLE + face * 60.0, 300.0) }
     own_settle(mut g)
     if m == 0 { return g }

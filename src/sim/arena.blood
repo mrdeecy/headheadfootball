@@ -37,8 +37,8 @@ pub struct Pitch {
     pub goal_h: [f32; 2]
     /// A shield covers this goal.
     pub shut: [bool; 2]
-    /// How far the gate in front of each goal has come down, from 0 for none to 1. It keeps only the
-    /// player who defends that goal out.
+    /// How far the gate in front of each goal has come down, from 0 for none to 1. It keeps the
+    /// player who defends that goal out, and both players while the ball is behind it.
     pub gate: [f32; 2]
     /// Seconds since the gate in front of each goal shut the ball in, or 0 while it has not.
     pub lock_t: [f32; 2]

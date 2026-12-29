@@ -1368,6 +1368,22 @@ pub fn Fx.own_event(mut f: Fx, e: Event, stage: u32) {
             f.dust(e.x, GROUND, 12, 1.0, 0xFFF0D0)
             f.jolt(0.65)
         }
+        .Slam => {
+            for _ in 0..16 {
+                let off = f.roll(-1.0, 1.0)
+                let m = Mote {
+                    kind: .Clod, x: e.x + off * 90.0, y: GROUND - 6.0, vx: off * 260.0, vy: -f.roll(240.0, 560.0),
+                    span: f.roll(0.45, 0.8), size: f.roll(6.0, 13.0), spin: f.roll(-9.0, 9.0), rgb: clod_of(stage), ..NO_MOTE
+                }
+                f.toss(m)
+            }
+            f.dust(e.x - 50.0, GROUND, 8, 1.0, 0xFFF0D0)
+            f.dust(e.x + 50.0, GROUND, 8, 1.0, 0xFFF0D0)
+            f.sparks(e.x, GROUND - 14.0, 16, 0.9, 0xFFD23E)
+            f.ring(e.x, GROUND - 20.0, 150.0, 0xF2A5FF)
+            f.rattle[std.num.min(e.who, 1).to_u64()] = 0.8
+            f.jolt(0.75)
+        }
         .Burn => {
             f.sparks(e.x, e.y, 14, 0.5, FLAME)
             f.dust(e.x, e.y + 16.0, 9, 0.6, STEAM_WHITE)

@@ -501,7 +501,7 @@ test "the war cry sends the rival running, without a kick, and a touch scares th
     }
 }
 
-test "the gate keeps the rival out of their own end and lets the king through" {
+test "the gate keeps both players out while it is down, running or jumping, from either side" {
     for who in 0..2 {
         let w = who.to_u32()
         let foe = 1 - w
@@ -514,14 +514,114 @@ test "the gate keeps the rival out of their own end and lets the king through" {
             press(mut m, foe, (if foe == 0 { BTN_LEFT } else { BTN_RIGHT }) | (if n % 90 < 40 { BTN_JUMP } else { 0 }), 1, true)
             assert (m.players[1 - who].x - line) * way(w) < 1.0
         }
-        // The owner goes through.
+        // The owner runs and jumps at it too, with no ball behind it, and does not get through.
+        let owner = granted(.Gate, w)
+        owner.players[1 - who].x = MIDDLE - way(w) * 400.0
+        owner.players[who].x = line - way(w) * 40.0
+        for n in 0..300 {
+            press(mut owner, w, ahead(w) | (if n % 90 < 40 { BTN_JUMP } else { 0 }), 1, true)
+            assert !owner.pitch.locked()
+            // Until it has landed they may still be under it.
+            assert owner.pitch.gate[end_for(w)] < 1.0 || (owner.players[who].x - line) * way(w) < 1.0
+            if n > 30 { assert owner.pitch.gate[end_for(w)] == 1.0 }
+        }
+        // One who stands in front of the goal as it falls is slid out, not thrown across the pitch.
+        let inside = granted(.Gate, w)
+        inside.players[1 - who].x = MIDDLE - way(w) * 400.0
+        inside.players[who].x = line + way(w) * 230.0
+        for _ in 0..60 {
+            let x = inside.players[who].x
+            press(mut inside, w, ahead(w), 1, true)
+            assert (inside.players[who].x - x).abs() < 20.0
+        }
+        assert (inside.players[who].x - line) * way(w) < 1.0
+        // Once it has lifted, both may go there again.
+        press(mut owner, w, 0, 200, true)
+        assert owner.pitch.gate[end_for(w)] == 0.0
+        press(mut owner, w, ahead(w), 60, true)
+        assert (owner.players[who].x - line) * way(w) > 50.0
         m.players[1 - who].x = MIDDLE - way(w) * 200.0
-        m.players[who].x = line - way(w) * 40.0
-        press(mut m, w, ahead(w), 60, true)
-        assert (m.players[who].x - line) * way(w) > 50.0
+        m.players[who].x = MIDDLE - way(w) * 500.0
         press(mut m, w, 0, 480, true)
         press(mut m, foe, if foe == 0 { BTN_LEFT } else { BTN_RIGHT }, 240, true)
         assert (m.players[1 - who].x - line) * way(w) > 100.0
+    }
+}
+
+test "the gate lands once and throws the rival away from their goal, no longer than a power may" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Gate, w)
+        let from = m.players[1 - who].x
+        let lands: u32 = 0
+        let thrown = false
+        let held: f32 = 0.0
+        for n in 0..540 {
+            m.events.clear()
+            press(mut m, w, 0, 1, true)
+            lands += count(m.events, .Slam)
+            let foe = m.players[1 - who]
+            assert lands > 0 || !foe.helpless()
+            thrown = thrown || foe.flung
+            if foe.helpless() { held += STEP }
+        }
+        assert lands == 1 && thrown && held > SLAM_SIT && held < LOST_RUN
+        assert (m.players[1 - who].x - from) * way(w) < -60.0
+    }
+}
+
+test "the slam spares a rival who was held just before, and the gate still locks them out" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        for k in 0..2 {
+            let m = granted(.Gate, w)
+            m.players[1 - who].x = if w == 0 { VIEW_W - 200.0 } else { 200.0 }
+            if k == 0 { m.players[1 - who].safe_t = 1.0 } else { m.players[1 - who].freeze() }
+            for _ in 0..60 {
+                press(mut m, w, 0, 1, true)
+                assert !m.players[1 - who].flung && m.players[1 - who].down_t <= 0.0
+            }
+            assert from_end(m.players[1 - who].x, w) > GATE_HOLD - 1.0
+        }
+    }
+}
+
+test "the slam does not move the ball, in front of the gate or behind it" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        for near in [250.0f32, 700.0] {
+            let m = granted(.Gate, w)
+            m.players[who].x = MIDDLE - way(w) * 600.0
+            m.ball = Ball.new(if w == 0 { VIEW_W - near } else { near }, GROUND - BALL_R)
+            press(mut m, w, 0, 26, false)
+            assert count(m.events, .Slam) == 1
+            assert (from_end(m.ball.x, w) - near).abs() < 0.5 && m.ball.y > GROUND - BALL_R - 0.5 && m.ball.speed() < 1.0
+        }
+    }
+}
+
+test "the gate's owner kicks harder while it is down, and as ever once it lifts" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Gate, w)
+        press(mut m, w, 0, 40, true)
+        assert m.players[who].might() == ROYAL_FORCE && m.players[1 - who].might() == 1.0
+        let speed = [0.0f32, 0.0]
+        for k in 0..2 {
+            m.players[who].x = MIDDLE - way(w) * 100.0
+            m.players[who].vx = 0.0
+            m.players[1 - who].x = MIDDLE + way(w) * 390.0
+            m.ball = Ball.new(m.players[who].x + way(w) * 70.0, GROUND - BALL_R)
+            m.events.clear()
+            press(mut m, w, BTN_KICK, 1, false)
+            for _ in 0..30 {
+                press(mut m, w, 0, 1, false)
+                speed[k] = std.f32.max(speed[k], m.ball.speed())
+            }
+            assert count(m.events, .Kick) == 1
+            press(mut m, w, 0, (own_seconds(.Gate) / STEP).to_u32(), true)
+        }
+        assert speed[0] > speed[1] * (ROYAL_FORCE - 0.03) && m.players[who].might() == 1.0
     }
 }
 
@@ -538,119 +638,221 @@ fn behind_gate(who: u32, near: f32, y: f32, to: f32, down: f32) -> Match {
     m
 }
 
-/// Plays until the goal and returns how long it took. The ball must not get out on the way.
-fn rolls_in(mut m: Match, who: u32, bits: u32, foe_bits: u32) -> f32 {
+/// The goal that player `who` attacks.
+fn end_for(who: u32) -> u64 { if who == 0 { 1 } else { 0 } }
+
+/// How far the ball, or a player, is from the wall behind the goal that `who` attacks.
+fn from_end(x: f32, who: u32) -> f32 { if who == 0 { VIEW_W - x } else { x } }
+
+/// Plays until a goal or until the gate lifts, and returns whether it was a goal. Until then the ball
+/// must not get out, and nobody may touch it however hard both of them try.
+fn shut_in(mut m: Match, who: u32, bits: u32, foe_bits: u32) -> bool {
+    let side = end_for(who)
     let steps: u32 = 0
     let shut = false
-    let side: u64 = if who == 0 { 1 } else { 0 }
-    while m.phase == Phase.Play && steps < 360 {
+    while m.phase == Phase.Play && steps < 600 {
         m.powers.next_in = 99.0
+        m.events.clear()
         m.step(if who == 0 { bits } else { foe_bits }, if who == 0 { foe_bits } else { bits })
-        let near = if who == 0 { VIEW_W - m.ball.x } else { m.ball.x }
         if m.pitch.lock_t[side] > 0.0 {
             shut = true
             assert m.pitch.gate[side] > 0.5 && !m.pitch.shut[side]
+            assert from_end(m.ball.x, who) <= GATE_AT
+            if m.pitch.lock_t[side] > STEP * 1.5 {
+                assert count(m.events, .Kick) == 0 && count(m.events, .Header) == 0 && count(m.events, .Body) == 0
+            }
+        } else if shut && m.phase == Phase.Play {
+            assert !m.players[who.to_u64()].using(.Gate)
+            return false
         }
-        assert !shut || near <= GATE_AT
         steps += 1
     }
     assert shut && m.phase == Phase.Goal && m.scorer == who
-    steps.to_f32() * STEP
+    true
 }
 
-const LOCK_MOST: f32 = 1.2
-
-fn any_flight(who: u32) {
+/// Every third of the flights, as all of them are too many for one test.
+fn any_flight(who: u32, part: u32) {
     let ready = behind_gate(who, 300.0, 100.0, 0.0, 0.0)
-    let longest: f32 = 0.0
     let n: u32 = 0
+    let tried: u32 = 0
+    let goals: u32 = 0
     for near in [40.0f32, 100.0, 160.0, 230.0, 300.0, 343.0] {
         for y in [40.0f32, 250.0, 440.0, 600.0, 735.0] {
             if near < GOAL_DEPTH && y > 430.0 { continue }
             for to in [-1500.0f32, -500.0, 0.0, 700.0, 1800.0] {
+                n += 1
+                if n % 3 != part { continue }
+                tried += 1
                 let m = ready
                 m.ball = Ball.new(if who == 0 { VIEW_W - near } else { near }, y)
                 m.ball.vx = way(who) * to
                 m.ball.vy = match n % 4 { 0 => -1000.0, 1 => 0.0, 2 => 900.0, _ => -400.0 }
-                n += 1
-                longest = std.f32.max(longest, rolls_in(mut m, who, 0, 0))
+                if shut_in(mut m, who, ahead(who) | BTN_KICK, ahead(who) | BTN_KICK) { goals += 1 }
             }
         }
     }
-    assert longest < LOCK_MOST
+    // The flight decides: some go in and some do not.
+    assert goals > tried / 5 && goals < tried * 9 / 10
 }
 
-test "a ball behind the gate never gets out and always goes in: the right goal" { any_flight(0) }
+test "a ball behind the gate stays in and nobody touches it, and only some go in: the right goal, part 1" { any_flight(0, 0) }
 
-test "a ball behind the gate never gets out and always goes in: the left goal" { any_flight(1) }
+test "a ball behind the gate stays in and nobody touches it, and only some go in: the right goal, part 2" { any_flight(0, 1) }
 
-test "a ball behind the gate goes in past players, with a big ball, a tall goal and a shield" {
+test "a ball behind the gate stays in and nobody touches it, and only some go in: the right goal, part 3" { any_flight(0, 2) }
+
+test "a ball behind the gate stays in and nobody touches it, and only some go in: the left goal, part 1" { any_flight(1, 0) }
+
+test "a ball behind the gate stays in and nobody touches it, and only some go in: the left goal, part 2" { any_flight(1, 1) }
+
+test "a ball behind the gate stays in and nobody touches it, and only some go in: the left goal, part 3" { any_flight(1, 2) }
+
+test "behind the gate a hard shot scores, and a soft one or one off the roof stops in front of the goal" {
     for who in 0..2 {
         let w = who.to_u32()
-        let side: u64 = if w == 0 { 1 } else { 0 }
-        let foe_home: u32 = if w == 0 { BTN_RIGHT } else { BTN_LEFT }
-        for near in [150.0f32, 250.0, 330.0] {
-            for y in [100.0f32, 450.0, 735.0] {
-                for way_in in 0..5 {
-                    let m = behind_gate(w, near, y, 300.0, 0.0)
-                    // The king stands in front of the goal, or kicks and runs.
-                    if way_in == 0 { m.players[who].x = if w == 0 { VIEW_W - 170.0 } else { 170.0 } }
-                    if way_in == 1 { m.powers.giant_t = 5.0; m.ball.r = GIANT_R }
-                    if way_in == 2 { m.powers.big_t[side] = 5.0; m.pitch.goal_h[side] = BIG_GOAL_H }
-                    if way_in == 3 { m.powers.shield_t[side] = 5.0; m.pitch.shut[side] = true }
-                    if way_in == 4 { m.players[who].x = m.ball.x - way(w) * 60.0 }
-                    let took = rolls_in(mut m, w, if way_in == 4 { BTN_KICK | ahead(w) } else { 0 }, foe_home | BTN_KICK)
-                    assert took < LOCK_MOST
-                }
+        for to in [700.0f32, 1200.0, 1800.0] {
+            let hard = behind_gate(w, 330.0, 600.0, to, 0.0)
+            assert shut_in(mut hard, w, 0, 0)
+        }
+        for to in [0.0f32, 40.0, 80.0] {
+            let soft = behind_gate(w, 300.0, GROUND - BALL_R, to, 0.0)
+            assert !shut_in(mut soft, w, 0, 0)
+            assert from_end(soft.ball.x, w) > GOAL_DEPTH && from_end(soft.ball.x, w) < GATE_AT
+        }
+        let roof = behind_gate(w, 80.0, 400.0, 0.0, 0.0)
+        assert !shut_in(mut roof, w, 0, 0) && from_end(roof.ball.x, w) > GOAL_DEPTH
+    }
+}
+
+test "the harder a ball hits the inside of the gate, the harder it comes back" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        for out in [100.0f32, 400.0, 1000.0] {
+            let m = behind_gate(w, 300.0, 300.0, -out, 0.0)
+            let back: f32 = 0.0
+            for _ in 0..30 {
+                m.step(0, 0)
+                back = std.f32.max(back, m.ball.vx * way(w))
+            }
+            assert back > 0.5 * out && back < 0.65 * out
+        }
+        // One that lies still against it is not pushed.
+        let still = behind_gate(w, 300.0, GROUND - BALL_R, 0.0, 0.0)
+        let x = still.ball.x
+        for _ in 0..120 { still.step(0, 0) }
+        assert (still.ball.x - x).abs() < 1.0
+    }
+}
+
+test "the gate locks both players out while the ball is behind it, and breaks a shield" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let side = end_for(w)
+        let m = behind_gate(w, 250.0, GROUND - BALL_R, 0.0, 0.0)
+        // The king stands inside when it locks.
+        m.players[who].x = if w == 0 { VIEW_W - 170.0 } else { 170.0 }
+        m.powers.shield_t[side] = 5.0
+        m.pitch.shut[side] = true
+        for n in 0..150 {
+            m.powers.next_in = 99.0
+            let on = ahead(w) | BTN_KICK | (if n % 60 < 20 { BTN_JUMP } else { 0 })
+            m.step(on, on)
+            assert m.pitch.locked() && !m.pitch.shut[side]
+            if n > 40 {
+                for p in m.players { assert from_end(p.x, w) > GATE_HOLD - 1.0 }
             }
         }
+        assert (from_end(m.ball.x, w) - 250.0).abs() < 1.0
     }
 }
 
-test "a ball kicked at the gate from the field goes in and not back out" {
+test "the gate lifts on time with a ball behind it, and the rival can clear it again" {
     for who in 0..2 {
         let w = who.to_u32()
-        for y in [200.0f32, 420.0, 600.0, 735.0] {
-            let m = behind_gate(w, 460.0, y, 900.0, -150.0)
-            m.players[1 - who].x = MIDDLE
-            assert rolls_in(mut m, w, 0, 0) < LOCK_MOST + 0.25
-        }
-    }
-}
-
-test "a gate that lands on a ball shuts it in, and stays down when its time is up" {
-    for who in 0..2 {
-        let w = who.to_u32()
-        let side: u64 = if w == 0 { 1 } else { 0 }
-        let m = offered(.Star, 0.0, 0.0)
-        m.powers.own = [.Gate, .Gate]
-        m.ball.x = if w == 0 { VIEW_W - 250.0 } else { 250.0 }
-        m.ball.y = 700.0
-        m.take(w, false)
-        assert rolls_in(mut m, w, 0, 0) < LOCK_MOST + GATE_FALL
-        let late = behind_gate(w, 300.0, 100.0, 0.0, -800.0)
-        late.players[who].own_t = 0.1
-        assert rolls_in(mut late, w, 0, 0) < LOCK_MOST
-        // Without a ball behind it, it goes up again.
+        let side = end_for(w)
+        let foe = 1 - w
+        let home: u32 = if foe == 0 { BTN_LEFT } else { BTN_RIGHT }
+        let m = behind_gate(w, 250.0, GROUND - BALL_R, 0.0, 0.0)
+        m.players[who].x = MIDDLE - way(w) * 500.0
+        let left = m.players[who].own_t
+        press(mut m, foe, 0, (left / STEP).to_u32() - 3, false)
+        assert m.pitch.locked() && m.pitch.gate[side] == 1.0
+        press(mut m, foe, 0, 6, false)
+        assert !m.pitch.locked() && m.pitch.gate[side] < 1.0
+        press(mut m, foe, 0, (GATE_FALL / STEP).to_u32() + 2, false)
+        assert m.pitch.gate[side] == 0.0 && m.phase == Phase.Play
+        press(mut m, foe, home, 120, false)
+        assert from_end(m.players[1 - who].x, w) < GATE_AT
+        // The ball is in play for them too.
+        assert m.ball.by == foe
+        // The same without a ball behind it.
         let none = granted(.Gate, w)
         press(mut none, w, 0, (own_seconds(.Gate) / STEP).to_u32() + 60, true)
         assert none.pitch.gate[side] == 0.0 && !none.pitch.locked()
     }
 }
 
-test "the final whistle waits for a ball behind the gate" {
+test "once the gate lifts the computer player goes over the ball and does not push it in" {
     for who in 0..2 {
         let w = who.to_u32()
-        for level in [false, true] {
-            let m = behind_gate(w, 300.0, 100.0, 0.0, 0.0)
-            m.clock = 0.05
-            if level { m.score[1 - who] = 1 }
-            let took = rolls_in(mut m, w, 0, 0)
-            assert took > 0.05 && took < LOCK_MOST && m.score[who] == 1
-            for _ in 0..(GOAL_SECONDS / STEP).to_u32() + 5 { m.step(0, 0) }
-            // A win ends the match there, and a draw goes on to golden goal.
-            if level { assert m.golden && m.phase == Phase.Ready } else { assert m.phase == Phase.Over && m.leader() == w }
+        for near in [230.0f32, 265.0, 300.0] {
+            for level in [Level.Easy, Level.Normal, Level.Hard] {
+                let m = behind_gate(w, near, GROUND - BALL_R, 0.0, 0.0)
+                m.players[who].x = MIDDLE - way(w) * 600.0
+                let foe = Brain.new(level, 7)
+                while m.pitch.locked() || m.pitch.gate[end_for(w)] > 0.0 {
+                    m.powers.next_in = 99.0
+                    let bits = foe.think(m, 1 - w)
+                    m.step(if w == 0 { 0 } else { bits }, if w == 0 { bits } else { 0 })
+                }
+                for _ in 0..180 {
+                    m.powers.next_in = 99.0
+                    let bits = foe.think(m, 1 - w)
+                    m.step(if w == 0 { 0 } else { bits }, if w == 0 { bits } else { 0 })
+                    assert m.phase == Phase.Play
+                }
+            }
         }
+    }
+}
+
+test "a gate that lands on a ball shuts it in" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = offered(.Star, 0.0, 0.0)
+        m.powers.own = [.Gate, .Gate]
+        m.ball.x = if w == 0 { VIEW_W - 335.0 } else { 335.0 }
+        m.ball.y = 700.0
+        m.players[0].x = 600.0
+        m.players[1].x = 1000.0
+        m.take(w, false)
+        assert !shut_in(mut m, w, 0, 0)
+    }
+}
+
+test "no power moves a ball behind the gate" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        for k in [Power.Magnet, Power.Kaboom, Power.Stomp] {
+            let m = behind_gate(w, 250.0, GROUND - BALL_R, 0.0, 0.0)
+            press(mut m, w, 0, 2, false)
+            m.powers.own[1 - who] = k
+            m.begin_own(1 - w)
+            press(mut m, 1 - w, 0, 120, false)
+            assert m.pitch.locked() && (from_end(m.ball.x, w) - 250.0).abs() < 1.0 && m.ball.y > GROUND - BALL_R - 1.0
+        }
+    }
+}
+
+test "the final whistle does not wait for a ball behind the gate" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = behind_gate(w, 250.0, GROUND - BALL_R, 0.0, 0.0)
+        m.score[who] = 1
+        m.clock = 0.05
+        for _ in 0..10 { m.step(0, 0) }
+        assert m.phase == Phase.Over && m.score[who] == 1 && !m.pitch.locked()
     }
 }
 

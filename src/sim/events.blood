@@ -52,6 +52,8 @@ pub enum Happen {
     Clang
     /// The ball meets the body of `who`.
     Body
+    /// A gate lands in front of the goal of side `who`.
+    Slam
 }
 
 @repr(C)

@@ -28,6 +28,8 @@ pub struct Brain {
     pub keen: bool
     /// How high a flyer wants its feet.
     pub height: f32
+    /// Seconds for which it still minds a ball left in front of its goal by a gate that has lifted.
+    pub left_t: f32
     /// It saw the rival's last wave coming and will jump over it.
     pub wary: bool
 }
@@ -59,7 +61,7 @@ fn skill(level: Level) -> Skill {
 }
 
 pub fn Brain.new(level: Level, seed: u64) -> Brain {
-    Brain { level, rng: seed, wait: 0.0, target: MIDDLE, jump: false, kick_in: -1.0, kick_rest: 0.0, seen: 0, keen: false, height: GROUND, wary: false }
+    Brain { level, rng: seed, wait: 0.0, target: MIDDLE, jump: false, kick_in: -1.0, kick_rest: 0.0, seen: 0, keen: false, height: GROUND, left_t: 0.0, wary: false }
 }
 
 /// Where the ball will be after `t` seconds if nobody touches it.
@@ -87,6 +89,8 @@ pub fn foresee(b: Ball, t: f32) -> (f32, f32) {
     }
     (x, y)
 }
+
+const LEFT_SECONDS: f32 = 1.5
 
 /// The buttons to hold for the next step.
 pub fn Brain.think(mut ai: Brain, m: Match, who: u32) -> u32 {
@@ -118,10 +122,22 @@ pub fn Brain.think(mut ai: Brain, m: Match, who: u32) -> u32 {
         // A short press at a time keeps a flyer at one height.
         ai.jump = ai.height < GROUND - 60.0 && me.y + me.vy * 0.06 > ai.height
     }
+    // A gate has just lifted off a ball: over it first, and clear it from the goal's side. Running at
+    // it would push it in.
+    let own = who.to_u64()
+    ai.left_t = if m.pitch.gate[own] > 0.0 { LEFT_SECONDS } else { ai.left_t - STEP }
+    let past = (me.x - m.ball.x) * me.face
+    let over_it = ai.left_t > 0.0 && m.pitch.lock_t[own] <= 0.0 && past > -20.0 && past < 175.0 && m.ball.y > GROUND - 130.0
+    if over_it {
+        ai.target = m.ball.x - me.face * 120.0
+        ai.jump = true
+        bits = bits & ~BTN_KICK
+    }
     if ai.jump { bits = bits | BTN_JUMP }
-    // No use running at a gate.
+    // No use running at a gate, one's own or the other's.
     let keep = GATE_HOLD * m.pitch.gate[who.to_u64()]
-    let goal_to = if me.face > 0.0 { std.f32.max(ai.target, keep) } else { std.f32.min(ai.target, VIEW_W - keep) }
+    let stop = GATE_HOLD * m.pitch.gate[(1 - who).to_u64()]
+    let goal_to = if me.face > 0.0 { std.f32.clamp(ai.target, keep, VIEW_W - stop) } else { std.f32.clamp(ai.target, stop, VIEW_W - keep) }
     let off = goal_to - me.x
     // Brakes a little early instead of running past.
     let slack = 12.0 + me.vx.abs() * 0.03
