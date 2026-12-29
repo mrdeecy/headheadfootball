@@ -442,7 +442,6 @@ pub fn draw_timers(mut p: Pen, m: Match) {
             x -= s * 62.0
         }
         let me = m.players[i]
-        // A blast is over before its timer could be read.
-        if me.own_t > 0.0 && me.own != Power.Kaboom { draw_timer(mut p, x, 130.0, me.own, me.own_t / own_seconds(me.own)) }
+        if me.own_t > 0.0 { draw_timer(mut p, x, 130.0, me.own, me.own_t / own_seconds(me.own)) }
     }
 }

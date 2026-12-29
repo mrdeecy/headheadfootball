@@ -182,6 +182,11 @@ fn Brain.play_own(mut ai: Brain, k: Skill, luck: f32, ball: Ball, me: Player, fo
             ai.kick_rest = 0.6
         }
     }
+    // The wool is pulled as soon as there is somebody to pull over.
+    if me.using(.Tangle) && me.own_n > 0 && foe.tangled_t > 0.0 && foe.ready() && ai.kick_in < 0.0 && ai.kick_rest <= 0.0 && luck < k.kick + 0.4 {
+        ai.kick_in = 0.0
+        ai.kick_rest = 0.3
+    }
     if me.using(.Stomp) && me.grounded && foe.grounded && foe.holdable() && luck < k.jump {
         if (foe.x - me.x).abs() < STOMP_REACH * 0.9 && !me.can_reach(ball) { ai.jump = true }
     }

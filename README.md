@@ -43,18 +43,18 @@ Each player's own power:
 
 | Player | Power | What it does | Lasts |
 |---|---|---|---|
-| Rusty | Full Steam | Runs much faster and flips the rival over him | 8 s |
-| Nana Boo | Yarn Tangle | Wool trips the rival, who is then slow and cannot jump. Pressing left and right in turn works it loose | 5 s |
-| Brine | Cannonball | Two far harder shots that carry off a rival they hit | Two shots, within 9 s |
-| Zuzu | Blink | Kick while the ball is out of reach to appear behind it, with the rival left on the wrong side | Twice, within 5 s |
-| Dr Fizz | Mix-Up | Makes the rival dizzy and swaps their left and right | 5 s |
-| Mo Hawk | Sky Stomp | Shakes the ground, and every landing sends a wave that floors the rival | 6 s |
-| Mr Clunk | Magnet | Pulls the ball to his feet, and the rival's boots off theirs, so they hardly kick | 5.5 s |
-| Queen Kaboom | Kaboom | Blasts the rival sky high and the ball upfield | At once |
-| Chef Bisque | Hot Ball | The ball burns a rival who comes near it | 4 s |
-| Cosmo | Moon Flight | Hold jump to fly, while the rival floats helplessly | 5.5 s |
-| DJ Loop | Dance Loop | The rival has to dance out of their goal, and DJ Loop runs faster and kicks harder | 5 beats, about 3 s |
-| Helga | Viking Size | Grows so big that the rival runs away, and kicks harder | 6 s |
+| Rusty | Full Steam | Runs much faster and flips a rival who is in the way. **Express shot:** a kick at full run is harder and leaves steam | 8 s |
+| Nana Boo | Yarn Tangle | Wool trips the rival, who is then slow and cannot jump. Pressing left and right in turn works it loose. **Thread yank:** once the rival is up again, kick to pull the wool tight and yank them off their feet, away from their goal (once) | 5 s |
+| Brine | Cannonball | Two far harder shots that carry off a rival they hit, with a trail of black smoke | Two shots, within 9 s |
+| Zuzu | Blink | Kick while the ball is out of reach to appear behind it, with the rival left on the wrong side. **Double image:** the first kick within a second of that is a little harder and leaves pink after-images | Twice, within 5 s |
+| Dr Fizz | Mix-Up | Makes the rival dizzy and swaps their left and right. **Fizz shot:** kicks are harder, and the ball wobbles up and down in a stream of bubbles | 5 s |
+| Mo Hawk | Sky Stomp | Shakes the ground, and every landing sends a wave that floors the rival. **Sky volley:** kicks in the air are harder and flatter, with a pink bolt behind them | 6 s |
+| Mr Clunk | Magnet | Pulls the ball to his feet, and the rival's boots off theirs, so they hardly kick. **Reverse polarity:** a kick shoves away a rival who stands close | 5.5 s |
+| Queen Kaboom | Kaboom | Blasts the rival sky high and the ball upfield. **Thunder shot:** the next kick is charged, much harder and flatter, with lightning behind it | At once, the charged kick for 4 s |
+| Chef Bisque | Hot Ball | The ball burns a rival who comes near it. **Flambé shot:** kicks are harder, with a tail of flames, and burning the rival does not slow them | 4 s |
+| Cosmo | Moon Flight | Hold jump to fly, while the rival floats helplessly. **Comet shot:** kicks in the air leave a comet's tail and push back a rival they hit | 5.5 s |
+| DJ Loop | Dance Loop | The rival has to dance out of their goal, and DJ Loop runs faster and kicks harder. **Bass drop:** the fifth beat throws the rival up and away from their goal | 5 beats, about 3 s |
+| Helga | Viking Size | Grows so big that the rival runs away, and kicks harder. **Horn header:** a header going forward flies like a shot | 6 s |
 | King Rumble | Castle Gate | Lands with a thud that throws the rival away, and locks them out of their own goal. Neither player gets through it, only the ball. King Rumble kicks harder while it is down, and the ball leaves a golden trail. A ball that gets behind the gate stays there, out of everybody's reach, and goes in if the shot was good enough | 3 s |
 
 All of these can be switched off before a match.

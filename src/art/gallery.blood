@@ -20,7 +20,7 @@ pub fn draw_gallery(mut p: Pen, sheet: u32, t: f32) {
         7 => draw_stage_sheet(mut p, 3, t),
         8 => draw_stage_sheet(mut p, 4, t),
         40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 => draw_specials_sheet(mut p, sheet, t),
-        s if s >= 100 && s < 160 => draw_specials_sheet(mut p, s, t),
+        s if s >= 100 && s < 168 => draw_specials_sheet(mut p, s, t),
         70 => draw_fans_sheet(mut p, t),
         71 => draw_fans_scene(mut p, t),
         6 => {

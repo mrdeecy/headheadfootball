@@ -24,6 +24,9 @@ pub struct Ball {
     pub by: u32
     /// Seconds left of flying like a cannonball.
     pub shell_t: f32
+    /// Whose signature shot it is, by their power, and the seconds left of that.
+    pub shot: Power
+    pub shot_t: f32
 }
 
 const BALL_GRAVITY: f32 = 1500.0
@@ -34,7 +37,7 @@ const SUBSTEPS: u64 = 3
 const SHOT: f32 = 1330.0
 
 pub fn Ball.new(x: f32, y: f32) -> Ball {
-    Ball { x, y, r: BALL_R, vx: 0.0, vy: 0.0, px: x, py: y, angle: 0.0, spin: 0.0, rest_x: x, rest_y: y, rest_t: 0.0, trapped_t: 0.0, by: 2, shell_t: 0.0 }
+    Ball { x, y, r: BALL_R, vx: 0.0, vy: 0.0, px: x, py: y, angle: 0.0, spin: 0.0, rest_x: x, rest_y: y, rest_t: 0.0, trapped_t: 0.0, by: 2, shell_t: 0.0, shot: .Nothing, shot_t: 0.0 }
 }
 
 pub fn Ball.speed(ball: Ball) -> f32 { std.f32.hypot(ball.vx, ball.vy) }
@@ -67,6 +70,7 @@ pub fn Ball.fly(mut ball: Ball, mut a: Player, mut b: Player, pitch: Pitch, mut 
     let locked = pitch.lock_t[side.to_u64()] > 0.0
     let hot_a = b.using(.HotBall) && a.holdable()
     let hot_b = a.using(.HotBall) && b.holdable()
+    if !locked { ball.y += ball.wobble() }
     for _ in 0..SUBSTEPS {
         let ax = -CURVE * ball.spin * ball.vy
         let ay = BALL_GRAVITY + CURVE * ball.spin * ball.vx
@@ -97,6 +101,7 @@ pub fn Ball.fly(mut ball: Ball, mut a: Player, mut b: Player, pitch: Pitch, mut 
         ball.meet_shield(pitch, mut ev)
         ball.meet_walls(pitch, mut ev)
     }
+    if !locked { ball.repel(mut a, mut b, mut ev) }
     a.cool(b)
     b.cool(a)
 }
@@ -211,6 +216,7 @@ fn Ball.meet(mut ball: Ball, mut p: Player, who: u32, hot: bool, mut ev: Events)
     let body = ball.meet_body(mut p, who, mut ev)
     let side = if head != 0.0 { head } else { body }
     if side != 0.0 && ball.shell_t > 0.0 && ball.by != who { ball.smash(mut p, who, vx, vy, mut ev) }
+    if side != 0.0 && ball.is_shot(.Moon) && ball.by != who { ball.crash(mut p, who, vx, mut ev) }
     side
 }
 
@@ -233,6 +239,8 @@ fn Ball.meet_foot(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) {
     if held(p.last, if p.face > 0.0 { BTN_LEFT } else { BTN_RIGHT }) { loft += 0.26 }
     // A cannonball flies low and flat.
     if p.using(.Cannon) { loft = CANNON_LOFT }
+    // Harder kicks that still go under the bar.
+    if p.using(.MixUp) || p.using(.HotBall) || p.using(.Kaboom) || (p.using(.Stomp) && !p.grounded) { loft *= FLAT }
     // Small legs kick less hard.
     let force = SHOT * p.stats.power * (0.72 + 0.4 * clean) * (1.0 - 0.4 * (1.0 - p.size)) * p.might()
     if p.using(.Moon) && !p.grounded { loft = p.dive(ball, force) }
@@ -274,6 +282,12 @@ fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f3
                 ball.vx = p.face * CANNON_HEAD
                 ball.vy = -60.0
                 ball.load(mut p, who, mut ev)
+            }
+            // Horns send it off like a kick.
+            if p.using(.Viking) && !p.waits && nx * p.face > -0.2 {
+                ball.vx = p.face * std.f32.max(ball.vx * p.face, HORN_SPEED)
+                ball.vy = std.f32.min(ball.vy, -HORN_LIFT)
+                ball.sign(.Viking, who)
             }
         }
     }

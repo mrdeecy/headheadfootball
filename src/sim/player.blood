@@ -88,6 +88,8 @@ pub struct Player {
     /// Seconds since a stomp sent out its wave, or below zero for none, and where it set out.
     pub wave_t: f32
     pub wave_x: f32
+    /// Seconds left in which a kick still has the swing of the last trade of places.
+    pub traded_t: f32
     pub stats: Stats
 }
 
@@ -131,7 +133,7 @@ pub fn Player.new(x: f32, face: f32, stats: Stats) -> Player {
         own: .Nothing, own_t: 0.0, own_n: 0, tangled_t: 0.0, mixed_t: 0.0, burn_t: 0.0,
         dance_t: 0.0, down_t: 0.0, flee_t: 0.0, drift_t: 0.0, bare_t: 0.0, flung: false,
         lost_run: 0.0, lost_sum: 0.0, safe_t: 0.0, land_t: 0.0, away: 1.0, ice_due: false,
-        tied_t: 0.0, wriggle: 0, waits: false, again_t: 0.0, wave_t: -1.0, wave_x: 0.0, stats,
+        tied_t: 0.0, wriggle: 0, waits: false, again_t: 0.0, wave_t: -1.0, wave_x: 0.0, traded_t: 0.0, stats,
     }
 }
 
@@ -284,9 +286,12 @@ pub fn Player.advance(mut p: Player, pressed: u32, who: u32, pitch: Pitch, mut e
         sway = way * SWAY * std.f32.PI / (held * STEP) * std.f32.sin_cos(std.f32.PI * (n % BEAT_STEPS).to_f32() / held).1
         if n % BEAT_STEPS < DANCE_STEPS { sway += (if who == 0 { LEAD_OUT } else { -LEAD_OUT }) / (held * STEP) }
         p.dance_t -= STEP
-        if p.dance_t < STEP * 0.5 {
+        // Nobody in the ice is thrown.
+        if n == (DANCE_BEATS - 1) * BEAT_STEPS && !stiff {
             p.dance_t = 0.0
-            p.safe_t = SAFE_SECONDS
+            p.thrown(p.face * DROP_BACK, DROP_UP, 0.0)
+            ev.add(.Drop, who, p.x, p.y, 1.0)
+            ev.add(.Struck, who, p.x, p.y - HEAD_UP * 0.7, AGAIN)
         }
     }
     if p.tangled_t > 0.0 {

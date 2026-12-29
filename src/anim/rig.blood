@@ -67,6 +67,8 @@ pub struct Rig {
     /// Seconds since a power struck this player, and which.
     pub struck: f32
     pub by: Power
+    /// It was the second blow of the same star.
+    pub again: bool
 }
 
 fn standing() -> [f32; 25] {
@@ -92,7 +94,7 @@ pub fn Rig.new(seed: u32) -> Rig {
     Rig {
         at: standing(), vel: [0.0; 25], stride: 0.0, time: seed.to_f32() * 0.37, mood: .Game, mood_t: 0.0,
         blink: 1.0 + seed.to_f32() * 0.7, jolt: 0.0, last_vx: 0.0, last_vy: 0.0, glee: 0.0, dance: seed, calm: false,
-        turn: 0.0, struck: 99.0, by: .Nothing,
+        turn: 0.0, struck: 99.0, by: .Nothing, again: false,
     }
 }
 

@@ -16,11 +16,21 @@ pub const WRIGGLE: f32 = 0.15
 pub const TANGLE_LEAST: f32 = 3.6
 const TRIP_SECONDS: f32 = 1.2
 
+/// A kick pulls the wool tight, once: the rival is thrown this fast and this high.
+const YANK_BACK: f32 = 330.0
+const YANK_UP: f32 = 620.0
+
+/// What is left of the usual angle of a kick that is meant to fly flat.
+const FLAT: f32 = 0.3
+
+/// How long a kick stays a signature shot, with its own trail and what else comes with it.
+pub const SHOT_SECONDS: f32 = 1.2
+
 pub const CANNON_SHOTS: u32 = 2
 /// The angle at which a cannonball leaves the foot.
 const CANNON_LOFT: f32 = 0.12
 /// How fast a headed cannonball leaves.
-const CANNON_HEAD: f32 = 1500.0
+const CANNON_HEAD: f32 = 900.0
 /// A rival who is hit is carried off this fast and this long, and sits after it.
 const CARRY_SPEED: f32 = 900.0
 pub const CARRY_SECONDS: f32 = 0.4
@@ -42,9 +52,16 @@ const BLINK_BEHIND: f32 = 60.0
 /// The rival is left at least this far behind the ball, and stands a moment.
 const TRADE_BEHIND: f32 = 160.0
 const TRADE_SECONDS: f32 = 0.1
+/// How long after trading places a kick is harder, and how much.
+const TRADED_SECONDS: f32 = 1.0
+const TRADED_FORCE: f32 = 1.10
 
 pub const MIX_SECONDS: f32 = 5.0
 const DIZZY_SECONDS: f32 = 0.6
+/// How much harder the kick is, and how far and how often its ball swings about its usual path.
+const FIZZ_FORCE: f32 = 1.25
+const FIZZ_SWING: f32 = 28.0
+const FIZZ_TURNS: f32 = 4.0
 
 /// How far a stomp is felt, how fast its wave runs, how long it floors, and how often one can come.
 pub const STOMP_REACH: f32 = 900.0
@@ -65,6 +82,9 @@ pub const DANCE_SECONDS: f32 = 3.25
 /// The beat is the winner's own: while the rival dances they run faster and kick harder.
 pub const GROOVE_PACE: f32 = 1.15
 pub const GROOVE_FORCE: f32 = 1.15
+/// The last beat throws the dancer up and away from their goal.
+const DROP_BACK: f32 = 330.0
+const DROP_UP: f32 = 560.0
 /// How far a dancer sways to each side.
 pub const SWAY: f32 = 45.0
 /// And how far each beat leads them out of the goal they should be keeping.
@@ -106,6 +126,10 @@ const MAGNET_PULL: f32 = 3400.0
 const MAGNET_REACH: f32 = 900.0
 /// The player's own ball leaving faster than this is a shot and not a rebound.
 const OWN_SHOT: f32 = 500.0
+/// Kicking turns the magnet round: how near the ball it shoves the rival off, how fast and how high.
+const REPEL_REACH: f32 = 260.0
+const REPEL_PUSH: f32 = 700.0
+const REPEL_HOP: f32 = 260.0
 
 const BURN_REST: f32 = 0.45
 /// How far beyond the hot ball the rival is burned. The picture shows it as a haze.
@@ -115,6 +139,7 @@ const BURN_UP: f32 = 615.0
 const BURN_SLOWS: f32 = 0.6
 /// Seconds by which each burn cools the ball.
 const BURN_COOLS: f32 = 1.0
+const FLAMBE_FORCE: f32 = 1.15
 
 const FLY_UP: f32 = 460.0
 pub const FLY_PACE: f32 = 1.4
@@ -123,8 +148,24 @@ const FLY_TOP: f32 = 400.0
 
 pub const VIKING: f32 = 1.33
 const VIKING_FORCE: f32 = 1.1
+/// How much harder a kick is while charged by the blast, off the ground with spiked boots, and at a
+/// run under full steam, and how fast that run has to be.
+const THUNDER_FORCE: f32 = 1.25
+const VOLLEY_FORCE: f32 = 1.2
+const EXPRESS_FORCE: f32 = 1.15
+const EXPRESS_PACE: f32 = 400.0
+/// The least speed of a header off the horns, and how fast it rises.
+const HORN_SPEED: f32 = 1250.0
+const HORN_LIFT: f32 = 140.0
+/// How fast and how high a comet pushes the rival it hits, and what is left of its own speed.
+const COMET_PUSH: f32 = 700.0
+const COMET_HOP: f32 = 250.0
+const COMET_KEEPS: f32 = 0.55
 /// How much harder a flyer kicks in the air.
 const FLY_FORCE: f32 = 1.3
+
+/// The force of a `Struck` that comes a second time from one star, and gets a word of its own.
+pub const AGAIN: f32 = 0.5
 
 /// Seconds for which a player's own power runs. Those that strike the rival run on the rival.
 pub fn own_seconds(k: Power) -> f32 {
@@ -136,7 +177,8 @@ pub fn own_seconds(k: Power) -> f32 {
         .MixUp => MIX_SECONDS,
         .Stomp => 6.0,
         .Magnet => BARE_SECONDS,
-        .Kaboom => 0.8,
+        // The blast itself, and then the charge it leaves for one kick.
+        .Kaboom => 4.0,
         .HotBall => 4.0,
         .Moon => 5.5,
         .Dance => DANCE_SECONDS,
@@ -156,8 +198,9 @@ fn Match.begin_own(mut m: Match, who: u32) {
     let k = m.powers.own[i]
     m.players[i].own = k
     m.players[i].own_t = own_seconds(k)
-    m.players[i].own_n = match k { .Blink => BLINKS, .Cannon => CANNON_SHOTS, _ => 0 }
+    m.players[i].own_n = match k { .Blink => BLINKS, .Cannon => CANNON_SHOTS, .Tangle | .Kaboom => 1, _ => 0 }
     m.players[i].waits = false
+    m.players[i].traded_t = 0.0
     m.players[r].lost_sum = 0.0
     match k {
         .Tangle => {
@@ -290,10 +333,12 @@ fn Match.end_own(mut m: Match) {
         m.players[i].lost_sum = 0.0
         m.players[i].safe_t = 0.0
         m.players[i].wave_t = -1.0
+        m.players[i].traded_t = 0.0
     }
     m.pitch.gate = [0.0, 0.0]
     m.pitch.lock_t = [0.0, 0.0]
     m.ball.shell_t = 0.0
+    m.ball.shot_t = 0.0
 }
 
 /// Time passes for a player's own power and for what the rival's did to them.
@@ -306,6 +351,7 @@ fn Player.wear_off(mut p: Player) {
     p.drift_t = std.f32.max(p.drift_t - STEP, 0.0)
     p.bare_t = std.f32.max(p.bare_t - STEP, 0.0)
     p.again_t = std.f32.max(p.again_t - STEP, 0.0)
+    p.traded_t = std.f32.max(p.traded_t - STEP, 0.0)
     if p.wave_t >= 0.0 {
         p.wave_t += STEP
         if p.wave_t >= WAVE_EVERY { p.wave_t = -1.0 }
@@ -384,6 +430,7 @@ fn Player.blink(mut p: Player, pressed: u32, ball: Ball, who: u32, mut rival: Pl
     p.kick_t = -1.0
     p.stay_inside(pitch)
     p.spend()
+    p.traded_t = TRADED_SECONDS
     ev.add(.Blink, who, p.x, p.y - HEAD_UP * 0.6, 1.0)
 
     rival.x = if (x - ball.x) * p.face > -TRADE_BEHIND { ball.x - p.face * TRADE_BEHIND } else { x }
@@ -403,6 +450,16 @@ fn Player.blink(mut p: Player, pressed: u32, ball: Ball, who: u32, mut rival: Pl
 pub fn Player.can_reach(p: Player, ball: Ball) -> bool {
     let ahead = (ball.x - p.x) * p.face
     ahead > -12.0 && ahead < 118.0 && p.y - ball.y < 150.0 && p.y - ball.y > -30.0
+}
+
+/// The first kick for which the rival can be thrown pulls the wool tight, and them off their feet
+/// and away from their goal.
+fn Player.yank(mut p: Player, mut rival: Player, who: u32, mut ev: Events) {
+    if !p.using(.Tangle) || p.own_n == 0 || p.kick_t != 0.0 || rival.tangled_t <= 0.0 || !rival.ready() { return }
+    p.own_n = 0
+    rival.thrown(-p.face * YANK_BACK, YANK_UP, 0.0)
+    ev.add(.Yank, 1 - who, rival.x, rival.y - 20.0, 1.0)
+    ev.add(.Struck, 1 - who, rival.x, rival.y - HEAD_UP * 0.7, AGAIN)
 }
 
 /// How far the wave of this player's last stomp has run to each side, or -1 for none.
@@ -484,7 +541,10 @@ fn Ball.drawn_to(mut ball: Ball, p: Player, who: u32) {
 
 /// Somebody touched the ball. A rival's touch ends what was still to come of the last kick.
 fn Ball.touched(mut ball: Ball, who: u32) {
-    if ball.by != who { ball.shell_t = 0.0 }
+    if ball.by != who {
+        ball.shell_t = 0.0
+        ball.shot_t = 0.0
+    }
     ball.by = who
 }
 
@@ -495,22 +555,101 @@ fn Ball.limit(ball: Ball) -> f32 {
 
 /// How much harder than usual this player's kick is.
 fn Player.might(p: Player) -> f32 {
-    let own = if p.using(.Cannon) { CANNON_FORCE } else if p.using(.Viking) { VIKING_FORCE } else if p.using(.Moon) && !p.grounded { FLY_FORCE } else if p.using(.Dance) && !p.waits { GROOVE_FORCE } else if p.using(.Gate) { ROYAL_FORCE } else { 1.0 }
+    let own = if p.using(.Cannon) { CANNON_FORCE } else if p.using(.Viking) { VIKING_FORCE } else if p.using(.Moon) && !p.grounded { FLY_FORCE } else if p.using(.Dance) && !p.waits { GROOVE_FORCE } else if p.using(.Gate) { ROYAL_FORCE } else if p.using(.MixUp) { FIZZ_FORCE } else if p.using(.HotBall) { FLAMBE_FORCE } else { p.extra() }
     if p.bare_t > 0.0 || p.tangled_t > 0.0 { own * BARE_FORCE } else { own }
+}
+
+/// How much harder a kick is that has to be earned: charged, in the air, or at a run.
+fn Player.extra(p: Player) -> f32 {
+    match p.signature() {
+        .Kaboom => THUNDER_FORCE,
+        .Stomp => VOLLEY_FORCE,
+        .Steam => EXPRESS_FORCE,
+        .Blink => TRADED_FORCE,
+        _ => 1.0,
+    }
+}
+
+/// The power whose signature shot a kick by this player is just now.
+fn Player.signature(p: Player) -> Power {
+    // The last trade ends the power, and the kick comes after it.
+    if p.traded_t > 0.0 { return .Blink }
+    if p.own_t <= 0.0 || p.waits { return .Nothing }
+    match p.own {
+        .MixUp | .HotBall | .Tangle | .Cannon | .Kaboom | .Dance | .Magnet => p.own,
+        .Stomp | .Moon => if p.grounded { .Nothing } else { p.own },
+        .Steam => if p.vx * p.face > EXPRESS_PACE { .Steam } else { .Nothing },
+        _ => .Nothing,
+    }
+}
+
+/// Makes the ball a signature shot of player `who`, or an ordinary one again.
+fn Ball.sign(mut ball: Ball, k: Power, who: u32) {
+    ball.by = who
+    ball.shot = k
+    ball.shot_t = if k == Power.Nothing { 0.0 } else { SHOT_SECONDS }
+}
+
+/// The ball is a signature shot of this power, still in flight.
+pub fn Ball.is_shot(ball: Ball, k: Power) -> bool { ball.shot == k && ball.shot_t > 0.0 }
+
+/// How far the fizz moves the ball up or down in this step. It adds up to nothing over the whole
+/// shot and leaves the speed alone, so the shot goes where it would have gone.
+fn Ball.wobble(ball: Ball) -> f32 {
+    if !ball.is_shot(.MixUp) { return 0.0 }
+    fizz_at(ball.shot_t) - fizz_at(ball.shot_t + STEP)
+}
+
+fn fizz_at(left: f32) -> f32 {
+    let u = std.f32.clamp(1.0 - left / SHOT_SECONDS, 0.0, 1.0)
+    -FIZZ_SWING * std.f32.sin(u * FIZZ_TURNS * std.f32.TAU)
 }
 
 /// What a kick just struck does to the ball besides sending it off.
 fn Ball.load(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) {
     ball.shell_t = 0.0
+    ball.sign(p.signature(), who)
     if p.using(.Cannon) {
         ball.shell_t = SHELL_SECONDS
         p.spend()
         ev.add(.Fire, who, ball.x, ball.y, 1.0)
     }
+    if p.using(.Kaboom) { p.spend() }
+    p.traded_t = 0.0
 }
 
-/// The time of a cannonball.
+/// Pushes a player without taking hold of them: they can run and jump against it at once.
+fn Player.shoved(mut p: Player, vx: f32, hop: f32) {
+    p.vx = vx
+    p.vy = std.f32.min(p.vy, -hop)
+    p.grounded = false
+    p.grace = 0.0
+    p.rising = false
+}
+
+/// A kick turns the magnet round for a moment, and shoves off a rival who stands close to the ball.
+fn Ball.repel(ball: Ball, mut a: Player, mut b: Player, mut ev: Events) {
+    // Only in the step in which it was struck.
+    if ball.shot != Power.Magnet || ball.shot_t < SHOT_SECONDS { return }
+    let rival = if ball.by == 0 { b } else { a }
+    let dx = rival.x - ball.x
+    if rival.helpless() || dx.abs() > REPEL_REACH || (rival.y - BODY_UP - ball.y).abs() > REPEL_REACH { return }
+    rival.shoved((if dx < 0.0 { -1.0 } else { 1.0 }) * REPEL_PUSH, REPEL_HOP)
+    ev.add(.Repel, 1 - ball.by, rival.x, rival.y - HEAD_UP * 0.7, 1.0)
+    if ball.by == 0 { b = rival } else { a = rival }
+}
+
+/// A comet pushes the rival it hits before it and goes on, slower.
+fn Ball.crash(mut ball: Ball, mut p: Player, who: u32, vx: f32, mut ev: Events) {
+    if p.helpless() || vx * p.face > -300.0 { return }
+    p.shoved(-p.face * COMET_PUSH, COMET_HOP)
+    ball.vx = vx * COMET_KEEPS
+    ev.add(.Comet, who, ball.x, ball.y, 1.0)
+}
+
+/// The time of a cannonball and of a signature shot.
 fn Ball.carry_on(mut ball: Ball) {
+    ball.shot_t = std.f32.max(ball.shot_t - STEP, 0.0)
     ball.shell_t = std.f32.max(ball.shell_t - STEP, 0.0)
 }
 
@@ -554,7 +693,10 @@ fn Ball.scorch(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) {
     p.thrown((if dx < 0.0 { -1.0 } else { 1.0 }) * 300.0, BURN_UP, 0.0)
     p.burn_t = BURN_REST
     ev.add(.Struck, who, p.x, p.y - HEAD_UP * 0.7, 1.0)
-    ball.vx *= BURN_SLOWS
-    ball.vy *= BURN_SLOWS
+    // The cook's own shot burns its way through.
+    if !ball.is_shot(.HotBall) || ball.by == who {
+        ball.vx *= BURN_SLOWS
+        ball.vy *= BURN_SLOWS
+    }
     ev.add(.Burn, who, p.x, p.y - 20.0, 0.8)
 }

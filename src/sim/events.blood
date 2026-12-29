@@ -41,8 +41,8 @@ pub enum Happen {
     Blink
     Stomp
     Burn
-    /// A player's own power takes hold of the rival, who is `who`; `force` is 1. The word over the
-    /// rival comes from this.
+    /// A player's own power takes hold of the rival, who is `who`; `force` is 1, or `AGAIN` for a
+    /// second blow. The word over the rival comes from this.
     Struck
     /// A beat that the rival, `who`, dances to, and where they land after having been thrown.
     Beat
@@ -54,6 +54,13 @@ pub enum Happen {
     Body
     /// A gate lands in front of the goal of side `who`.
     Slam
+    /// The wool is pulled tight and takes the feet from under `who`. No sound of its own.
+    Yank
+    /// The last beat of a dance throws `who` up. No sound of its own.
+    Drop
+    /// A magnet turned round shoves `who` off, and a comet does. No sounds of their own.
+    Repel
+    Comet
 }
 
 @repr(C)

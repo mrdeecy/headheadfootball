@@ -85,13 +85,15 @@ test "a player who is safe for a moment has an outline" {
 test "every power of a player's own says what it did to the rival" {
     let all = starry()
     for i in 1..14 {
-        assert(struck_word(all[i]) != "")
-        for k in (i + 1)..14 { assert(struck_word(all[i]) != struck_word(all[k])) }
+        assert(struck_word(all[i], false) != "")
+        // A second blow of the yarn or the dance has a word of its own.
+        assert((struck_word(all[i], true) != struck_word(all[i], false)) == (all[i] == Power.Tangle || all[i] == Power.Dance))
+        for k in (i + 1)..14 { assert(struck_word(all[i], false) != struck_word(all[k], false)) }
     }
 }
 
 test "the bursts of the players' powers leave motes behind, and go" {
-    let cues: [Happen; 8] = [.Barge, .Fire, .Smash, .Blink, .Stomp, .Burn, .Beat, .Tumble]
+    let cues: [Happen; 13] = [.Barge, .Fire, .Smash, .Blink, .Stomp, .Burn, .Beat, .Tumble, .Slam, .Yank, .Drop, .Repel, .Comet]
     for what in cues {
         let f = Fx.new(3, false)
         f.own_event(Event { what, who: 0, x: 800.0, y: 600.0, force: 1.0 }, 0)
@@ -102,5 +104,38 @@ test "the bursts of the players' powers leave motes behind, and go" {
         let gone = Pen.new()
         f.draw_motes(mut gone)
         assert(gone.out.len() == 0)
+    }
+}
+
+/// Flies a shot of power `k` across the pitch past `f` and returns what its trail costs.
+fn trail_cost(mut f: Fx, k: Power) -> u64 {
+    let b = Ball.new(300.0, 400.0)
+    b.vx = 1500.0
+    b.sign(k, 0)
+    if k == Power.Nothing { b.shot_t = 0.0 }
+    for _ in 0..70 {
+        b.x += b.vx * STEP
+        f.follow(b)
+        f.advance(STEP, STEP)
+    }
+    let p = Pen.new()
+    f.draw_trail(mut p, b.x, b.y, b.r, b.speed(), b.shot)
+    f.draw_bursts(mut p)
+    p.out.len()
+}
+
+test "every signature shot has a trail richer than an ordinary one, within a budget, and it goes" {
+    let all = starry()
+    for calm in [false, true] {
+        let usual = trail_cost(mut Fx.new(3, calm), .Nothing)
+        for i in 1..13 {
+            let f = Fx.new(3, calm)
+            let cost = trail_cost(mut f, all[i])
+            assert(cost > usual + 60 && cost < 2400)
+            for _ in 0..200 { f.advance(0.02, 0.02) }
+            let gone = Pen.new()
+            f.draw_bursts(mut gone)
+            assert(gone.out.len() == 0)
+        }
     }
 }

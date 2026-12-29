@@ -269,7 +269,9 @@ pub fn Game.levels(g: Game) -> (f32, f32, f32) {
 /// How far the music has stepped back for a dance loop, from 0 to 1, easing in and out.
 fn Game.dancing_on(g: Game) -> f32 {
     let left = std.f32.max(g.m.players[0].dance_t, g.m.players[1].dance_t)
-    std.f32.clamp(std.f32.min(left * 2.0, (DANCE_SECONDS - left) * 5.0), 0.0, 1.0)
+    // The last beat ends the dance, and by then the music is back.
+    let last = DANCE_SECONDS - (DANCE_BEATS - 1).to_f32() * BEAT_STEPS.to_f32() * STEP
+    std.f32.clamp(std.f32.min((left - last) * 2.0, (DANCE_SECONDS - left) * 5.0), 0.0, 1.0)
 }
 
 fn Game.hear(mut g: Game, e: Event) {
@@ -441,6 +443,7 @@ fn Game.feel(mut g: Game, e: Event) {
         .Struck => {
             rig.struck = 0.0
             rig.by = g.m.powers.own[1 - i]
+            rig.again = e.force < 0.75
             if rig.by == Power.Kaboom { g.fx.scorch(e.x) }
         }
         .Take => {
@@ -586,8 +589,7 @@ fn Game.draw_people(g: Game, mut p: Pen) {
         shadow(mut p, std.f32.lerp(who.px, who.x, u) + dx * who.face * who.size, std.f32.lerp(who.py, who.y, u) + dy * who.size, 54.0 * who.size * g.rigs[i].shadow_size(g.calm))
     }
     draw_pickup(mut p, g.m.powers.pickup, g.time, g.calm)
-    let royal = b.by < 2 && g.m.players[b.by.to_u64()].using(.Gate)
-    g.fx.draw_trail(mut p, bx, by, b.r, b.speed(), royal)
+    g.fx.draw_trail(mut p, bx, by, b.r, b.speed(), shot_kind(g.m))
     draw_own_under(mut p, g.m, u, g.time, g.calm)
     g.fx.draw_bursts(mut p)
     g.draw_gates(mut p, false)
@@ -663,7 +665,7 @@ fn Game.draw_struck(g: Game, mut p: Pen) {
         let rig = g.rigs[i]
         if rig.struck >= 0.9 || rig.by == Power.Nothing { continue }
         let who = g.m.players[i]
-        g.word_at(mut p, struck_word(rig.by), who.x, who.head_y() - who.head_r() - 26.0, rig.struck, 1.0 - std.f32.smoothstep(0.7, 0.9, rig.struck), bright_colour(rig.by))
+        g.word_at(mut p, struck_word(rig.by, rig.again), who.x, who.head_y() - who.head_r() - 26.0, rig.struck, 1.0 - std.f32.smoothstep(0.7, 0.9, rig.struck), bright_colour(rig.by))
     }
     // The ball is behind the gate and the goal has nobody to defend it.
     for i in 0..2 {

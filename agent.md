@@ -24,9 +24,9 @@ What there is to play: one player against the computer (three levels), two playe
 | | |
 |---|---|
 | On GitHub (https://github.com/mrdeecy/headheadfootball.git, branch `main`, commit `ab6b025`, pushed on 2026-12-29 at the owner's word) | Phone controls, six pieces of music, the `assets` folder, stands and crowds, five more characters, two more stadiums, dances and fireworks, eight ball designs, bigger phone buttons, the complete white glow, the loading animation, no key note under the main menu, no "P" under pause, the star bubble with thirteen own powers that strike the rival, the three new losing animations, the owner's recordings (goal clip, stadium crowd, groan off the bar, winner's cheer), confetti over the whole pitch, lines that fit the defeat, arrows and Space shown to one player, King Rumble's lockdown that never scores by itself and stops both players, with the royal slam and the royal shot, the HeadHead Cup with four bosses who take turns, names of one size on the scoreboard, fans who support one player with signs and faces, ball sounds from the owner's recording, an icon in the browser tab |
-| Finished, not on GitHub yet | Nothing |
+| Finished, not on GitHub yet | **Signature shots:** the own powers of the other twelve players got better, as King Rumble's did. Each star now gives its owner something to do with the ball, with a trail of its own (section 6). Also a bug fixed: Brine's own header could strike Brine down |
 | **In progress** | Nothing |
-| **Next step** | The owner plays the game on the hosted page. Correct what they do not like. Push only after their word |
+| **Next step** | The owner plays the signature shots on their private page. Correct what they do not like. Push only after their word |
 
 Everything is committed and pushed (`ab6b025`). Commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
 
@@ -53,6 +53,7 @@ These come from the owner. Do not undo any of them, even if it looks like an imp
 | **The key guide at kick-off shows one set when one person plays:** arrows and Space. With two players each sees their own. Only the picture differs: the letters and Enter still work alone. | "When the user is playing as 1 player ... use the arrow keys and spacebar" |
 | Fans belong to a character and show it in many ways (flyer, name on the shirt, banner, signs), and goals show on their faces. | Asked for: "be creative with this" |
 | **King Rumble's gate is a lockdown, not a goal:** the rival cannot defend their goal for a while. A ball that gets behind it stays in, nobody touches it, and it goes in or not by the force of the shot. Never pull it into the goal. King Rumble cannot walk through the gate either. On top of the lock: the **royal slam** as the gate lands and the **royal shot** while it is down. The computer defender stays calm about a ball left in front of its goal. | "The ball should not score on its own" (this replaced an earlier version that rolled it in); then asked for the power to be better, "just like everyone else", and chose these two and "Keep it calm"; and on walking through the locked gate: "remove that" |
+| **Every own power has a signature:** a shot (or a second blow) that is the owner's own, told apart by its trail. The owner chose all twelve: Express shot, Thread yank, Smoke trail, Double image, Fizz shot, Sky volley, Reverse polarity, Thunder shot, Flambé shot, Comet shot, Bass drop, Horn header. No new keys, no new sounds, no longer holds, and no ball steered into a goal. | "Improve the powers of the remaining players just like how the kings improved" |
 | The cup is **THE HEADHEAD CUP**, and its final has four bosses who take turns: King Rumble, Queen Kaboom, Mr Clunk, Nana Boo. | "Not only limited to the queen" |
 | All names on the scoreboard have one size. | King Rumble's was smaller |
 | An own power must weaken the rival, so that a goal becomes possible, and it must be plain to see what hit them. | "It seems to not make any meaning especially for DJ Loop" |
@@ -208,7 +209,7 @@ The rules run 120 steps a second, whatever the screen does. The same seed and th
 |---|---|
 | `src/anim/rig.blood` | 25 joints, each on a spring. Moods Game, Joy, Gloom, Show. Also faces |
 | `src/anim/held.blood` | How a player looks while a rival's power has them: thrown, sitting, running away, weightless, dancing |
-| `src/anim/fx.blood` | Everything that flies or shakes but changes nothing: dust, sparks, confetti, trail, nets, camera shake |
+| `src/anim/fx.blood` | Everything that flies or shakes but changes nothing: dust, sparks, confetti, the motes of a shot, nets, camera shake |
 
 ### `src/art/`: drawing
 
@@ -229,6 +230,7 @@ The rules run 120 steps a second, whatever the screen does. The same seed and th
 | `src/art/fingers.blood` | Phone pad, thumbs, pictures of gestures |
 | `src/art/powers.blood` | Bubbles, icons, ice, shield, timers, colors and shouts of powers |
 | `src/art/specials.blood` | How the own powers look, on the winner, on the rival and on the ball; the gate (`draw_gate`), the word over a struck rival (`struck_word`) and the color of a power's letters (`bright_colour`) |
+| `src/art/trails.blood` | The trail behind the ball, ordinary, golden and one for every signature shot (`shot_kind`, `streak`, `Fx.draw_trail`, `Fx.lay`), Nana Boo's thread, Queen Kaboom's charged boot |
 | `src/art/trophy.blood` | Trophy, rays, the draw of the cup |
 | `src/art/gallery.blood` | Picture sheets for checking |
 | `src/art/moods_gallery.blood` | Sheets of the losing animations |
@@ -270,7 +272,7 @@ The rules run 120 steps a second, whatever the screen does. The same seed and th
 
 ### Tests
 
-`src/game_tests.blood` (menus, sounds, screens) · `src/cup_tests.blood` · `src/touch_tests.blood` · `src/stands_tests.blood` · `src/verdict_tests.blood` (the lines after a defeat) · `src/sim/sim_tests.blood` (physics and rules) · `src/sim/power_tests.blood` · `src/sim/special_tests.blood` · `src/art/specials_tests.blood` · `src/art/fans_tests.blood` · `assets/celebrations/celebration_tests.blood` · `assets/sounds/sound_tests.blood`
+`src/game_tests.blood` (menus, sounds, screens) · `src/cup_tests.blood` · `src/touch_tests.blood` · `src/stands_tests.blood` · `src/verdict_tests.blood` (the lines after a defeat) · `src/sim/sim_tests.blood` (physics and rules) · `src/sim/power_tests.blood` · `src/sim/special_tests.blood` · `src/sim/shots_tests.blood` (signature shots) · `src/art/specials_tests.blood` · `src/art/fans_tests.blood` · `assets/celebrations/celebration_tests.blood` · `assets/sounds/sound_tests.blood`
 
 ### `tools/`
 
@@ -322,9 +324,9 @@ All in `src/art/roster.blood`. Speed, jump and power multiply the normal values.
 
 Everyone has a spare kit. The player on the right wears it when the two shirts are too alike (`visiting_kit`).
 
-Win rates against all others with own powers on, 2,040 matches for each number, easy / normal / hard, measured on 2026-12-29. The target is 42 to 58%, and on hard not above about 56 for King Rumble.
+Win rates against all others with own powers on, 2,040 matches for each number, easy / normal / hard, measured on 2026-12-29 with the signature shots. The target is 42 to 58%, and on hard not above about 56 for King Rumble.
 
-Rusty 51.1 / 48.3 / 48.6 · Nana Boo 50.1 / 48.8 / 47.9 · Brine 49.4 / 51.2 / 49.9 · Zuzu 49.6 / 47.7 / 54.6 · Dr Fizz 48.9 / 48.0 / 46.7 · Mo Hawk 48.1 / 46.8 / 48.0 · Mr Clunk 52.3 / 56.1 / 55.0 · Queen Kaboom 52.0 / 51.4 / 52.5 · Chef Bisque 51.7 / 52.6 / 49.6 · Cosmo 47.5 / 43.9 / 44.1 · DJ Loop 48.7 / 49.4 / 51.3 · Helga 51.1 / 50.6 / 49.0 · King Rumble 49.6 / 55.1 / 52.9
+Rusty 50.5 / 47.9 / 47.1 · Nana Boo 51.3 / 48.4 / 48.5 · Brine 53.9 / 55.1 / 53.7 · Zuzu 46.0 / 46.6 / 50.9 · Dr Fizz 48.4 / 47.7 / 46.3 · Mo Hawk 49.5 / 46.9 / 49.7 · Mr Clunk 52.3 / 54.8 / 52.7 · Queen Kaboom 52.0 / 51.5 / 53.0 · Chef Bisque 50.3 / 52.4 / 49.8 · Cosmo 47.4 / 43.3 / 45.3 · DJ Loop 48.8 / 50.4 / 49.8 · Helga 51.7 / 52.2 / 52.1 · King Rumble 47.8 / 52.8 / 51.1
 
 ---
 
@@ -370,21 +372,40 @@ The rule behind all of them: they weaken the rival, so that a goal becomes possi
 |---|---|---|---|
 | Full Steam (Rusty) | 8 s | Flips them over when they are within 270 and Rusty is not running away from them. Arrows on the grass show how far that is | Runs × 1.5 |
 | Yarn Tangle (Nana Boo) | 5 s | Trips them for 1.2 s, then a quarter of their speed, no jump, kicks × 0.35 | Left and right in turn work it loose, but not before 3.6 s |
-| Cannonball (Brine) | Two shots within 9 s | The bang at the start throws them. A shot that hits carries them off for 0.4 s | Shots × 1.45, up to 2500. A header fires too. The balls under Brine count the shots left |
+| Cannonball (Brine) | Two shots within 9 s | The bang at the start throws them. A shot that hits carries them off for 0.4 s | Shots × 1.45, up to 2500. A header fires too, at 900. The balls under Brine count the shots left |
 | Blink (Zuzu) | Twice within 5 s | Trades places: they end up 160 behind the ball | A kick out of reach puts Zuzu 60 behind the ball |
 | Mix-Up (Dr Fizz) | 5 s | Dizzy for 0.6 s, then their left and right swap | |
 | Sky Stomp (Mo Hawk) | 6 s | A quake at the start, and each landing sends a wave (at most one every 1.2 s, up to 900 far) that floors them for 0.9 s | The quake shakes the ball loose |
 | Magnet (Mr Clunk) | 5.5 s | Their boots are gone: kicks × 0.35 | Pulls the ball from up to 900 away |
-| Kaboom (Queen Kaboom) | At once | Thrown up (1350) and back (300) | The ball flies upfield |
+| Kaboom (Queen Kaboom) | At once, then 4 s for the charged kick | Thrown up (1350) and back (300) | The ball flies upfield |
 | Hot Ball (Chef Bisque) | 4 s | Burned and thrown when within 100 of the ball. The haze around the ball shows exactly how far that is (`HEAT`) | The ball goes on at 0.6 of its speed. Each burn takes 1 s off the power, the next is possible after 0.45 s |
 | Moon Flight (Cosmo) | 5.5 s | Thrown up, then floats down slowly for 4 s | Hold jump to fly; runs × 1.4, kicks × 1.3 in the air |
-| Dance Loop (DJ Loop) | 5 beats, 3.25 s | Has to dance for two thirds of each beat, and every beat leads them 90 out of their goal | DJ Loop runs and kicks × 1.15 meanwhile |
+| Dance Loop (DJ Loop) | 5 beats, 3.25 s | Has to dance for two thirds of each beat, and every beat leads them 90 out of their goal. The fifth beat throws them | DJ Loop runs and kicks × 1.15 meanwhile |
 | Viking Size (Helga) | 6 s | Runs away for 1.2 s when she comes near | 1.33 times bigger, kicks × 1.1 |
 | Castle Gate (King Rumble) | 3 s | Thrown away from their goal as the gate lands, sit for 0.5 s, and are locked out by it: it falls in 0.2 s and stands 345 from their wall | Kicks 1.15 times as hard while the gate is down, and the ball leaves a golden trail. The lockdown, below |
 
+**The signature shots:** the owner of every other star has a shot of their own too. `Ball.load` in `src/sim/special.blood` marks the ball as it is struck (`Ball.sign`: `shot`, whose power it is, and `shot_t`, 1.2 s left, `SHOT_SECONDS`), and `Player.signature` says whether this kick counts as one. The mark ends by itself, at the rival's touch, behind the gate, at a goal and at a kick-off. `Player.might` holds the harder kicks. All of them work on both sides alike.
+
+| Shot | When | What it does | Trail |
+|---|---|---|---|
+| Express shot (Rusty) | Running forward faster than 400 | × 1.15 | White steam |
+| Thread yank (Nana Boo) | First kick once the tripped rival can be held again, about 2 s in. Once per star | Throws them towards Nana Boo (330 back, 620 up), no sitting. "YANKED!" | The thread pulls tight; the ball trails wool |
+| Smoke trail (Brine) | Both cannon shots | Looks only | Black smoke that hangs in the air |
+| Double image (Zuzu) | First kick within 1 s of trading places (`traded_t`) | × 1.10 | Pink after-images |
+| Fizz shot (Dr Fizz) | Every kick | × 1.25 and flat, and the ball swings 28 up and down around its path, four times (`Ball.wobble`). Where it ends up does not change | Green bubbles |
+| Sky volley (Mo Hawk) | Kicks in the air | × 1.2 and flat (`FLAT`) | Pink bolt |
+| Reverse polarity (Mr Clunk) | Every kick | Shoves off a rival within 260 of the ball, on either side (`Ball.repel`), without holding them. The kick is no harder | Red and blue sparks |
+| Thunder shot (Queen Kaboom) | The next kick within 4 s of the blast. The boot glows until then | × 1.25 and flat | Yellow and red lightning |
+| Flambé shot (Chef Bisque) | Every kick | × 1.15 and flat. A burn no longer slows this shot | Flames |
+| Comet shot (Cosmo) | Kicks in the air | × 1.3, as before. Pushes back a rival it hits (`Ball.crash`), without holding them, and keeps 0.55 of its speed | Comet's tail |
+| Bass drop (DJ Loop) | Fifth beat of the dance, in place of the last step | Throws the rival away from their goal (330 back, 560 up). "BASS DROP!" | Shots leave the bars of a sound meter |
+| Horn header (Helga) | Headers going forward | Fly at 1250 | Ice |
+
+Zuzu's shot stays at the usual angle on purpose: flat, Zuzu won about 60% of matches. If a player gets too strong, trim the shot first, never the look. The events `Yank`, `Drop`, `Repel` and `Comet` are for pictures only and make no sound. When a player heads the ball, `Ball.sign` also makes it theirs: before that, a ball the rival had touched last still counted as the rival's, and Brine was struck down by their own cannonball. Pictures: sheets 160 to 167.
+
 **The lockdown:** the power is the lock and never a goal by itself. The rival cannot defend their goal while the gate is down. A ball that passes it cannot get out again, neither through it nor over it (`Ball.meet_gate`), and from then on **nobody can touch it**, and no power moves it. The gate stops **both** players for as long as it is down, King Rumble too, with or without a ball behind it, running or jumping. Whoever stands inside as it falls is slid out (`Player.stay_inside`). Only the ball gets past. It flies, bounces and rolls as anywhere else, and leaves the bars with 0.6 of its speed (`GATE_BOUNCE`), so a good shot goes in, straight or off the bar and the gate, and a weak one lies in front of the goal. The gate lifts when its time is up, ball or no ball, and a ball that is still there is in play again. A shield on that goal breaks. The final whistle does not wait. "LOCKED OUT!" stands over the goal for 1.5 s, and in its last second the gate strains at its chains, as a warning. `lock_t` in `Pitch` tells that a ball is behind it. Measured in 10,761 cases with computer players: 73 / 70 / 65% of the balls go in while the gate is down (easy, normal, hard). Once it lifts, the computer defender goes over a ball that lies there and clears it (`left_t` in `src/ai.blood`); before that it ran at the ball and pushed most of them in. Do not steer the ball, and do not let King Rumble walk through the gate: the owner had that removed.
 
-**The royal slam and the royal shot:** in the step in which the gate reaches the ground (`Match.resize` in `src/sim/power.blood`), `Match.slam` throws the rival up and away from their goal (`SLAM_BACK` 330, `SLAM_UP` 640) and they sit for `SLAM_SIT` 0.5 s. It happens once, does not move the ball, and keeps to the limits on holding a rival: one who was held just before is locked out but not thrown. The event `Slam` draws the clods, dust, ring and shake; the iron in the sound `GateUp` already lands at that moment, so no sound was added. While the gate is down `Player.might` gives King Rumble `ROYAL_FORCE` 1.15, and `draw_trail` turns gold when they were the last to touch the ball. If King Rumble ever gets too strong, trim in this order: `ROYAL_FORCE` down to 1.08, `SLAM_SIT`, then the gate's time, not under 2.5 s. Pictures: sheets 124 and 125.
+**The royal slam and the royal shot:** in the step in which the gate reaches the ground (`Match.resize` in `src/sim/power.blood`), `Match.slam` throws the rival up and away from their goal (`SLAM_BACK` 330, `SLAM_UP` 640) and they sit for `SLAM_SIT` 0.5 s. It happens once, does not move the ball, and keeps to the limits on holding a rival: one who was held just before is locked out but not thrown. The event `Slam` draws the clods, dust, ring and shake; the iron in the sound `GateUp` already lands at that moment, so no sound was added. While the gate is down `Player.might` gives King Rumble `ROYAL_FORCE` 1.15, and `Fx.draw_trail` turns gold when they were the last to touch the ball. If King Rumble ever gets too strong, trim in this order: `ROYAL_FORCE` down to 1.08, `SLAM_SIT`, then the gate's time, not under 2.5 s. Pictures: sheets 124 and 125.
 
 **Seeing who has a power:** the winner of every star stands on a colored ring that blinks before the power ends, and a small clock under the scoreboard counts it down. A word over the rival says what hit them (`struck_word`).
 
@@ -392,11 +413,11 @@ The rule behind all of them: they weaken the rival, so that a goal becomes possi
 
 **What a star is worth** (`node tools/fair.mjs dist/thfc.wasm 85 <level> worth`). The targets: whoever wins a star scores first within 8 s in at least 40, 35 and 30% of cases (easy, normal, hard), and at least 90% of the stars reach the rival. Measured on 2026-12-29 with 2,040 matches per character and level, easy / normal / hard:
 
-- **Scored first after a star, %:** Rusty 62 / 56 / 50 · Nana Boo 39 / 42 / 37 · Brine 50 / 58 / 59 · Zuzu 56 / 54 / 57 · Dr Fizz 43 / 38 / 31 · Mo Hawk 56 / 51 / 46 · Mr Clunk 41 / 49 / 45 · Queen Kaboom 52 / 50 / 41 · Chef Bisque 42 / 44 / 43 · Cosmo 54 / 52 / 51 · DJ Loop 53 / 55 / 48 · Helga 40 / 42 / 38 · King Rumble 51 / 59 / 57
-- **Gain** (how much the lead in first goals grows, in points, against the same star with nothing in it): Rusty 26 / 22 / 15 · Nana Boo 11 / 24 / 26 · Brine 11 / 27 / 33 · Zuzu 30 / 35 / 43 · Dr Fizz 13 / 19 / 13 · Mo Hawk 25 / 32 / 26 · Mr Clunk 21 / 35 / 32 · Queen Kaboom 24 / 33 / 23 · Chef Bisque 16 / 22 / 27 · Cosmo 25 / 35 / 39 · DJ Loop 22 / 29 / 18 · Helga 17 / 22 / 25 · King Rumble 19 / 38 / 48
-- **Stars that reach the rival:** 91% or more for everyone.
+- **Scored first after a star, %:** Rusty 63 / 56 / 50 · Nana Boo 47 / 48 / 46 · Brine 55 / 61 / 63 · Zuzu 49 / 49 / 54 · Dr Fizz 42 / 37 / 34 · Mo Hawk 58 / 54 / 52 · Mr Clunk 42 / 53 / 47 · Queen Kaboom 52 / 51 / 45 · Chef Bisque 43 / 49 / 51 · Cosmo 54 / 52 / 52 · DJ Loop 54 / 56 / 50 · Helga 51 / 51 / 46 · King Rumble 51 / 59 / 57
+- **Gain** (how much the lead in first goals grows, in points, against the same star with nothing in it): Rusty 26 / 22 / 13 · Nana Boo 16 / 24 / 33 · Brine 31 / 44 / 51 · Zuzu 18 / 27 / 37 · Dr Fizz 12 / 19 / 14 · Mo Hawk 29 / 34 / 33 · Mr Clunk 23 / 36 / 35 · Queen Kaboom 26 / 34 / 28 · Chef Bisque 18 / 27 / 37 · Cosmo 25 / 36 / 44 · DJ Loop 22 / 31 / 20 · Helga 29 / 32 / 32 · King Rumble 20 / 39 / 48
+- **Stars that reach the rival:** 90% or more for everyone.
 
-Nana Boo's 39% on easy is one point under the target. Wool that lasts 5.6 or 6 s gives the same 39%, so she stayed as she was.
+Everybody meets the targets. Dr Fizz is the closest to them (42 / 37 / 34). Cosmo wins the fewest matches.
 
 ### Computer player (`src/ai.blood`)
 
@@ -612,7 +633,7 @@ Speed target: at least 57 frames a second at 1080p, and 95 of 100 frames under 2
 
 ### Picture sheets
 
-0 heads · 1 and 9 poses · 2, 3, 4, 7, 8 stadiums 0–4 · 5 power-ups · 6 draw and trophy · 10, 11 celebrations · 12–16 party in each stadium · 17–26 losing animations · 30–34 confetti in each stadium, 35 from close up · 40 icons of own powers · 41 star bubble · 42–47 own powers in action · 48 the same with less motion · 49 winning a star · 50 poses of the five newest characters · 60 every line after a defeat · 61–65 how each kind of line arrives, 0.1 s apart · 70 the fans of character t (0–12) · 71 the whole crowd, t = stadium + 10 × mood + 100 × which pair · 100–125 one own power each, eight moments: 100 + 2 × (its place in the list of own powers) + 1 if the right player has it, and 30 more for less motion
+0 heads · 1 and 9 poses · 2, 3, 4, 7, 8 stadiums 0–4 · 5 power-ups · 6 draw and trophy · 10, 11 celebrations · 12–16 party in each stadium · 17–26 losing animations · 30–34 confetti in each stadium, 35 from close up · 40 icons of own powers · 41 star bubble · 42–47 own powers in action · 48 the same with less motion · 49 winning a star · 50 poses of the five newest characters · 60 every line after a defeat · 61–65 how each kind of line arrives, 0.1 s apart · 70 the fans of character t (0–12) · 71 the whole crowd, t = stadium + 10 × mood + 100 × which pair · 100–125 one own power each, eight moments: 100 + 2 × (its place in the list of own powers) + 1 if the right player has it, and 30 more for less motion · 160 and 161 every signature shot by the left and the right player, 162 and 163 the same with less motion · 164–167 the yank, the bass drop, the magnet's shove and the comet's hit
 
 ---
 
@@ -652,7 +673,7 @@ After each: tests, pictures or measurements, this guide, `README.md` if players 
 2. `src/sim/special.blood`: how long, what it does, how it ends. A kick-off ends it.
 3. `src/art/powers.blood`: `power_colour`, `power_name`. `src/art/specials.blood`: icon, what goes under and over the player, effects on the ball.
 4. `assets/sounds/specials.blood`: a sound for the start and for its work.
-5. `src/ai.blood`: `Brain.play_own`, so the computer uses it well.
+5. `src/ai.blood`: `Brain.play_own`, so the computer uses it well. A signature shot: `Player.signature` and `Player.might` in `src/sim/special.blood`, its look in `src/art/trails.blood`.
 6. Keep to the limits and the targets in section 6. Measure with `worth`.
 7. Tests in `src/sim/special_tests.blood`, a scene in `src/art/specials_gallery.blood`.
 
@@ -704,8 +725,9 @@ After each: tests, pictures or measurements, this guide, `README.md` if players 
 
 ## 13. Change log
 
-Newest first. "Local" means not on GitHub yet. The first three entries went up in `ab6b025`, those below them in `368a47e` or earlier.
+Newest first. "Local" means not on GitHub yet. The first entry is local. The next three went up in `ab6b025`, those below them in `368a47e` or earlier.
 
+- **2026-12-29, local:** signature shots for the other twelve players: Express shot, Thread yank, Smoke trail, Double image, Fizz shot, Sky volley, Reverse polarity, Thunder shot, Flambé shot, Comet shot, Bass drop, Horn header. New file `src/art/trails.blood`. Fixed: Brine could be struck down by their own headed cannonball when the rival had touched the ball last. Everybody now meets the targets; the clearest gains after a star are Nana Boo's (39 / 42 / 37 to 47 / 48 / 46%), Helga's (40 / 42 / 38 to 51 / 51 / 46%) and Brine's. Matches without power-ups are exactly as before. 15 new tests, 207 in all.
 - **2026-12-29:** King Rumble can no longer walk through their own gate. It stopped them only once a ball was behind it; now it stops both players for as long as it is down. The balance did not move, as the computer player always shot from outside.
 - **2026-12-29:** King Rumble's Castle Gate got a royal slam (the landing throws the rival away from their goal) and a royal shot (harder kicks with a golden trail while it is down). Won matches went from 50.4 / 54.0 / 49.4% to 49.6 / 55.1 / 52.9%, scored first after a star from 48 / 51 / 46% to 51 / 59 / 57%. A scene of it in sheets 124 and 125.
 - **2026-12-29:** King Rumble's Castle Gate locks the rival out and no longer scores by itself: a ball behind it moves by its own force, nobody can touch it, and the gate lifts on time. The computer defender then goes over the ball instead of pushing it in. `Ball.drawn_in` and `Ball.helped_in` are gone.

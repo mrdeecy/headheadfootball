@@ -21,6 +21,14 @@ pub enum Grain {
     Clod
     Swirl
     Scorch
+    /// Left hanging by the signature shots: smoke, fizz, a glint, a flame, a column of a sound meter
+    /// and an image of the ball.
+    Puff
+    Bubble
+    Flake
+    Flare
+    Bar
+    Image
 }
 
 @repr(C)
@@ -57,6 +65,8 @@ pub struct Fx {
     /// The last places the ball was, newest first.
     pub trail_x: [f32; 16]
     pub trail_y: [f32; 16]
+    /// How far the ball has gone since its shot last left something hanging.
+    pub laid: f32
     /// How far each net is pushed back, how fast, and at what height.
     pub push: [f32; 2]
     pub push_v: [f32; 2]
@@ -79,7 +89,7 @@ pub struct Fx {
 
 pub fn Fx.new(seed: u64, calm: bool) -> Fx {
     Fx {
-        motes: [NO_MOTE; 220], paper: NO_CONFETTI, next: 0, rng: seed, trail_x: [MIDDLE; 16], trail_y: [300.0; 16],
+        motes: [NO_MOTE; 220], paper: NO_CONFETTI, next: 0, rng: seed, trail_x: [MIDDLE; 16], trail_y: [300.0; 16], laid: 0.0,
         push: [0.0; 2], push_v: [0.0; 2], hit: [600.0; 2], rattle: [0.0; 2], cam_x: MIDDLE, cam_y: 450.0, cam_zoom: 1.0, near: 1.0,
         shake: 0.0, flash: 0.0, hype: HYPE_AT_REST, time: 0.0, calm,
     }
@@ -215,7 +225,7 @@ pub fn Fx.react(mut f: Fx, e: Event, stage: u32, kit: Kit) {
             f.dust(e.x, e.y + 60.0, 10, 0.8, 0xE6FBFF)
         }
         .FullTime => f.hype = 1.0,
-        .Barge | .Fire | .Smash | .Blink | .Stomp | .Burn | .Beat | .Tumble | .Slam => f.own_event(e, stage),
+        .Barge | .Fire | .Smash | .Blink | .Stomp | .Burn | .Beat | .Tumble | .Slam | .Yank | .Drop | .Repel | .Comet => f.own_event(e, stage),
         // Gone by the time play starts again.
         .Count => if e.force < 0.5 { f.paper.sweep(0.5) },
         .Go => f.paper.sweep(0.0),
@@ -259,6 +269,7 @@ pub fn Fx.follow(mut f: Fx, b: Ball) {
     }
     f.trail_x[0] = b.x
     f.trail_y[0] = b.y
+    f.lay(b)
 }
 
 /// Moves everything on. `dt` is match time and `real` is time on the clock on the wall.
@@ -360,33 +371,12 @@ pub fn Fx.frame(f: Fx, mut p: Pen) -> (f32, f32) {
     (x, y)
 }
 
-/// The streak behind a fast ball: a golden one, broader and brighter, after a `royal` shot.
-pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, r: f32, speed: f32, royal: bool) {
-    let k = std.f32.smoothstep(560.0, 1350.0, speed)
-    if k <= 0.01 { return }
-    let ax = x
-    let ay = y
-    for i in 1..TRAIL {
-        let u = 1.0 - i.to_f32() / TRAIL.to_f32()
-        p.begin()
-        p.at(ax, ay)
-        p.line(f.trail_x[i], f.trail_y[i])
-        if royal {
-            p.trace(0xFFB81F, (0.25 + 0.55 * u) * k, r * 2.1 * u * k)
-            p.trace(0xFFF0A0, (0.20 + 0.60 * u) * k, r * 0.9 * u * k)
-        } else {
-            p.trace(0xFFF6D8, 0.10 + 0.34 * u * k, r * 1.75 * u * k)
-        }
-        ax = f.trail_x[i]
-        ay = f.trail_y[i]
-    }
-}
-
 /// The spiky flashes of a hit, drawn before the players so that no face is hidden.
 pub fn Fx.draw_bursts(f: Fx, mut p: Pen) {
     for i in 0..MOTES {
         let k = f.motes[i].kind
         if k == Grain.Pow || k == Grain.Scorch { draw_own_mote(mut p, f.motes[i], f.motes[i].age / f.motes[i].span) }
+        if hangs(k) { draw_hanging(mut p, f.motes[i], f.motes[i].age / f.motes[i].span) }
     }
 }
 

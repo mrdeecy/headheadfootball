@@ -45,7 +45,7 @@ pub fn star(who: u32) -> Star {
             kit: Kit { shirt: 0x9A6BE0, trim: 0xFFE27A, shorts: 0x5B3BA0, boots: 0xF25C8A, pattern: .Plain },
             spare: Kit { shirt: 0x4FB868, trim: 0xFFF4DC, shorts: 0x23694A, boots: 0xFFC82E, pattern: .Plain },
             stats: Stats { speed: 0.96, jump: 0.98, power: 1.08 },
-            power: .Tangle, gift: "TIES UP THE RIVAL IN WOOL",
+            power: .Tangle, gift: "TIE THEM UP, KICK TO YANK",
         },
         2 => Star {
             name: "BRINE", line: "SHOTS LIKE CANNONS", skin: 0xEDAF7C, hair: 0x8A4A22,

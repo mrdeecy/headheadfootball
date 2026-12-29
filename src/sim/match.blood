@@ -131,6 +131,10 @@ pub fn Match.step(mut m: Match, a_bits: u32, b_bits: u32) {
     two.advance(b, 1, m.pitch, mut m.events)
     if m.phase == Phase.Play {
         // Each acts as they were before the other did, so that neither side has the first word.
+        let free = two
+        one.yank(mut two, 0, mut m.events)
+        free.yank(mut one, 1, mut m.events)
+        two.own_n = free.own_n
         let early = two
         one.barge(mut two, mut m.events)
         early.barge(mut one, mut m.events)

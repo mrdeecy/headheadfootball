@@ -464,7 +464,8 @@ test "the dance takes control away beat by beat and gives it back in between" {
             if m.players[1 - who].helpless() { run += 1; longest = std.num.max(longest, run) } else { run = 0 }
         }
         assert lost == DANCE_BEATS && jumps >= 2
-        assert longest == DANCE_STEPS && m.players[1 - who].lost_sum < LOST_SUM
+        // The last beat is the throw, and lasts until the landing.
+        assert longest >= DANCE_STEPS && longest < DANCE_STEPS + 12 && m.players[1 - who].lost_sum < LOST_SUM + STEP
     }
 }
 

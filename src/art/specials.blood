@@ -408,7 +408,10 @@ pub fn draw_own_under(mut p: Pen, m: Match, u: f32, time: f32, calm: bool) {
             .MixUp => ground_ring(mut p, FIZZ, on, 58.0),
             .Stomp => under_stomp(mut p, on, t),
             .Magnet => ground_ring(mut p, 0xFF5A5A, on, 62.0),
-            .Kaboom => under_kaboom(mut p, own_seconds(.Kaboom) - who.own_t, calm),
+            .Kaboom => {
+                let age = own_seconds(.Kaboom) - who.own_t
+                if age < BLAST_SECONDS { under_kaboom(mut p, age, calm) } else { ground_ring(mut p, 0xFF5A4A, on, 60.0) }
+            }
             .HotBall => ground_ring(mut p, FLAME_RED, on, 58.0),
             .Moon => under_moon(mut p, who.grounded, on, t),
             .Viking => under_viking(mut p, who.x, pace, who.grounded, on, t),
@@ -434,6 +437,9 @@ pub fn draw_own_under(mut p: Pen, m: Match, u: f32, time: f32, calm: bool) {
         if who.using(.Magnet) && who.frozen_t <= 0.0 { magnet_field(mut p, who, m.ball, u, t, calm) }
     }
 }
+
+/// How long the blast itself is seen; after it comes the charge.
+const BLAST_SECONDS: f32 = 0.8
 
 /// A bright ring on the grass under a player with a power.
 fn ground_ring(mut p: Pen, rgb: u32, on: f32, wide: f32) {
@@ -678,6 +684,7 @@ pub fn draw_own_over(mut p: Pen, who: Player, r: Rig, time: f32, calm: bool) {
             .Blink => over_sparkle(mut p, r, on, t, BLINK_PINK),
             .Stomp => over_stomp(mut p, who, r, on, t),
             .Magnet => over_magnet(mut p, who, r, on, t),
+            .Kaboom => over_charged(mut p, who, r, on, t),
             .Moon => over_moon(mut p, r, on, t),
             .Viking => over_sparkle(mut p, r, on, t, 0xFFE24A),
             _ => {}
@@ -790,6 +797,10 @@ pub fn draw_held_between(mut p: Pen, m: Match, kits: [Kit; 2], u: f32, time: f32
                 p.trace(INK, 0.8 * (1.0 - run), 15.0 - 6.0 * run)
                 p.trace(0xFFE24A, 1.0 - run * run, 8.0 - 3.0 * run)
             }
+        }
+        // The thread is there for as long as it can still be pulled, and while it pulls.
+        if who.tangled_t > 0.0 && by.using(.Tangle) && (by.own_n > 0 || who.flung) {
+            wool_thread(mut p, ox + by.face * 30.0 * by.size, oy - 46.0 * by.size, x, y - 14.0, who.flung && by.own_n == 0)
         }
         if who.bare_t > 0.0 {
             // A horseshoe magnet over its owner's head, with both boots hanging from it.
@@ -1146,9 +1157,11 @@ pub fn draw_ball_cover(mut p: Pen, b: Ball, x: f32, y: f32) {
     p.restore()
 }
 
-/// The word for what has just hit a player.
-pub fn struck_word(k: Power) -> str {
+/// The word for what has just hit a player, the first time or `again` from the same star.
+pub fn struck_word(k: Power, again: bool) -> str {
     match k {
+        .Tangle if again => "YANKED!",
+        .Dance if again => "BASS DROP!",
         .Steam => "WHOOPS!",
         .Tangle => "TANGLED!",
         .Cannon => "OOF!",
@@ -1391,6 +1404,33 @@ pub fn Fx.own_event(mut f: Fx, e: Event, stage: u32) {
         }
         .Beat => {
             f.ring(e.x, e.y, 90.0, 0xFFC2DE)
+        }
+        .Yank => {
+            f.toss(Mote { kind: .Pow, x: e.x, y: e.y, span: 0.3, size: 74.0, rgb: WOOL, ..NO_MOTE })
+            f.sparks(e.x, e.y, 12, 0.7, 0xE6D0FF)
+            f.dust(e.x, GROUND, 9, 0.7, 0xFFF0D0)
+            f.jolt(0.4)
+        }
+        .Drop => {
+            for i in 0..3 { f.ring(e.x, GROUND - 30.0, 110.0 + 60.0 * i.to_f32(), meter(i * 2)) }
+            for i in 0..7 {
+                let off = i.to_f32() - 3.0
+                f.toss(Mote { kind: .Bar, x: e.x + off * 27.0, y: GROUND - 26.0, span: 0.5, size: 74.0 - 15.0 * off.abs(), rgb: meter(off.abs().to_u64()), ..NO_MOTE })
+            }
+            f.dust(e.x, GROUND, 12, 1.0, 0xFFF0D0)
+            f.jolt(0.6)
+        }
+        .Repel => {
+            f.toss(Mote { kind: .Pow, x: e.x, y: e.y, span: 0.28, size: 78.0, rgb: 0x6FB4FF, ..NO_MOTE })
+            f.sparks(e.x, e.y, 9, 0.9, 0xFF7A7A)
+            f.sparks(e.x, e.y, 9, 0.9, 0x8FC8FF)
+            f.jolt(0.35)
+        }
+        .Comet => {
+            f.toss(Mote { kind: .Pow, x: e.x, y: e.y, span: 0.32, size: 88.0, rgb: COMET_BLUE, ..NO_MOTE })
+            f.ring(e.x, e.y, 130.0, 0xD6E4FF)
+            f.stars(e.x, e.y, 6, 0xFFF3B0)
+            f.jolt(0.4)
         }
         .Tumble => {
             f.dust(e.x, GROUND, 14, 0.9, 0xFFF0D0)

@@ -1,0 +1,301 @@
+/// Tests of the signature shots: what each player's own power does for their own kick.
+namespace thfc
+
+/// A match in which player `who` holds power `k`, whose rival stands well away and untouched.
+fn armed(k: Power, who: u32) -> Match {
+    let m = granted(k, who)
+    let r = (1 - who).to_u64()
+    m.players[r].release()
+    m.players[r].tangled_t = 0.0
+    m.players[r].mixed_t = 0.0
+    m.players[r].drift_t = 0.0
+    m.players[r].bare_t = 0.0
+    m.players[r].lost_run = 0.0
+    m.players[r].safe_t = 0.0
+    m
+}
+
+/// How hard player `who` kicks a ball at their feet, on the grass or `up` in the air.
+fn power_of(m: Match, who: u32, up: f32) -> f32 {
+    let now = m
+    let i = who.to_u64()
+    if up > 0.0 {
+        now.players[i].y = GROUND - up
+        now.players[i].grounded = false
+    }
+    now.ball = Ball.new(now.players[i].x + way(who) * 62.0, GROUND - up - BALL_R)
+    let best: f32 = 0.0
+    for _ in 0..16 {
+        now.powers.next_in = 99.0
+        now.step(if who == 0 { BTN_KICK } else { 0 }, if who == 1 { BTN_KICK } else { 0 })
+        best = std.f32.max(best, now.ball.speed())
+    }
+    best
+}
+
+fn plain_kick(who: u32, up: f32) -> f32 {
+    let m = armed(.Gate, who)
+    m.players[who.to_u64()].own_t = 0.0
+    m.players[who.to_u64()].own = .Nothing
+    m.pitch.gate = [0.0, 0.0]
+    power_of(m, who, up)
+}
+
+test "fizz, flambe and thunder kicks are harder, and a kick without them is as ever" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let usual = plain_kick(w, 0.0)
+        for k in [Power.MixUp, Power.HotBall, Power.Kaboom] {
+            let m = armed(k, w)
+            let hard = power_of(m, w, 0.0)
+            assert hard > usual * 1.1 && hard < usual * 1.35
+            m.players[who].own_t = 0.0
+            m.players[who].own = .Nothing
+            assert power_of(m, w, 0.0) < usual * 1.02
+        }
+    }
+}
+
+test "a sky volley is harder in the air only, and an express shot at a full run only" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let volley = armed(.Stomp, w)
+        assert power_of(volley, w, 0.0) < plain_kick(w, 0.0) * 1.02
+        assert power_of(volley, w, 170.0) > plain_kick(w, 170.0) * 1.1
+        let p = armed(.Steam, w).players[who]
+        assert p.might() == 1.0
+        p.vx = way(w) * 600.0
+        assert p.might() > 1.1
+        // Running backwards does not count.
+        p.vx = -way(w) * 600.0
+        assert p.might() == 1.0
+    }
+}
+
+test "the blast charges one kick and no more, and the charge runs out" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = armed(.Kaboom, w)
+        shot(mut m, w)
+        assert m.ball.is_shot(.Kaboom) && !m.players[who].using(.Kaboom)
+        press(mut m, w, 0, 60, true)
+        shot(mut m, w)
+        assert m.ball.shot_t == 0.0
+        let late = armed(.Kaboom, w)
+        press(mut late, w, 0, (own_seconds(.Kaboom) / STEP).to_u32() + 4, true)
+        shot(mut late, w)
+        assert late.ball.shot_t == 0.0
+    }
+}
+
+test "only the first kick after trading places is harder, and only for a second" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = armed(.Blink, w)
+        m.players[who].own_t = 0.0
+        m.players[who].own = .Nothing
+        m.players[who].traded_t = 0.9
+        assert m.players[who].might() > 1.05
+        shot(mut m, w)
+        assert m.ball.is_shot(.Blink) && m.players[who].traded_t == 0.0 && m.players[who].might() == 1.0
+        // Blinking is what starts it.
+        let b = armed(.Blink, w)
+        press(mut b, w, 0, 20, true)
+        press(mut b, w, BTN_KICK, 30, true)
+        assert b.players[who].traded_t > 0.0
+        press(mut b, w, 0, 130, true)
+        assert b.players[who].traded_t == 0.0
+    }
+}
+
+test "the fizz swings the ball up and down but leaves it where it would have come" {
+    let sum: f32 = 0.0
+    let least: f32 = 0.0
+    let most: f32 = 0.0
+    let b = Ball.new(MIDDLE, 300.0)
+    b.sign(.MixUp, 0)
+    let steps = (SHOT_SECONDS / STEP).to_u32()
+    for _ in 0..steps {
+        b.shot_t = std.f32.max(b.shot_t - STEP, 0.0)
+        if b.shot_t > 0.0 { sum += b.wobble() }
+        least = std.f32.min(least, sum)
+        most = std.f32.max(most, sum)
+    }
+    assert most > 20.0 && least < -20.0 && (most + least).abs() < 4.0 && sum.abs() < 8.0
+    b.sign(.Steam, 0)
+    assert b.wobble() == 0.0
+}
+
+test "a kick yanks the tangled rival off their feet, away from their goal, once" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Tangle, w)
+        // The star has just tripped them, so a kick now pulls nobody.
+        press(mut m, w, 0, 5, true)
+        press(mut m, w, BTN_KICK, 4, true)
+        assert count(m.events, .Yank) == 0 && m.players[who].own_n == 1
+        let waited: u32 = 0
+        while !m.players[1 - who].ready() && waited < 400 {
+            press(mut m, w, 0, 1, true)
+            waited += 1
+        }
+        assert waited < 300
+        press(mut m, w, 0, 20, true)
+        m.events.clear()
+        let from = m.players[1 - who].x
+        press(mut m, w, BTN_KICK, 4, true)
+        assert count(m.events, .Yank) == 1 && hit(m.events, 1 - w) && m.players[1 - who].flung
+        press(mut m, w, 0, 100, true)
+        // Pulled towards the one who kicked, and on their feet again without sitting.
+        assert (from - m.players[1 - who].x) * way(w) > 60.0 && !m.players[1 - who].helpless()
+        m.events.clear()
+        for _ in 0..4 {
+            press(mut m, w, BTN_KICK, 4, true)
+            press(mut m, w, 0, 60, true)
+        }
+        assert count(m.events, .Yank) == 0
+    }
+}
+
+test "the fifth beat throws the dancer up and away from their goal, and lets go" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = granted(.Dance, w)
+        let n: u32 = 0
+        while count(m.events, .Drop) == 0 && n < 500 {
+            m.events.clear()
+            press(mut m, w, 0, 1, true)
+            n += 1
+        }
+        assert n >= 4 * BEAT_STEPS && n < 4 * BEAT_STEPS + 6
+        let p = m.players[1 - who]
+        assert p.flung && p.dance_t == 0.0 && p.vx * way(w) < -200.0 && p.vy < -300.0
+        press(mut m, w, 0, 90, true)
+        assert !m.players[1 - who].helpless() && m.players[1 - who].grounded
+    }
+}
+
+test "a header off the horns flies like a shot, and one going back does not" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = armed(.Viking, w)
+        press(mut m, w, 0, 90, true)
+        let p = m.players[who]
+        m.ball = Ball { vy: 300.0, ..Ball.new(p.x + way(w) * 45.0, p.head_y() - p.head_r() - BALL_R - 4.0) }
+        press(mut m, w, 0, 20, false)
+        assert m.ball.is_shot(.Viking) && m.ball.vx * way(w) > 900.0
+        let back = armed(.Viking, w)
+        press(mut back, w, 0, 90, true)
+        let q = back.players[who]
+        back.ball = Ball { vy: 300.0, ..Ball.new(q.x - way(w) * 45.0, q.head_y() - q.head_r() - BALL_R - 4.0) }
+        press(mut back, w, 0, 20, false)
+        assert back.ball.shot_t == 0.0 && back.ball.speed() < 1000.0
+    }
+}
+
+test "a comet pushes the rival back without holding them" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let r = 1 - who
+        for comet in [true, false] {
+            let m = armed(.Moon, w)
+            let p = m.players[r]
+            m.ball = Ball { vx: way(w) * 1300.0, ..Ball.new(p.x - way(w) * 130.0, p.y - 60.0) }
+            m.ball.sign(if comet { .Moon } else { .Nothing }, w)
+            let from = p.x
+            for _ in 0..40 {
+                press(mut m, w, 0, 1, false)
+                assert !m.players[r].helpless()
+            }
+            let pushed = (m.players[r].x - from) * way(w)
+            assert count(m.events, .Comet) == (if comet { 1 } else { 0 })
+            assert if comet { pushed > 60.0 } else { pushed < 60.0 }
+        }
+    }
+}
+
+test "the magnet's kick shoves off a rival who stands close, and is no harder" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let r = 1 - who
+        for near in [true, false] {
+            let m = armed(.Magnet, w)
+            assert m.players[who].might() == 1.0
+            m.players[r].x = m.players[who].x + way(w) * (if near { 230.0 } else { 520.0 })
+            let from = m.players[r].x
+            shot(mut m, w)
+            assert count(m.events, .Repel) == (if near { 1 } else { 0 })
+            assert !m.players[r].helpless()
+            assert !near || (m.players[r].x - from) * way(w) > 20.0
+        }
+    }
+}
+
+test "heading a ball the rival touched last makes a cannonball of one's own" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        let m = armed(.Cannon, w)
+        let p = m.players[who]
+        m.ball = Ball { vy: 300.0, by: 1 - w, ..Ball.new(p.x + way(w) * 30.0, p.head_y() - p.head_r() - BALL_R - 4.0) }
+        for _ in 0..30 {
+            press(mut m, w, 0, 1, false)
+            // It once struck down the very player who had headed it.
+            assert !m.players[who].helpless()
+        }
+        assert m.ball.by == w && count(m.events, .Smash) == 0
+    }
+}
+
+test "the cook's own shot is not slowed by the rival it burns" {
+    for who in 0..2 {
+        let w = who.to_u32()
+        for own in [true, false] {
+            let m = armed(.HotBall, w)
+            let foe = m.players[1 - who].x
+            m.ball = Ball { vx: way(w) * 1000.0, by: w, ..Ball.new(foe - way(w) * 150.0, GROUND - 90.0) }
+            if own { m.ball.sign(.HotBall, w) }
+            press(mut m, w, 0, 24, false)
+            assert count(m.events, .Burn) >= 1
+            assert if own { m.ball.vx * way(w) > 700.0 } else { m.ball.vx * way(w) < 700.0 }
+        }
+    }
+}
+
+test "every shot ends at the rival's touch, at a goal and at a kick-off, and by itself" {
+    for k in OWN {
+        if k == Power.Gate { continue }
+        for who in 0..2 {
+            let w = who.to_u32()
+            let b = Ball.new(MIDDLE, 300.0)
+            b.sign(k, w)
+            assert b.is_shot(k) && b.by == w
+            b.touched(w)
+            let kept = b
+            b.touched(1 - w)
+            assert b.shot_t == 0.0 && kept.shot_t > 0.0
+            let m = armed(k, w)
+            m.ball.sign(k, w)
+            press(mut m, w, 0, 150, true)
+            assert m.ball.shot_t == 0.0
+            m.ball.sign(k, w)
+            m.kick_off(1.0)
+            assert m.ball.shot_t == 0.0
+            let scored = armed(k, w)
+            scored.ball = Ball.new(if w == 0 { VIEW_W - 30.0 } else { 30.0 }, GROUND - 40.0)
+            scored.ball.sign(k, w)
+            scored.step(0, 0)
+            scored.step(0, 0)
+            assert scored.phase == Phase.Goal && scored.ball.shot_t == 0.0
+        }
+    }
+}
+
+test "behind the gate a shot is an ordinary ball" {
+    let b = Ball.new(MIDDLE, 300.0)
+    b.sign(.MixUp, 0)
+    let m = granted(.Gate, 0)
+    m.players[1].x = MIDDLE
+    m.ball = Ball { x: VIEW_W - 70.0, y: GROUND - 60.0, ..b }
+    press(mut m, 0, 0, 90, false)
+    assert m.phase != Phase.Play || m.ball.shot_t == 0.0
+}

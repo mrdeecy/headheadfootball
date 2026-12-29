@@ -1,0 +1,253 @@
+/// The trails of the signature shots: every player's own shot can be told by what it leaves behind.
+/// The streak is worked out from the last places of the ball; what hangs in the air after it is
+/// tossed into `Fx` along the way.
+namespace thfc
+
+const BOLT_PINK: u32 = 0xFF3D9A
+const ICE: u32 = 0xBFF2FF
+const COMET_BLUE: u32 = 0x8C7CFF
+const SOOT: u32 = 0x2B2638
+
+/// The power whose shot the ball is just now. The royal shot of King Rumble has a rule of its own.
+pub fn shot_kind(m: Match) -> Power {
+    let b = m.ball
+    if b.shot_t > 0.0 { return b.shot }
+    if b.by < 2 && m.players[b.by.to_u64()].using(.Gate) { .Gate } else { .Nothing }
+}
+
+/// The wide outer colour of a streak and the narrow one within it.
+fn streak(k: Power) -> (u32, u32) {
+    match k {
+        .Gate => (0xFFB81F, 0xFFF0A0),
+        .MixUp => (FIZZ, 0xEAFFC8),
+        .Viking => (0x55C8F0, 0xEFFCFF),
+        .Tangle => (WOOL, 0xF0E2FF),
+        .HotBall => (FLAME_RED, FLAME_CORE),
+        .Kaboom => (0xFF5A4A, 0xFFF4A0),
+        .Stomp => (BOLT_PINK, 0xFFD6EA),
+        .Steam => (0xC9DCF0, WHITE),
+        .Moon => (COMET_BLUE, 0xE8F0FF),
+        .Blink => (BLINK_PINK, 0xFFD6EA),
+        .Magnet => (0xFF5A5A, 0xBFE0FF),
+        .Cannon => (0x6A6078, FLAME),
+        _ => (0xFFF6D8, 0xFFF6D8),
+    }
+}
+
+/// The colours of a sound meter, from quiet to loud.
+fn meter(i: u64) -> u32 {
+    let all: [u32; 5] = [0x4BE07A, 0xA8EC46, 0xFFE24A, 0xFF9A2E, 0xFF4A4A]
+    all[i % 5]
+}
+
+/// The streak behind a fast ball, in the colours of the shot it is.
+pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, r: f32, speed: f32, shot: Power) {
+    let k = std.f32.smoothstep(560.0, 1350.0, speed)
+    if k <= 0.01 { return }
+    let (outer, inner) = streak(shot)
+    // A comet's tail is the broadest.
+    let wide: f32 = if shot == Power.Moon { 2.5 } else { 2.1 }
+    let ax = x
+    let ay = y
+    for i in 1..TRAIL {
+        let u = 1.0 - i.to_f32() / TRAIL.to_f32()
+        p.begin()
+        p.at(ax, ay)
+        p.line(f.trail_x[i], f.trail_y[i])
+        if shot == Power.Nothing {
+            p.trace(0xFFF6D8, 0.10 + 0.34 * u * k, r * 1.75 * u * k)
+        } else {
+            p.trace(if shot == Power.Dance { meter(i / 3) } else { outer }, (0.25 + 0.55 * u) * k, r * wide * u * k)
+            p.trace(if shot == Power.Dance { WHITE } else { inner }, (0.20 + 0.60 * u) * k, r * 0.9 * u * k)
+        }
+        ax = f.trail_x[i]
+        ay = f.trail_y[i]
+    }
+    match shot {
+        .Stomp => f.draw_bolt(mut p, r, k, BOLT_PINK, 1.0),
+        .Kaboom => {
+            f.draw_bolt(mut p, r * 1.25, k, 0xFF7468, -1.0)
+            f.draw_bolt(mut p, r, k, 0xFFE24A, 1.0)
+        }
+        .Tangle => f.draw_yarn(mut p, r, k),
+        _ => {}
+    }
+}
+
+/// Which way the trail runs at its place `i`, as a unit vector across it.
+fn Fx.across(f: Fx, i: u64) -> (f32, f32) {
+    let dx = f.trail_x[i - 1] - f.trail_x[i]
+    let dy = f.trail_y[i - 1] - f.trail_y[i]
+    let d = std.f32.hypot(dx, dy)
+    if d < 0.5 { (0.0, 0.0) } else { (-dy / d, dx / d) }
+}
+
+/// A jagged bolt along the trail. `side` mirrors it, so that two of them cross.
+fn Fx.draw_bolt(f: Fx, mut p: Pen, r: f32, k: f32, rgb: u32, side: f32) {
+    // It jumps about, but stays put with less motion.
+    let tick: u64 = if f.calm { 0 } else { (f.time * 18.0).to_u64() }
+    let way: f32 = if tick % 2 == 0 { side } else { -side }
+    // A long stroke and a short one back, as lightning is drawn.
+    let bends: [(u64, f32); 6] = [(5, 1.05), (4, -0.45), (10, 0.95), (9, -0.55), (14, 0.6), (15, 0.0)]
+    p.begin()
+    p.at(f.trail_x[1], f.trail_y[1])
+    for (i, out) in bends {
+        let (nx, ny) = f.across(i)
+        p.line(f.trail_x[i] + nx * out * way * r, f.trail_y[i] + ny * out * way * r)
+    }
+    p.trace(INK, 0.9 * k, 15.0)
+    p.trace(rgb, k, 9.5)
+    p.trace(WHITE, 0.9 * k, 3.0)
+}
+
+/// A strand of wool winding after the ball.
+fn Fx.draw_yarn(f: Fx, mut p: Pen, r: f32, k: f32) {
+    p.begin()
+    p.at(f.trail_x[0], f.trail_y[0])
+    for i in 1..TRAIL {
+        let (nx, ny) = f.across(i)
+        let out = std.f32.sin(i.to_f32() * 1.15) * r * 0.75
+        p.line(f.trail_x[i] + nx * out, f.trail_y[i] + ny * out)
+    }
+    p.trace(INK, 0.85 * k, 10.0)
+    p.trace(WOOL, k, 5.5)
+}
+
+/// How far the ball goes between two things that a shot leaves hanging, or zero for none.
+fn spacing(k: Power) -> f32 {
+    match k {
+        .MixUp => 38.0,
+        .Viking | .HotBall | .Steam => 50.0,
+        .Moon | .Magnet => 44.0,
+        .Dance => 48.0,
+        .Blink => 72.0,
+        .Cannon => 34.0,
+        .Kaboom | .Stomp => 70.0,
+        _ => 0.0,
+    }
+}
+
+/// Leaves behind what belongs to a signature shot as it flies. Called once for each step.
+fn Fx.lay(mut f: Fx, b: Ball) {
+    let gap = spacing(b.shot)
+    if b.shot_t <= 0.0 || gap <= 0.0 || b.speed() < 420.0 {
+        f.laid = 0.0
+        return
+    }
+    f.laid += b.speed() * STEP
+    if f.laid < gap { return }
+    f.laid = std.f32.min(f.laid - gap, gap)
+    // With less motion it hangs where it was left.
+    let drift: f32 = if f.calm { 0.0 } else { 1.0 }
+    let off = f.roll(-1.0, 1.0)
+    let here = Mote { kind: .Puff, x: b.x + off * b.r * 0.5, y: b.y + f.roll(-0.6, 0.6) * b.r, vx: b.vx * 0.05 * drift, vy: -f.roll(10.0, 60.0) * drift, ..NO_MOTE }
+    let m = match b.shot {
+        .MixUp => Mote { kind: .Bubble, vy: -f.roll(40.0, 120.0) * drift, span: f.roll(0.6, 1.0), size: f.roll(10.0, 20.0), rgb: FIZZ, ..here },
+        .Viking => Mote { kind: .Flake, vy: f.roll(30.0, 90.0) * drift, span: f.roll(0.45, 0.8), size: f.roll(12.0, 21.0), spin: 3.0 * off * drift, rgb: ICE, ..here },
+        .HotBall => Mote { kind: .Flare, vy: -f.roll(60.0, 150.0) * drift, span: f.roll(0.35, 0.6), size: f.roll(13.0, 22.0), rgb: FLAME_RED, ..here },
+        .Steam => Mote { span: f.roll(0.5, 0.8), size: f.roll(15.0, 23.0), rgb: STEAM_WHITE, ..here },
+        .Cannon => Mote { span: f.roll(0.9, 1.3), size: f.roll(20.0, 32.0), rgb: SOOT, ..here },
+        .Moon => Mote { kind: .Flake, vy: f.roll(10.0, 50.0) * drift, span: f.roll(0.4, 0.75), size: f.roll(9.0, 18.0), spin: 2.0 * off * drift, rgb: if off > 0.0 { 0xFFF3B0 } else { 0xD6E4FF }, ..here },
+        .Dance => Mote { kind: .Bar, x: b.x, y: b.y, vx: 0.0, vy: 0.0, span: 0.55, size: f.roll(26.0, 62.0), rgb: meter(f.next.to_u64()), ..here },
+        .Blink => Mote { kind: .Image, x: b.x, y: b.y, vx: 0.0, vy: 0.0, span: 0.45, size: b.r, rgb: BLINK_PINK, ..here },
+        .Magnet => Mote { kind: .Flake, vx: off * 160.0 * drift, vy: f.roll(-140.0, 140.0) * drift, span: f.roll(0.3, 0.5), size: f.roll(10.0, 17.0), rgb: if off > 0.0 { 0xFF7A7A } else { 0x8FC8FF }, ..here },
+        .Stomp => Mote { kind: .Flake, span: f.roll(0.3, 0.5), size: f.roll(10.0, 16.0), rgb: 0xFF9CCB, ..here },
+        _ => Mote { kind: .Flake, span: f.roll(0.3, 0.5), size: f.roll(11.0, 18.0), rgb: 0xFFE24A, ..here },
+    }
+    f.toss(m)
+}
+
+/// What a shot has left is drawn behind the players, so that no face is hidden.
+fn hangs(k: Grain) -> bool {
+    match k { .Puff | .Bubble | .Flake | .Flare | .Bar | .Image => true, _ => false }
+}
+
+/// Draws one thing that a shot has left. `u` is how far through its life it is.
+fn draw_hanging(mut p: Pen, m: Mote, u: f32) {
+    let fade = std.f32.min(1.0, 2.2 * (1.0 - u))
+    match m.kind {
+        .Puff => {
+            let r = m.size * (0.65 + 0.65 * std.f32.min(u * 2.0, 1.0))
+            let dark = m.rgb == SOOT
+            p.oval(m.x, m.y, r, r)
+            // Black smoke has a pale edge, to be seen at night as well.
+            p.trace(if dark { 0x9A90B0 } else { INK }, fade * 0.6, 4.0)
+            p.glaze(m.rgb, fade * 0.92)
+            p.oval(m.x - r * 0.25, m.y - r * 0.3, r * 0.45, r * 0.4)
+            p.glaze(if dark { 0x5A5270 } else { WHITE }, fade * 0.8)
+        }
+        .Bubble => {
+            let r = m.size * (0.7 + 0.4 * u)
+            p.oval(m.x, m.y, r, r)
+            p.trace(INK, 0.6 * fade, 5.5)
+            p.glaze(m.rgb, 0.7 * fade)
+            p.trace(0xDDFFA8, fade, 3.0)
+            p.dot(m.x - r * 0.35, m.y - r * 0.35, r * 0.22 * fade, WHITE)
+        }
+        .Flake => {
+            let r = m.size * (1.0 - 0.6 * u)
+            p.save()
+            p.shift(m.x, m.y)
+            p.turn(m.turn)
+            glint(mut p, 0.0, 0.0, r + 4.0, INK, 0.55 * fade)
+            glint(mut p, 0.0, 0.0, r, m.rgb, fade)
+            glint(mut p, 0.0, 0.0, r * 0.5, WHITE, fade)
+            p.restore()
+        }
+        .Flare => {
+            let r = m.size * (1.0 - 0.75 * u)
+            tongue(mut p, m.x, m.y, 0.0, -1.0, r * 2.4, r * 0.8, r * 0.4 * std.f32.sin(m.x))
+            p.trace(INK, 0.6 * fade, 4.5)
+            p.glaze(mix(FLAME, FLAME_RED, u), fade)
+            tongue(mut p, m.x, m.y, 0.0, -1.0, r * 1.4, r * 0.45, 0.0)
+            p.glaze(FLAME_CORE, fade)
+        }
+        .Bar => {
+            // A column of a sound meter, falling back to nothing.
+            let high = m.size * (1.0 - u * u)
+            p.begin()
+            p.slab(m.x - 8.0, m.y - high, 16.0, high * 2.0, 6.0)
+            p.trace(INK, 0.7 * fade, 5.0)
+            p.glaze(m.rgb, fade)
+        }
+        .Image => {
+            let a = 0.95 * (1.0 - u)
+            p.oval(m.x, m.y, m.size, m.size)
+            p.glaze(m.rgb, a * 0.75)
+            p.trace(WHITE, a, 4.5)
+        }
+        _ => {}
+    }
+}
+
+/// The wool from the owner's hand to the rival's ankles: slack at first, and as tight as a string
+/// while it pulls them over.
+fn wool_thread(mut p: Pen, hx: f32, hy: f32, fx: f32, fy: f32, tight: bool) {
+    p.begin()
+    p.at(hx, hy)
+    if tight {
+        p.line(fx, fy)
+    } else {
+        p.quad((hx + fx) * 0.5, std.f32.min(std.f32.max(hy, fy) + 70.0, GROUND + 26.0), fx, fy)
+    }
+    p.trace(INK, 0.85, if tight { 9.0 } else { 7.5 })
+    p.trace(WOOL, 1.0, if tight { 5.0 } else { 3.8 })
+    if tight { p.trace(WHITE, 0.9, 1.8) }
+}
+
+/// The charge that the blast leaves in the boot for one kick: a glow and small lightning.
+fn over_charged(mut p: Pen, who: Player, r: Rig, on: f32, t: f32) {
+    let (x, y) = boots(who, r)[0]
+    p.oval(x + 3.0, y - 2.0, 38.0, 31.0)
+    p.glow(x + 3.0, y - 2.0, 5.0, 38.0, 0xFFF4A0, 0.95 * on, 0xFF5A4A, 0.0)
+    let tick = std.f32.floor(t * 12.0)
+    p.begin()
+    for k in 0..4 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 1.57 + tick * 1.3)
+        p.at(x + 3.0 + c * 18.0, y - 4.0 - s * 14.0)
+        p.line(x + 3.0 + c * 26.0 - s * 7.0, y - 4.0 - s * 22.0 + c * 7.0)
+        p.line(x + 3.0 + c * 38.0, y - 4.0 - s * 32.0)
+    }
+    p.trace(INK, on, 7.5)
+    p.trace(0xFFE24A, on, 3.8)
+}

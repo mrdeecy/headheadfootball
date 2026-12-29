@@ -1,5 +1,7 @@
 /// Sheets showing the players' own powers, for checking by eye: ids 40 to 49, and from 100 one
-/// power played out for one side (100 + two per power + side, and 30 more for less motion).
+/// power played out for one side (100 + two per power + side, and 30 more for less motion). 160 to
+/// 163 show every signature shot in flight and 164 to 167 what four of them do to the rival: for the
+/// left, for the right, and both again with less motion.
 namespace thfc
 
 pub fn draw_specials_sheet(mut p: Pen, sheet: u32, t: f32) {
@@ -11,6 +13,7 @@ pub fn draw_specials_sheet(mut p: Pen, sheet: u32, t: f32) {
         46 => own_scene(mut p, 1, t),
         47 => own_scene(mut p, 2, t),
         48 => own_strips_sheet(mut p, 1, t, true),
+        s if s >= 160 => shots_sheet(mut p, s >= 164, (s % 2).to_u64(), (s - 160) % 4 >= 2, t),
         s if s >= 100 => series_sheet(mut p, (s - 100) % 30, s >= 130, t),
         _ => prize_sheet(mut p, t),
     }
@@ -299,6 +302,82 @@ fn series_sheet(mut p: Pen, which: u32, calm: bool, t: f32) {
         p.restore()
     }
     p.sign(power_name(own_kind(n)), 200.0, 30.0, cut(22.0, 3.0, .Middle), WHITE)
+}
+
+/// The signature shot of power `n` by `side`, `after` steps after it was struck.
+fn shot_play(n: u32, side: u64, after: u32, calm: bool) -> Game {
+    let k = own_kind(n)
+    let g = own_setup(n, side, 1.0, calm)
+    let other = 1 - side
+    let face: f32 = if side == 0 { 1.0 } else { -1.0 }
+    let x = MIDDLE - face * 260.0
+    g.two = true
+    g.demo = false
+    g.m.powers.own[side] = k
+    g.m.players[side].x = x
+    g.m.players[side].own_n = 1
+    g.m.players[other].x = MIDDLE + face * (match k { .Moon => if after > 22 { 330.0 } else { 110.0 }, .Magnet => -60.0, .Tangle => 60.0, _ => 330.0 })
+    g.m.ball = Ball.new(x + face * 74.0, GROUND - BALL_R)
+    match k {
+        .Steam => {
+            g.m.players[side].vx = face * 640.0
+            g.m.ball.x = x + face * 110.0
+        }
+        .Blink => {
+            g.m.players[side].own_t = 0.0
+            g.m.players[side].traded_t = 0.9
+        }
+        .Tangle => g.m.players[other].tangled_t = 2.0,
+        .Stomp | .Moon => {
+            g.m.players[side].y = GROUND - 190.0
+            g.m.players[side].grounded = false
+            g.m.ball.y = GROUND - 215.0
+        }
+        .Viking => g.m.ball = Ball { x: x + face * 60.0, y: GROUND - 330.0, vx: 0.0, vy: 300.0, ..g.m.ball },
+        _ => {}
+    }
+    own_settle(mut g)
+    let since: u32 = 0
+    for step in 0..200 {
+        let run = if k == Power.Steam { series_bits(k, side, 0) } else { 0 }
+        series_step(mut g, side, run | if step < 4 && k != Power.Viking { BTN_KICK } else { 0 })
+        if g.m.ball.shot_t > 0.0 || since > 0 { since += 1 }
+        if since >= after { break }
+    }
+    g
+}
+
+/// The last beat of the dance, `after` steps on.
+fn drop_play(side: u64, after: u32, calm: bool) -> Game {
+    let g = own_setup(11, side, 1.0, calm)
+    g.m.powers.own[side] = .Dance
+    g.m.players[1 - side].dance_t = DANCE_SECONDS - (DANCE_BEATS - 1).to_f32() * BEAT_STEPS.to_f32() * STEP + 3.0 * STEP
+    own_settle(mut g)
+    for _ in 0..(after + 4) { series_step(mut g, side, 0) }
+    g
+}
+
+fn shots_sheet(mut p: Pen, blows: bool, side: u64, calm: bool, t: f32) {
+    let more = (t / STEP).to_u32()
+    let four: [u32; 4] = [2, 11, 7, 10]
+    let count: u64 = if blows { 4 } else { 12 }
+    let across: u64 = if blows { 2 } else { 4 }
+    for i in 0..count {
+        let wide = VIEW_W / across.to_f32()
+        let high: f32 = if blows { 450.0 } else { 300.0 }
+        let n = if blows { four[i % 4] } else { i.to_u32() + 1 }
+        let x = (i % across).to_f32() * wide
+        let y = (i / across).to_f32() * high
+        let g = if blows && n == 11 { drop_play(side, 14 + more, calm) } else { shot_play(n, side, (if blows { 20 } else { 26 }) + more, calm) }
+        let zoom: f32 = if blows { 0.8 } else { 0.5 }
+        window(mut p, g.stage, x, y, wide - 2.0, high - 2.0, if blows { 300.0 } else { if side == 0 { 330.0 } else { 470.0 } }, if blows { 330.0 } else { 290.0 }, zoom)
+        g.draw_people(mut p)
+        g.fx.draw_motes(mut p)
+        g.draw_struck(mut p)
+        p.restore()
+        p.restore()
+        p.sign(power_name(own_kind(n)), x + 110.0, y + 26.0, cut(18.0, 3.0, .Middle), WHITE)
+    }
 }
 
 /// Four powers to a sheet, a row each.
