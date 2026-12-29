@@ -23,12 +23,12 @@ What there is to play: one player against the computer (three levels), two playe
 
 | | |
 |---|---|
-| On GitHub (https://github.com/mrdeecy/headheadfootball.git, branch `main`, commit `ab6b025`, pushed on 2026-12-29 at the owner's word) | Phone controls, six pieces of music, the `assets` folder, stands and crowds, five more characters, two more stadiums, dances and fireworks, eight ball designs, bigger phone buttons, the complete white glow, the loading animation, no key note under the main menu, no "P" under pause, the star bubble with thirteen own powers that strike the rival, the three new losing animations, the owner's recordings (goal clip, stadium crowd, groan off the bar, winner's cheer), confetti over the whole pitch, lines that fit the defeat, arrows and Space shown to one player, King Rumble's lockdown that never scores by itself and stops both players, with the royal slam and the royal shot, the HeadHead Cup with four bosses who take turns, names of one size on the scoreboard, fans who support one player with signs and faces, ball sounds from the owner's recording, an icon in the browser tab |
-| Finished, not on GitHub yet | **Signature shots:** the own powers of the other twelve players got better, as King Rumble's did. Each star now gives its owner something to do with the ball, with a trail of its own (section 6). Also a bug fixed: Brine's own header could strike Brine down |
+| On GitHub (https://github.com/mrdeecy/headheadfootball.git, branch `main`, commit `792bdaa`, pushed on 2026-12-29 at the owner's word) | Phone controls, six pieces of music, the `assets` folder, stands and crowds, five more characters, two more stadiums, dances and fireworks, eight ball designs, bigger phone buttons, the complete white glow, the loading animation, no key note under the main menu, no "P" under pause, the star bubble with thirteen own powers that strike the rival, the three new losing animations, the owner's recordings (goal clip, stadium crowd, groan off the bar, winner's cheer), confetti over the whole pitch, lines that fit the defeat, arrows and Space shown to one player, King Rumble's lockdown that never scores by itself and stops both players, with the royal slam and the royal shot, the signature shots of the other twelve players (section 6), the HeadHead Cup with four bosses who take turns, names of one size on the scoreboard, fans who support one player with signs and faces, ball sounds from the owner's recording, an icon in the browser tab |
+| Finished, not on GitHub yet | Nothing |
 | **In progress** | Nothing |
-| **Next step** | The owner plays the signature shots on their private page. Correct what they do not like. Push only after their word |
+| **Next step** | The owner plays the game on the hosted page. Correct what they do not like. Push only after their word |
 
-Everything is committed and pushed (`ab6b025`). Commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
+Everything is committed and pushed (`792bdaa`). Commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
 
 ---
 
@@ -725,9 +725,9 @@ After each: tests, pictures or measurements, this guide, `README.md` if players 
 
 ## 13. Change log
 
-Newest first. "Local" means not on GitHub yet. The first entry is local. The next three went up in `ab6b025`, those below them in `368a47e` or earlier.
+Newest first. "Local" means not on GitHub yet. The first entry went up in `792bdaa`, the next three in `ab6b025`, those below them in `368a47e` or earlier.
 
-- **2026-12-29, local:** signature shots for the other twelve players: Express shot, Thread yank, Smoke trail, Double image, Fizz shot, Sky volley, Reverse polarity, Thunder shot, Flambé shot, Comet shot, Bass drop, Horn header. New file `src/art/trails.blood`. Fixed: Brine could be struck down by their own headed cannonball when the rival had touched the ball last. Everybody now meets the targets; the clearest gains after a star are Nana Boo's (39 / 42 / 37 to 47 / 48 / 46%), Helga's (40 / 42 / 38 to 51 / 51 / 46%) and Brine's. Matches without power-ups are exactly as before. 15 new tests, 207 in all.
+- **2026-12-29:** signature shots for the other twelve players: Express shot, Thread yank, Smoke trail, Double image, Fizz shot, Sky volley, Reverse polarity, Thunder shot, Flambé shot, Comet shot, Bass drop, Horn header. New file `src/art/trails.blood`. Fixed: Brine could be struck down by their own headed cannonball when the rival had touched the ball last. Everybody now meets the targets; the clearest gains after a star are Nana Boo's (39 / 42 / 37 to 47 / 48 / 46%), Helga's (40 / 42 / 38 to 51 / 51 / 46%) and Brine's. Matches without power-ups are exactly as before. 15 new tests, 207 in all.
 - **2026-12-29:** King Rumble can no longer walk through their own gate. It stopped them only once a ball was behind it; now it stops both players for as long as it is down. The balance did not move, as the computer player always shot from outside.
 - **2026-12-29:** King Rumble's Castle Gate got a royal slam (the landing throws the rival away from their goal) and a royal shot (harder kicks with a golden trail while it is down). Won matches went from 50.4 / 54.0 / 49.4% to 49.6 / 55.1 / 52.9%, scored first after a star from 48 / 51 / 46% to 51 / 59 / 57%. A scene of it in sheets 124 and 125.
 - **2026-12-29:** King Rumble's Castle Gate locks the rival out and no longer scores by itself: a ball behind it moves by its own force, nobody can touch it, and the gate lifts on time. The computer defender then goes over the ball instead of pushing it in. `Ball.drawn_in` and `Ball.helped_in` are gone.
