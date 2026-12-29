@@ -23,12 +23,12 @@ What there is to play: one player against the computer (three levels), two playe
 
 | | |
 |---|---|
-| On GitHub (https://github.com/mrdeecy/headheadfootball.git, branch `main`, commit `e3bccb1`) | The first eight characters, three stadiums, four power-ups (giant ball, freeze, speed boost, big goal), the cup, the pause button, the full-width picture |
-| Finished, only on the owner's computer | Phone controls, six pieces of music, the `assets` folder, stands and crowds, five more characters, two more stadiums, dances and fireworks, eight ball designs, bigger phone buttons, the complete white glow, the loading animation, no key note under the main menu, no "P" under pause, the star bubble with thirteen own powers that strike the rival, the three new losing animations, the owner's recordings (goal clip, stadium crowd, groan off the bar, winner's cheer), confetti over the whole pitch, lines that fit the defeat, arrows and Space shown to one player, King Rumble's lockdown, the HeadHead Cup with four bosses who take turns, names of one size on the scoreboard, fans who support one player with signs and faces, ball sounds from the owner's recording, an icon in the browser tab |
+| On GitHub (https://github.com/mrdeecy/headheadfootball.git, branch `main`, commit `368a47e`, pushed on 2026-12-29 after the owner played it) | Phone controls, six pieces of music, the `assets` folder, stands and crowds, five more characters, two more stadiums, dances and fireworks, eight ball designs, bigger phone buttons, the complete white glow, the loading animation, no key note under the main menu, no "P" under pause, the star bubble with thirteen own powers that strike the rival, the three new losing animations, the owner's recordings (goal clip, stadium crowd, groan off the bar, winner's cheer), confetti over the whole pitch, lines that fit the defeat, arrows and Space shown to one player, King Rumble's lockdown, the HeadHead Cup with four bosses who take turns, names of one size on the scoreboard, fans who support one player with signs and faces, ball sounds from the owner's recording, an icon in the browser tab |
+| Finished, not on GitHub yet | Nothing |
 | **In progress** | Nothing |
-| **Next step** | The owner plays the game and listens to it. Correct what they do not like. Only after their word: GitHub |
+| **Next step** | The owner plays the game on the hosted page and listens to it. Correct what they do not like. Push only after their word |
 
-**Careful: everything after `e3bccb1` is not even committed**, and many files (all of `assets/`, this guide, about 15 in `src/`) are new to git. `git checkout`, `git reset`, `git stash` or `git clean` would destroy weeks of work. Do not run them.
+Everything is committed and pushed (`368a47e`). Keep it that way: commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
 
 ---
 
@@ -702,7 +702,7 @@ After each: tests, pictures or measurements, this guide, `README.md` if players 
 
 ## 13. Change log
 
-Newest first. "Local" means not on GitHub yet.
+Newest first. "Local" means not on GitHub yet; everything up to 2026-12-29 went up in `368a47e`.
 
 - **2026-12-29, local:** an icon for the browser's tab: Rusty's head (`web/icon.svg`, `web/icon.png`), inside the page like everything else.
 - **2026-12-29, local:** five faults in the own powers, found by a review with random play: a drifting rival could hop off a flyer's head and leave the picture; a Blink into the air allowed a jump from there; a strike that waited could be cut short at once; with the same star on both sides the left player always won; a waiting Dance Loop already made DJ Loop faster. A locked-in ball now always scores within a second.
