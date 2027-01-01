@@ -12,6 +12,7 @@ fn own_sound_from(id: u32) -> Sound {
         38 => .MixUpUp, 39 => .StompUp, 40 => .MagnetUp, 41 => .KaboomUp, 42 => .HotUp,
         43 => .MoonUp, 44 => .ReplayUp, 45 => .VikingUp, 46 => .Barge, 47 => .Fire, 48 => .Smash,
         49 => .Blink, 50 => .Stomp, 51 => .Burn, 54 => .Beat, 55 => .Tumble, 56 => .Yelp, 57 => .GateUp,
+        59 => .Squelch,
         _ => .Burst,
     }
 }
@@ -42,6 +43,7 @@ fn own_sound_ms(s: Sound) -> f64 {
         .Tumble => 320.0,
         .Yelp => 420.0,
         .GateUp => 800.0,
+        .Squelch => 420.0,
         _ => 0.0,
     }
 }
@@ -228,6 +230,13 @@ fn render_own(mut tr: audio.sfx.Track, s: Sound) {
             tr.strike(at(200.0), .Metal, 293.7, 500.0, 0.6, 0.1, 0.52)
             tr.tap(at(200.0), 95.0, 0.4, 420.0, 0.7, 0.0, 0.68)
             burst(mut tr, 200.0, 340.0, 0.04, 0.22, 0.002, 0.08, 0.0, 0.5)
+        }
+        .Squelch => {
+            // Two wet smacks, each with a bubble that closes behind it.
+            burst(mut tr, 0.0, 150.0, 0.03, 0.16, 0.006, 0.05, -0.1, 0.55)
+            slide(mut tr, 10.0, 150.0, Slide { from: 420.0, to: 150.0, wobble: 31.0, depth: 0.16, partials: 3, attack: 0.008, release: 0.05 }, -0.1, 0.24)
+            burst(mut tr, 170.0, 170.0, 0.04, 0.2, 0.006, 0.05, 0.1, 0.45)
+            slide(mut tr, 180.0, 200.0, Slide { from: 170.0, to: 560.0, wobble: 27.0, depth: 0.14, partials: 3, attack: 0.01, release: 0.06 }, 0.1, 0.2)
         }
         _ => {}
     }

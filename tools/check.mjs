@@ -117,7 +117,7 @@ async function onePlayer(measured) {
   expect(await p.playing(), '1 player: rematch')
   expect(await p.memory() === before, `1 player: memory does not grow (${before} bytes)`)
   // The main theme is music, so it is not among the sounds.
-  expect(await p.eval('THFC.sounds()') === 58, '1 player: all 50 sounds and the eight recordings are ready')
+  expect(await p.eval('THFC.sounds()') === 59, '1 player: all 51 sounds and the eight recordings are ready')
   return p
 }
 
@@ -138,6 +138,8 @@ function music(p) {
 /** The middle of the rematch button on the result screen, in the game's own 1600 by 900. */
 const REMATCH = [800, 444]
 const RESUME = [800, 400]
+/** The button of the wins and losses in the main menu. */
+const RECORD = [936, 716]
 /** The pause button, which stays in the corner of a wider window. */
 const PAUSE = side => [1544 + side, 50]
 /** Where a point of the game is in the window. */
@@ -146,12 +148,34 @@ async function at(p, x, y) {
   return [left + (x + side) * high / 900, top + y * high / 900]
 }
 
+/** The round arrow on a card, for the mouse and for a finger, and the name beside it as 4060 shades of green. */
+const SPIN = (card, finger) => finger ? [466 + card * 1000, 534] : [470 + card * 1000, 528]
+const named = (p, card) => p.eval(`(()=>{
+  const c=document.querySelector('canvas'),k=c.height/900,s=document.createElement('canvas');s.width=145;s.height=28
+  const q=s.getContext('2d',{willReadFrequently:true});q.drawImage(c,(${110 + card * 1000}+THFC.side())*k,506*k,290*k,56*k,0,0,145,28)
+  return [...q.getImageData(0,0,145,28).data].filter((_,i)=>i%4===1)})()`)
+/** Another name changes a thousand points and more. A change of the page's drawing detail moves only soft edges. */
+const other = (a, b) => a.filter((v, i) => Math.abs(v - b[i]) > 60).length > 200
+/** One press of the round arrow: another name on this card after the spin, and the same one as before on the other. */
+async function spin(p, card, finger) {
+  const was = [await named(p, 0), await named(p, 1)]
+  const spot = await at(p, ...SPIN(card, finger))
+  await (finger ? p.touch(...spot) : p.click(...spot)); await sleep(300)
+  await p.see(`spin-${card}`)
+  await sleep(1500)
+  const now = [await named(p, 0), await named(p, 1)]
+  expect(other(now[card], was[card]) && !other(now[1 - card], was[1 - card]), `${p.name}: the round arrow picks another player for card ${card + 1} only`)
+}
+
 async function twoPlayers() {
   const p = await open('two')
   await p.click(960, 619)                 // "2 players"
   await sleep(1200)
   await p.see('setup')
-  await p.click(1090, 506); await sleep(300) // next stadium
+  await spin(p, 0, false)
+  await spin(p, 1, false)
+  await p.click(760, 506); await sleep(300) // one back from the first stadium is RANDOM
+  await p.see('random')
   await p.click(960, 847); await sleep(1200) // "Kick off!"
   expect(await p.playing(), '2 players: the match starts from the mouse')
   await sleep(2800)
@@ -188,6 +212,16 @@ async function twoPlayers() {
   await p.click(...await at(p, ...PAUSE(await p.eval('THFC.side()')))); await sleep(400)
   expect(!(await p.playing()), 'the pause button works in a wide window')
   await p.see('wide-pause')
+  // The match was counted once, for two players, and the count is still there when the page opens again.
+  const count = await p.eval('localStorage.getItem("top-heavy-fc-record")')
+  expect(/^\[0,0,(1,0|0,1)\]$/.test(count), `the match is in the record (${count})`)
+  await p.eval('location.reload()').catch(() => {})
+  await sleep(500)
+  await until(() => p.eval('window.THFC?.frames > 30').catch(() => false), 15)
+  expect(await p.eval('JSON.stringify(THFC.record())') === count, 'the record is still there after a reload')
+  await p.resize(1920, 1080); await sleep(700)
+  await p.click(...await at(p, ...RECORD)); await sleep(1300)
+  await p.see('record')
   return p
 }
 
@@ -229,20 +263,22 @@ async function phone() {
   const slide = async (id, x, y) => p.slide(id, ...await spot(x, y))
   /** The buttons the fingers have pressed since this was last asked. */
   const pressed = async () => { await sleep(120); return p.eval('(()=>{const f=THFC.fingers;THFC.fingers=0;return f})()') }
-  await tap(1040, 570, 1300)
+  await tap(861, 570, 1300)
   await p.see('help')
   await tap(535, 820, 1200)
   let most = 0
-  for (let i = 0; i < 5; i++) {
+  // The five stadiums one after the other, and RANDOM after the last.
+  for (let i = 0; i < 6; i++) {
     await tap(560, 440, 1300)
     if (i) await tap(981, 380)
-    if (i === 1) await p.see('setup')
+    if (i === 1) { await p.see('setup'); await spin(p, 0, true); await spin(p, 1, true) }
+    if (i === 5) await p.see('random')
     await tap(800, 756, 1300)
-    expect(await p.playing(), `phone: a match starts in stadium ${i + 1}`)
+    expect(await p.playing(), `phone: a match starts in ${i < 5 ? `stadium ${i + 1}` : 'a random stadium'}`)
     await sleep(700)
     await p.see(`stadium-${i + 1}`)
     most = Math.max(most, await p.eval('THFC.tracks().length - 1'))
-    if (i < 4) { await tap(1532 + side, 62); await tap(1040, 526, 1300) }
+    if (i < 5) { await tap(1532 + side, 62); await tap(1040, 526, 1300) }
   }
   expect(most > 0 && most <= 5, `phone: no more than five pieces of music are kept (${most})`)
   await sleep(1800)

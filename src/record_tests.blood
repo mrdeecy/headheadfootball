@@ -1,0 +1,25 @@
+namespace thfc
+
+test "no matches, no win rate" {
+    assert(rate([0, 0], 0) == "-" && NO_TALLY.boxes() == 0)
+}
+
+test "five matches: wins, losses, rates and boxes" {
+    let r = NO_RECORD
+    for who in [0u32, 1, 1, 0, 0] { r.add(SOLO, who) }
+    let t = r.session[SOLO]
+    assert(t.won[0] == 3 && t.won[1] == 2 && t.boxes() == 5)
+    assert(rate(t.won, 0) == "60%" && rate(t.won, 1) == "40%")
+    assert(t.winner(0) == 0 && t.winner(1) == 1 && t.winner(2) == 1 && t.winner(3) == 0 && t.winner(4) == 0)
+    // The other kind has nothing to do with it.
+    assert(r.session[DUO].won[0] == 0 && r.session[DUO].won[1] == 0 && r.ever[SOLO][0] == 3 && r.ever[DUO][0] == 0)
+    assert(rate([1, 9], 0) == "10%" && rate([1, 4], 0) == "20%" && rate([1, 2], 0) == "33%" && rate([2, 1], 0) == "67%")
+}
+
+test "after more matches than boxes the last ones are shown and all are counted" {
+    let r = NO_RECORD
+    for i in 0..57 { r.add(DUO, if i % 3 == 0 { 1 } else { 0 }) }
+    let t = r.session[DUO]
+    assert(t.won[0] + t.won[1] == 57 && t.won[1] == 19 && t.boxes() == BOXES)
+    for i in 0..BOXES { assert(t.winner(i) == (if (37 + i) % 3 == 0 { 1 } else { 0 })) }
+}

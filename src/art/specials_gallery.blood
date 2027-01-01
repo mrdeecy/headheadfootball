@@ -46,8 +46,8 @@ fn own_icons_sheet(mut p: Pen, t: f32) {
             draw_timer(mut p, x, y + 150.0, k, 0.3)
         }
     }
-    // The ordinary seven, to compare.
-    for i in 0..7 { draw_timer(mut p, 80.0 + i.to_f32() * 70.0, 878.0, power_from(i.to_u32()), 0.3) }
+    // The ordinary ones, to compare.
+    for i in 0..POWERS.to_u64() { draw_timer(mut p, 34.0 + i.to_f32() * 54.0, 878.0, power_from(i.to_u32()), 0.3) }
     for i in 0..14 { draw_timer(mut p, 620.0 + i.to_f32() * 68.0, 878.0, own_kind(i.to_u32()), 0.3) }
 }
 
@@ -345,6 +345,40 @@ fn shot_play(n: u32, side: u64, after: u32, calm: bool) -> Game {
         if since >= after { break }
     }
     g
+}
+
+/// The power header and the weights in a match, `t` seconds on: the header flying by the left and the
+/// right player, then the jump of a player with springs, without the weights and with them.
+pub fn draw_feats_sheet(mut p: Pen, t: f32) {
+    let steps = (t / STEP).to_u32()
+    for i in 0..4 {
+        let side: u64 = i % 2
+        let face: f32 = if side == 0 { 1.0 } else { -1.0 }
+        let g = own_setup(if i < 2 { i.to_u32() * 3 + 2 } else { 5 }, side, 1.0, false)
+        g.two = true
+        g.demo = false
+        g.m.players[side].own_t = 0.0
+        g.m.powers.on = true
+        g.m.powers.next_in = 99.0
+        if i < 2 {
+            g.m.players[side].nod_t = 4.0
+            g.m.players[1 - side].x = MIDDLE + face * 420.0
+            g.m.ball = Ball.new(g.m.players[side].x + face * 110.0, GROUND - 190.0)
+            g.m.ball.vx = -face * 400.0
+        } else {
+            g.m.players[side].spring_t = 6.0
+            if i == 3 { g.m.players[side].heavy_t = 5.0 }
+        }
+        own_settle(mut g)
+        for _ in 0..steps { series_step(mut g, side, if i < 2 { 0 } else { BTN_JUMP }) }
+        let x = (i % 2).to_f32() * 800.0
+        let y = (i / 2).to_f32() * 450.0
+        window(mut p, if i == 1 { 4 } else { i.to_u32() }, x, y, 798.0, 448.0, 300.0, 240.0, 0.8)
+        g.draw_people(mut p)
+        g.fx.draw_motes(mut p)
+        p.restore()
+        p.restore()
+    }
 }
 
 /// The last beat of the dance, `after` steps on.

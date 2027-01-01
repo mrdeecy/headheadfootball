@@ -1,0 +1,148 @@
+/// The wins and losses: of this session, which begins when the page opens, and of all time.
+namespace thfc
+
+/// How many of the last matches have a box.
+pub const BOXES: u32 = 20
+/// Two people on one keyboard, and somebody against the computer, are counted apart.
+pub const SOLO: u64 = 0
+pub const DUO: u64 = 1
+
+/// The matches of one kind in this session.
+@repr(C)
+@derive(Copy)
+pub struct Tally {
+    /// Wins of the left side, which is the person when they play alone, and of the right side.
+    pub won: [u32; 2]
+    /// The winners of the last matches, a bit for each, the newest lowest.
+    pub last: u32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Record {
+    pub session: [Tally; 2]
+    /// Wins of all time, by kind and side. The page keeps them on the device.
+    pub ever: [[u32; 2]; 2]
+}
+
+const NO_TALLY: Tally = Tally { won: [0, 0], last: 0 }
+pub const NO_RECORD: Record = Record { session: [NO_TALLY; 2], ever: [[0, 0]; 2] }
+
+/// Counts a finished match that side `who` won.
+pub fn Record.add(mut r: Record, kind: u64, who: u32) {
+    let t = r.session[kind]
+    t.won[who.to_u64()] += 1
+    t.last = (t.last % 0x80000) * 2 + who
+    r.session[kind] = t
+    r.ever[kind][who.to_u64()] += 1
+}
+
+/// The share of these matches that `side` won, as a whole percentage, or a dash before the first.
+pub fn rate(won: [u32; 2], side: u64) -> str {
+    let all = won[0] + won[1]
+    if all == 0 { return "-" }
+    let part = (won[side] * 200 + all) / (all * 2)
+    "${part}%"
+}
+
+/// How many boxes are filled.
+pub fn Tally.boxes(t: Tally) -> u32 { std.num.min(t.won[0] + t.won[1], BOXES) }
+
+/// Who won the match in box `i`, counting from the oldest one shown.
+pub fn Tally.winner(t: Tally, i: u32) -> u32 {
+    let n = t.last
+    for _ in i + 1..t.boxes() { n /= 2 }
+    n % 2
+}
+
+/// A row of square boxes, one for each match: W or L for `side`, the newest on the right. `land` is how
+/// far the newest has popped in.
+pub fn draw_boxes(mut p: Pen, t: Tally, side: u64, x: f32, y: f32, size: f32, step: f32, land: f32) {
+    let full = t.boxes()
+    for i in 0..BOXES {
+        let left = x + i.to_f32() * step
+        if i >= full || (i + 1 == full && land < 1.0) {
+            p.panel(left, y, size, size, size * 0.2)
+            p.glaze(WHITE, 0.07)
+            p.trace(WHITE, 0.22, 2.5)
+        }
+        if i >= full { continue }
+        let won = t.winner(i).to_u64() == side
+        let k = if i + 1 == full { land } else { 1.0 }
+        p.save()
+        p.shift(left + size * 0.5, y + size * 0.5)
+        p.zoom(k, k)
+        p.panel(-size * 0.5, -size * 0.5, size, size, size * 0.2)
+        p.fill(if won { 0x1F9E4B } else { 0xD93A3A })
+        p.trace(WHITE, 0.55, 2.5)
+        p.text(if won { "W" } else { "L" }, 0.0, size * 0.24, cut(size * 0.48, 2.7, .Middle), WHITE)
+        p.restore()
+    }
+}
+
+/// The session so far, in a strip along the bottom of a result.
+pub fn draw_strip(mut p: Pen, r: Record, two: bool, since: f32, calm: bool) {
+    let t = r.session[if two { DUO } else { SOLO }]
+    let rows: u64 = if two { 2 } else { 1 }
+    let (top, high): (f32, f32) = if two { (790.0, 92.0) } else { (802.0, 64.0) }
+    p.card(190.0, top, 1220.0, high)
+    let land = if calm { 1.0 } else { pop_in(since - 0.7) }
+    for side in 0..rows {
+        let y = top + high * 0.5 + (if two { side.to_f32() * 42.0 - 21.0 } else { 0.0 })
+        let who: str = if !two { "YOU" } else if side == 0 { "PLAYER 1" } else { "PLAYER 2" }
+        p.text(who, 222.0, y + 9.0, cut(17.0, 2.7, .Left), GOLD)
+        p.text("W ${t.won[side]}", if two { 378.0 } else { 300.0 }, y + 9.0, cut(18.0, 2.7, .Left), 0x7BE89A)
+        p.text("L ${t.won[1 - side]}", if two { 456.0 } else { 382.0 }, y + 9.0, cut(18.0, 2.7, .Left), 0xFF9A92)
+        let size: f32 = if two { 29.0 } else { 34.0 }
+        let step: f32 = if two { 32.0 } else { 35.0 }
+        draw_boxes(mut p, t, side, if two { 530.0 } else { 462.0 }, y - size * 0.5, size, step, land)
+        p.text("WIN RATE ${rate(t.won, side)}", 1384.0, y + 9.0, cut(if two { 17.0 } else { 18.0 }, 2.7, .Right), WHITE)
+    }
+}
+
+const COLUMNS: [f32; 4] = [860.0, 1010.0, 1160.0, 1330.0]
+
+/// The names of the columns, over a card that `label` is the title of.
+fn draw_heads(mut p: Pen, label: str, y: f32) {
+    p.text(label, 226.0, y, cut(22.0, 2.8, .Left), GOLD)
+    let heads: [str; 4] = ["PLAYED", "WON", "LOST", "WIN RATE"]
+    for i in 0..4 { p.text(heads[i], COLUMNS[i], y, cut(16.0, 2.6, .Middle), 0xCFC8F0) }
+}
+
+fn draw_line(mut p: Pen, label: str, won: [u32; 2], side: u64, y: f32) {
+    p.text(label, 226.0, y, cut(19.0, 2.6, .Left), WHITE)
+    let t = cut(22.0, 2.7, .Middle)
+    p.text("${won[0] + won[1]}", COLUMNS[0], y, t, WHITE)
+    p.text("${won[side]}", COLUMNS[1], y, t, 0x7BE89A)
+    p.text("${won[1 - side]}", COLUMNS[2], y, t, 0xFF9A92)
+    p.text(rate(won, side), COLUMNS[3], y, t, GOLD)
+}
+
+/// Both records, for the screen of their own.
+pub fn draw_record(mut p: Pen, r: Record) {
+    p.card(180.0, 134.0, 1240.0, 222.0)
+    draw_heads(mut p, "YOU AGAINST THE COMPUTER", 176.0)
+    draw_line(mut p, "THIS SESSION", r.session[SOLO].won, 0, 222.0)
+    draw_line(mut p, "ALL TIME", r.ever[SOLO], 0, 264.0)
+    draw_boxes(mut p, r.session[SOLO], 0, 226.0, 290.0, 46.0, 58.1, 1.0)
+    p.card(180.0, 370.0, 1240.0, 382.0)
+    draw_heads(mut p, "TWO PLAYERS", 412.0)
+    for i in 0..2 {
+        let y = i.to_f32() * 42.0
+        draw_line(mut p, if i == 0 { "PLAYER 1: THIS SESSION" } else { "PLAYER 2: THIS SESSION" }, r.session[DUO].won, i, 458.0 + y)
+        draw_line(mut p, if i == 0 { "PLAYER 1: ALL TIME" } else { "PLAYER 2: ALL TIME" }, r.ever[DUO], i, 546.0 + y)
+        p.text(if i == 0 { "P1" } else { "P2" }, 226.0, 645.0 + i.to_f32() * 56.0, cut(19.0, 2.7, .Left), GOLD)
+        draw_boxes(mut p, r.session[DUO], i, 286.0, 612.0 + i.to_f32() * 56.0, 46.0, 55.1, 1.0)
+    }
+}
+
+/// The screen with both records.
+fn Game.record_screen(mut g: Game, mut p: Pen) {
+    g.draw_world(mut p, false)
+    p.shade(0.40)
+    draw_shout(mut p, "WINS AND LOSSES", 800.0, 106.0, 54.0, g.since, GOLD, g.calm)
+    draw_record(mut p, g.record)
+    g.steer(1)
+    let (y, h): (f32, f32) = if g.input.touch { (822.0, 96.0) } else { (816.0, 74.0) }
+    if g.button(mut p, 0, 800.0, y, 300.0, h, "BACK", CORAL) || g.tapped(TAP_BACK) { g.go(.Title) }
+}

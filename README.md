@@ -1,6 +1,6 @@
 # HeadHeadFootball
 
-An original big-head football game for the browser, for one player against the computer (on a computer or a phone) or two players on one keyboard. It has thirteen characters, five stadiums, power-ups and a knockout cup. The game itself (rules, computer players, animation, drawing and sound) is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. A small JavaScript host only passes key presses and touches in and puts the drawing and sound on screen.
+An original big-head football game for the browser, for one player against the computer (on a computer or a phone) or two players on one keyboard. It has thirteen characters, five stadiums, power-ups, a knockout tournament and a record of your wins and losses. The game itself (rules, computer players, animation, drawing and sound) is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. A small JavaScript host only passes key presses and touches in and puts the drawing and sound on screen.
 
 ## Play
 
@@ -22,7 +22,7 @@ Hold the phone on its side. There are two styles of control. Switch between them
 | Buttons | Left and right buttons, bottom left corner | Up button between them | Tap anywhere else |
 | Swipe | Swipe left or right and hold; lift to stop | Swipe up | Tap anywhere |
 
-Use both thumbs to run, jump and kick at the same time. Phones play one-player matches and the cup; two players need a keyboard.
+Use both thumbs to run, jump and kick at the same time. Phones play one-player matches and the tournament; two players need a keyboard.
 
 ### Power-ups
 
@@ -37,6 +37,10 @@ They float over the pitch in bubbles during a match. Run into one, or kick the b
 | Shrink | Your rival gets smaller for a few seconds |
 | High jump | You jump higher |
 | Goal shield | A barrier guards your own goal for a short time |
+| Power shot | Every kick of yours flies at full power for 6 seconds |
+| Slow kick | Your rival's kicks are weak and slow, and they cannot jump as high, for 6 seconds |
+| Slime | Your rival slides about in slime and slips over for 6 seconds |
+| Power header | Every header of yours flies forward at full power for 6 seconds |
 | Gold star | You get the power that only your player has |
 
 Each player's own power:
@@ -59,13 +63,21 @@ Each player's own power:
 
 All of these can be switched off before a match.
 
-### The HeadHead Cup
+### Tournament: the HeadHead Cup
 
-A one-player knockout for eight of the thirteen characters: quarter-final, semi-final and final, each harder than the last. King Rumble, Queen Kaboom, Mr Clunk and Nana Boo take turns waiting in the final. After a defeat you can try the same match again. A cup in progress waits in the main menu until the page is closed.
+Choose Tournament in the main menu. A one-player knockout for eight of the thirteen characters: quarter-final, semi-final and final, each harder than the last. King Rumble, Queen Kaboom, Mr Clunk and Nana Boo take turns waiting in the final. After a defeat you can try the same match again. A tournament in progress waits in the main menu until the page is closed.
+
+### Wins and losses
+
+After every match, a row of boxes shows how this session is going: a green W for a win, a red L for a loss, and your win rate in percent. Record in the main menu shows more: matches played, won and lost, for this session and for all time. Matches against the computer (the tournament included) and matches between two players are counted apart, and two players each get their own row.
+
+The session starts anew each time the page opens. The all-time record stays in your browser on this device. Only matches played to the end count.
 
 ### Menus and music
 
 Every match gets a new ball: there are eight color designs, and never the same one twice running. The color changes only how the ball looks.
+
+Can't decide? The round arrow beside a player's name spins to a random one, and after the last stadium comes RANDOM: you find out where you play when the match begins, and a rematch goes somewhere else. The R key does both, for whatever is highlighted.
 
 Menus: arrow keys or W / S to move, Enter to choose. P, Esc or the button at the top right pauses a match; M mutes.
 
@@ -86,7 +98,7 @@ node tools/check.mjs          # full playthrough in headless Chrome (also a phon
 
 ## Layout
 
-- `src/` the game, in Blood (`sim/` physics and rules, `art/` drawing, `game.blood` menus and screens, `cup.blood` the knockout cup, `touch.blood` fingers on a screen, `playlist.blood` the music of each match)
+- `src/` the game, in Blood (`sim/` physics and rules, `art/` drawing, `game.blood` menus and screens, `cup.blood` the tournament, `record.blood` wins and losses, `touch.blood` fingers on a screen, `playlist.blood` the music of each match)
 - `assets/` the sounds and music (`sounds/`) and the goal celebrations (`celebrations/`), also in Blood: they are made by code, not recorded or drawn. The exceptions are eight recordings: `stadium-crowd.mp3` (the crowd during a match), `missed-goal.mp3` (its groan after a shot on the bar), `goal-celebration.mp3` (a goal), `victory-crowd.mp3` (the cheer for the winner at the end), `kick-one.wav` and `kick-two.wav` (each player's kick), `ball-head.wav` (the ball on a head or body) and `ball-grass.wav` (the ball on the ground)
 - `agent.md` a detailed guide to the whole project, for agents and anyone else who works on it
 - `web/` the thin browser host

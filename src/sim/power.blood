@@ -34,10 +34,18 @@ pub enum Power {
     Dance
     Viking
     Gate
+    /// Shared again. Every kick of whoever took it leaves at full speed.
+    Smash
+    /// The opponent's kicks are slow.
+    Heavy
+    /// The opponent slips about.
+    Slime
+    /// Every ball that whoever took it heads forward flies at full speed.
+    Nod
 }
 
 /// How many powers are shared by all players.
-pub const POWERS: u32 = 7
+pub const POWERS: u32 = 11
 
 /// Small enough that it still crosses the line against a defender at the back of the net.
 pub const GIANT_R: f32 = 46.0
@@ -50,6 +58,10 @@ pub const BIG_GOAL_SECONDS: f32 = 8.0
 pub const SMALL_SECONDS: f32 = 6.5
 pub const SPRING_SECONDS: f32 = 8.0
 pub const SHIELD_SECONDS: f32 = 4.5
+pub const SMASH_SECONDS: f32 = 6.0
+pub const HEAVY_SECONDS: f32 = 6.0
+pub const SLIME_SECONDS: f32 = 6.0
+pub const NOD_SECONDS: f32 = 6.0
 
 pub const PICKUP_R: f32 = 36.0
 /// The ball only has to brush the rays round a bubble.
@@ -112,7 +124,7 @@ pub fn Powers.new(on: bool) -> Powers {
 }
 
 pub fn power_from(n: u32) -> Power {
-    match n { 0 => .Giant, 1 => .Freeze, 2 => .Speed, 3 => .BigGoal, 4 => .Shrink, 5 => .HighJump, _ => .Shield }
+    match n { 0 => .Giant, 1 => .Freeze, 2 => .Speed, 3 => .BigGoal, 4 => .Shrink, 5 => .HighJump, 6 => .Shield, 7 => .Smash, 8 => .Heavy, 9 => .Slime, _ => .Nod }
 }
 
 pub fn Pickup.near(k: Pickup, x: f32, y: f32, r: f32) -> bool {
@@ -267,6 +279,28 @@ fn Match.take(mut m: Match, who: u32, by_ball: bool) {
         .Shield => {
             m.powers.shield_t[i] = SHIELD_SECONDS
             m.pitch.shut[i] = true
+        }
+        // A power shot and a slow kick on one player cannot both be true, so the newer one counts.
+        .Smash => {
+            m.players[i].smash_t = SMASH_SECONDS
+            m.players[i].heavy_t = 0.0
+            m.players[i].nod_t = 0.0
+        }
+        // One player has the foot or the head, whichever came last. Weights on the feet do not touch it.
+        .Nod => {
+            m.players[i].nod_t = NOD_SECONDS
+            m.players[i].smash_t = 0.0
+        }
+        .Heavy => {
+            m.players[1 - i].heavy_t = HEAVY_SECONDS
+            m.players[1 - i].smash_t = 0.0
+        }
+        .Slime => {
+            // Slipping counts as being held. A star that is running has its own share of that, and the
+            // two must not add up.
+            if m.players[i].own_t <= 0.0 { m.players[1 - i].lost_sum = 0.0 }
+            m.players[1 - i].slime_t = SLIME_SECONDS
+            m.players[1 - i].slip_due = true
         }
         _ => m.begin_own(who),
     }

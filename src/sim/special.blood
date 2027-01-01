@@ -334,6 +334,8 @@ fn Match.end_own(mut m: Match) {
         m.players[i].safe_t = 0.0
         m.players[i].wave_t = -1.0
         m.players[i].traded_t = 0.0
+        m.players[i].slime_t = 0.0
+        m.players[i].slip_due = false
     }
     m.pitch.gate = [0.0, 0.0]
     m.pitch.lock_t = [0.0, 0.0]
@@ -556,7 +558,16 @@ fn Ball.limit(ball: Ball) -> f32 {
 /// How much harder than usual this player's kick is.
 fn Player.might(p: Player) -> f32 {
     let own = if p.using(.Cannon) { CANNON_FORCE } else if p.using(.Viking) { VIKING_FORCE } else if p.using(.Moon) && !p.grounded { FLY_FORCE } else if p.using(.Dance) && !p.waits { GROOVE_FORCE } else if p.using(.Gate) { ROYAL_FORCE } else if p.using(.MixUp) { FIZZ_FORCE } else if p.using(.HotBall) { FLAMBE_FORCE } else { p.extra() }
-    if p.bare_t > 0.0 || p.tangled_t > 0.0 { own * BARE_FORCE } else { own }
+    if p.feeble() { own * BARE_FORCE } else { own }
+}
+
+/// Kicks with little force: without boots, in the wool, or with the slow kick. Once, however many.
+fn Player.feeble(p: Player) -> bool { p.bare_t > 0.0 || p.tangled_t > 0.0 || p.heavy_t > 0.0 }
+
+/// This player heads this ball with full power. A rival's cannonball or comet still goes through them.
+fn Player.nods(p: Player, ball: Ball, who: u32) -> bool {
+    let beaten = ball.by != who && (ball.shell_t > 0.0 || ball.is_shot(.Moon))
+    p.nod_t > 0.0 && !p.helpless() && !beaten
 }
 
 /// How much harder a kick is that has to be earned: charged, in the air, or at a run.
@@ -570,8 +581,14 @@ fn Player.extra(p: Player) -> f32 {
     }
 }
 
-/// The power whose signature shot a kick by this player is just now.
+/// The power whose shot a kick by this player is just now: the player's own signature, or the power
+/// shot that anybody can have.
 fn Player.signature(p: Player) -> Power {
+    let own = p.own_signature()
+    if own == Power.Nothing && p.smash_t > 0.0 && !p.feeble() { .Smash } else { own }
+}
+
+fn Player.own_signature(p: Player) -> Power {
     // The last trade ends the power, and the kick comes after it.
     if p.traded_t > 0.0 { return .Blink }
     if p.own_t <= 0.0 || p.waits { return .Nothing }

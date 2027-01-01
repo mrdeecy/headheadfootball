@@ -19,11 +19,14 @@ fn ball_colours(i: u32) -> (u32, u32) {
     }
 }
 
-/// Any design except the last match's.
-pub fn next_ball(was: u32, seed: u32) -> u32 {
-    let step = std.num.min((noise(seed) * (BALLS - 1).to_f32()).to_u32(), BALLS - 2)
-    (was + 1 + step) % BALLS
+/// Any of `n` things except `was`.
+pub fn another(was: u32, n: u32, seed: u32) -> u32 {
+    let step = std.num.min((noise(seed) * (n - 1).to_f32()).to_u32(), n - 2)
+    (was + 1 + step) % n
 }
+
+/// Any design except the last match's.
+pub fn next_ball(was: u32, seed: u32) -> u32 { another(was, BALLS, seed) }
 
 /// A ball at the origin, 60 across. Its panels turn with `angle`; its shading does not.
 pub fn draw_ball(mut p: Pen, design: u32, angle: f32) {

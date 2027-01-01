@@ -57,6 +57,29 @@ pub fn Pen.arrow(mut p: Pen, x: f32, y: f32, r: f32, dx: f32, dy: f32, rgb: u32)
     p.stroke(rgb, r * 0.4)
 }
 
+/// Two arrows chasing each other round a ring, turned by `turn`: pick one by chance.
+fn Pen.ring_arrows(mut p: Pen, x: f32, y: f32, r: f32, turn: f32, rgb: u32) {
+    for k in 0..2 {
+        let a = turn + k.to_f32() * std.f32.PI
+        p.begin()
+        p.arc(x, y, r, r, 0.0, a + 0.35, a + 2.35)
+        p.stroke(rgb, r * 0.3)
+        let (s, c) = std.f32.sin_cos(a + 2.55)
+        p.arrow(x + c * r, y + s * r, r * 0.4, -s, c, rgb)
+    }
+}
+
+/// The round button that picks a player by chance.
+pub fn Pen.spin_arrow(mut p: Pen, x: f32, y: f32, r: f32, turn: f32, lit: bool) {
+    p.oval(x, y + 4.0, r, r)
+    p.fill(darker(NAVY, 0.45))
+    p.stroke(INK, 5.0)
+    p.oval(x, y, r, r)
+    p.fill(if lit { 0x6A4BD8 } else { NAVY })
+    p.stroke(INK, 4.0)
+    p.ring_arrows(x, y, r * 0.54, turn, GOLD)
+}
+
 fn clock_words(clock: f32) -> str {
     let s = std.f32.ceil(clock).to_u32()
     let tens = s % 60 / 10

@@ -30,6 +30,8 @@ fn streak(k: Power) -> (u32, u32) {
         .Blink => (BLINK_PINK, 0xFFD6EA),
         .Magnet => (0xFF5A5A, 0xBFE0FF),
         .Cannon => (0x6A6078, FLAME),
+        .Smash => (0xFF9A1F, 0xFFFBE0),
+        .Nod => (0x3D7BFF, 0xE6F4FF),
         _ => (0xFFF6D8, 0xFFF6D8),
     }
 }
@@ -70,6 +72,8 @@ pub fn Fx.draw_trail(f: Fx, mut p: Pen, x: f32, y: f32, r: f32, speed: f32, shot
             f.draw_bolt(mut p, r, k, 0xFFE24A, 1.0)
         }
         .Tangle => f.draw_yarn(mut p, r, k),
+        .Smash => f.draw_shock(mut p, r, k, 0xFFD23E),
+        .Nod => f.draw_shock(mut p, r, k, 0x8FD0FF),
         _ => {}
     }
 }
@@ -100,6 +104,23 @@ fn Fx.draw_bolt(f: Fx, mut p: Pen, r: f32, k: f32, rgb: u32, side: f32) {
     p.trace(WHITE, 0.9 * k, 3.0)
 }
 
+/// Two lines of wind beside the trail of a power shot or a power header, and a wave of air that it pushes ahead of it.
+fn Fx.draw_shock(f: Fx, mut p: Pen, r: f32, k: f32, rgb: u32) {
+    for side in [-1.0_f32, 1.0] {
+        p.begin()
+        for i in 2..TRAIL - 3 {
+            let (nx, ny) = f.across(i)
+            let out = side * r * (1.25 + 0.03 * i.to_f32())
+            if i == 2 { p.at(f.trail_x[i] + nx * out, f.trail_y[i] + ny * out) } else { p.line(f.trail_x[i] + nx * out, f.trail_y[i] + ny * out) }
+        }
+        p.trace(rgb, 0.85 * k, 5.0)
+    }
+    let a = std.f32.atan2(f.trail_y[0] - f.trail_y[1], f.trail_x[0] - f.trail_x[1])
+    p.begin()
+    p.arc(f.trail_x[0], f.trail_y[0], r * 1.45, r * 1.45, 0.0, a - 1.0, a + 1.0)
+    p.trace(WHITE, 0.9 * k, 6.0)
+}
+
 /// A strand of wool winding after the ball.
 fn Fx.draw_yarn(f: Fx, mut p: Pen, r: f32, k: f32) {
     p.begin()
@@ -122,6 +143,7 @@ fn spacing(k: Power) -> f32 {
         .Dance => 48.0,
         .Blink => 72.0,
         .Cannon => 34.0,
+        .Smash | .Nod => 60.0,
         .Kaboom | .Stomp => 70.0,
         _ => 0.0,
     }
@@ -152,6 +174,7 @@ fn Fx.lay(mut f: Fx, b: Ball) {
         .Blink => Mote { kind: .Image, x: b.x, y: b.y, vx: 0.0, vy: 0.0, span: 0.45, size: b.r, rgb: BLINK_PINK, ..here },
         .Magnet => Mote { kind: .Flake, vx: off * 160.0 * drift, vy: f.roll(-140.0, 140.0) * drift, span: f.roll(0.3, 0.5), size: f.roll(10.0, 17.0), rgb: if off > 0.0 { 0xFF7A7A } else { 0x8FC8FF }, ..here },
         .Stomp => Mote { kind: .Flake, span: f.roll(0.3, 0.5), size: f.roll(10.0, 16.0), rgb: 0xFF9CCB, ..here },
+        .Nod => Mote { kind: .Flake, span: f.roll(0.3, 0.5), size: f.roll(11.0, 18.0), rgb: 0xA8D4FF, ..here },
         _ => Mote { kind: .Flake, span: f.roll(0.3, 0.5), size: f.roll(11.0, 18.0), rgb: 0xFFE24A, ..here },
     }
     f.toss(m)

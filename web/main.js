@@ -3,9 +3,9 @@ const P1 = { KeyA: 1, KeyD: 2, KeyW: 4, Space: 8 }
 const P2 = { ArrowLeft: 1, ArrowRight: 2, ArrowUp: 4, Enter: 8, NumpadEnter: 8 }
 const TAPS = {
   ArrowUp: 1, KeyW: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 4, KeyA: 4, ArrowRight: 8, KeyD: 8,
-  Enter: 16, NumpadEnter: 16, Space: 16, Escape: 32, KeyM: 64, KeyP: 256,
+  Enter: 16, NumpadEnter: 16, Space: 16, Escape: 32, KeyM: 64, KeyP: 256, KeyR: 512,
 }
-const AWAY = 128, PREFS = 251, PLAYING = 4, COVERED = 65536, STORE = 'top-heavy-fc'
+const AWAY = 128, PREFS = 251, PLAYING = 4, COVERED = 65536, STORE = 'top-heavy-fc', RECORD = 'top-heavy-fc-record'
 // The sounds that are recordings: `Sound.Crowd`, `Sound.Missed` and `Sound.GoalClip`.
 const CROWD_ID = 1, CHEER_ID = 9, MISSED_ID = 10, CLIP_ID = 53
 // The crowd goes round after exactly this many seconds. Its file holds a little more at both ends, so the silence an
@@ -211,6 +211,17 @@ async function main() {
   const seed = new Uint32Array(1)
   crypto.getRandomValues(seed)
   g.guard(() => x.thfc_game_new(game, seed[0] >>> 8, prefs))
+  // The wins of all time: four whole numbers. Anything else that is stored there counts as nothing.
+  const wins = g.floats(4)
+  let kept = [0, 0, 0, 0]
+  try {
+    const old = JSON.parse(localStorage.getItem(RECORD))
+    if (Array.isArray(old) && old.length === 4 && old.every(n => Number.isInteger(n) && n >= 0)) {
+      g.view(wins).set(old)
+      g.guard(() => x.thfc_recall(game, wins.ptr, wins.n))
+      kept = old
+    }
+  } catch { /* storage is off, or what it holds is damaged */ }
   const list = g.floats(120000), layerList = g.floats(600000), cueList = g.floats(120), trackList = g.floats(8), mouse = g.floats(7 + 4 * MOVES)
   const speaker = makeSpeaker(raw, RECORDED)
 
@@ -463,13 +474,19 @@ async function main() {
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor
     if ((next ^ state) & PREFS) try { localStorage.setItem(STORE, next & PREFS) } catch { /* storage is off */ }
     state = next
+    x.thfc_record(game, wins.ptr, wins.n)
+    const won = g.view(wins)
+    if (kept.some((n, i) => n !== won[i])) {
+      kept = [...won]
+      try { localStorage.setItem(RECORD, JSON.stringify(kept)) } catch { /* storage is off */ }
+    }
     window.THFC.fingers |= next >> 8 & 255
     if (!window.THFC.frames++) document.body.classList.add('ready')
     window.THFC.numbers = n
     requestAnimationFrame(frame)
   }
   // Read by tools/check.mjs.
-  window.THFC = { frames: 0, numbers: 0, fingers: 0, tracks: speaker.tracks, sounds: speaker.ready, memory: () => x.memory.buffer.byteLength, state: () => state, detail: () => detail, side: () => side }
+  window.THFC = { frames: 0, numbers: 0, fingers: 0, tracks: speaker.tracks, sounds: speaker.ready, memory: () => x.memory.buffer.byteLength, state: () => state, record: () => kept, detail: () => detail, side: () => side }
   requestAnimationFrame(frame)
 }
 

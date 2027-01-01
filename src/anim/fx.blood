@@ -225,7 +225,7 @@ pub fn Fx.react(mut f: Fx, e: Event, stage: u32, kit: Kit) {
             f.dust(e.x, e.y + 60.0, 10, 0.8, 0xE6FBFF)
         }
         .FullTime => f.hype = 1.0,
-        .Barge | .Fire | .Smash | .Blink | .Stomp | .Burn | .Beat | .Tumble | .Slam | .Yank | .Drop | .Repel | .Comet => f.own_event(e, stage),
+        .Barge | .Fire | .Smash | .Blink | .Stomp | .Burn | .Beat | .Tumble | .Slam | .Yank | .Drop | .Repel | .Comet | .Slip => f.own_event(e, stage),
         // Gone by the time play starts again.
         .Count => if e.force < 0.5 { f.paper.sweep(0.5) },
         .Go => f.paper.sweep(0.0),

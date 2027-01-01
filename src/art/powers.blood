@@ -23,6 +23,10 @@ pub fn power_colour(k: Power) -> u32 {
         .Dance => 0x0FA3C4,
         .Viking => 0x2F7D46,
         .Gate => 0x6A2FA8,
+        .Smash => 0xE8541E,
+        .Heavy => 0x6E7A94,
+        .Slime => 0x56B81E,
+        .Nod => 0x2A4FE0,
         _ => 0xFF8A2A,
     }
 }
@@ -50,6 +54,10 @@ pub fn power_name(k: Power) -> str {
         .Dance => "DANCE LOOP!",
         .Viking => "VIKING SIZE!",
         .Gate => "CASTLE GATE!",
+        .Smash => "POWER SHOT!",
+        .Heavy => "SLOW KICK!",
+        .Slime => "SLIME!",
+        .Nod => "POWER HEADER!",
         _ => "GIANT BALL!",
     }
 }
@@ -170,8 +178,82 @@ pub fn draw_power_icon(mut p: Pen, k: Power) {
             p.line(9.0, -7.0)
             p.stroke(darker(power_colour(.Shield), 0.25), 5.0)
         }
+        .Smash => {
+            // A boot and the burst where it strikes.
+            star_path(mut p, 12.0, 6.0, 8, 14.0, 7.0, 0.2)
+            p.stroke(INK, 5.0)
+            p.fill(0xFFE24A)
+            icon_boot(mut p, -5.0, 0.0)
+        }
+        .Heavy => {
+            // A boot with a weight on a chain.
+            icon_boot(mut p, 3.0, -7.0)
+            p.begin()
+            p.at(-9.0, 3.0)
+            p.line(-9.0, 8.0)
+            icon_line(mut p, 3.0)
+            p.begin()
+            p.at(-15.0, 9.0)
+            p.line(-3.0, 9.0)
+            p.line(2.0, 23.0)
+            p.line(-20.0, 23.0)
+            p.close()
+            p.stroke(INK, 5.0)
+            p.fill(WHITE)
+        }
+        .Slime => {
+            // Slime running down, and a drop of it.
+            p.begin()
+            p.at(-20.0, -18.0)
+            p.quad(0.0, -25.0, 20.0, -18.0)
+            p.cubic(23.0, -6.0, 12.0, -8.0, 12.0, 0.0)
+            p.cubic(12.0, 8.0, 4.0, 8.0, 4.0, 0.0)
+            p.cubic(4.0, -6.0, -3.0, -6.0, -3.0, 2.0)
+            p.line(-3.0, 9.0)
+            p.cubic(-3.0, 17.0, -13.0, 17.0, -13.0, 9.0)
+            p.line(-13.0, -2.0)
+            p.cubic(-13.0, -8.0, -23.0, -6.0, -20.0, -18.0)
+            p.close()
+            p.stroke(INK, 6.0)
+            p.fill(WHITE)
+            p.begin()
+            p.at(8.0, 9.0)
+            p.cubic(15.0, 17.0, 13.0, 22.0, 8.0, 22.0)
+            p.cubic(3.0, 22.0, 1.0, 17.0, 8.0, 9.0)
+            p.close()
+            p.stroke(INK, 5.0)
+            p.fill(WHITE)
+        }
+        .Nod => {
+            // A head, and the burst where the ball leaves it.
+            star_path(mut p, 11.0, -7.0, 8, 15.0, 7.5, 0.2)
+            p.stroke(INK, 5.0)
+            p.fill(0xFFE24A)
+            p.oval(-5.0, 4.0, 15.0, 15.0)
+            p.stroke(INK, 6.0)
+            p.fill(WHITE)
+            p.dot(-1.0, 2.0, 2.6, INK)
+            p.dot(7.0, 2.0, 2.6, INK)
+            p.begin()
+            p.at(-3.0, 10.0)
+            p.quad(3.0, 14.5, 7.5, 9.5)
+            p.stroke(INK, 3.0)
+        }
         _ => draw_own_icon(mut p, k),
     }
+}
+
+/// A white football boot for an icon, its toe to the right.
+fn icon_boot(mut p: Pen, x: f32, y: f32) {
+    p.begin()
+    p.at(x - 13.0, y - 14.0)
+    p.line(x - 1.0, y - 14.0)
+    p.cubic(x, y - 5.0, x + 6.0, y - 2.0, x + 13.0, y)
+    p.cubic(x + 17.0, y + 2.0, x + 17.0, y + 9.0, x + 13.0, y + 9.0)
+    p.line(x - 13.0, y + 9.0)
+    p.close()
+    p.stroke(INK, 6.0)
+    p.fill(WHITE)
 }
 
 /// A shiny bubble of radius 36 at the origin.
@@ -316,6 +398,118 @@ pub fn draw_spring(mut p: Pen, left: f32, time: f32, calm: bool) {
     }
 }
 
+/// What the newer shared powers put on a player, whose feet are at the origin and who looks to the
+/// right: the glow of a power shot in the boot, the weight of a slow kick, or the slime underfoot.
+pub fn draw_boot_powers(mut p: Pen, who: Player, r: Rig, time: f32, calm: bool) {
+    let t = if calm { 0.0 } else { time }
+    if who.smash_t > 0.0 { draw_smash_boot(mut p, who, r, warning(who.smash_t, calm), t) }
+    if who.heavy_t > 0.0 { draw_weight(mut p, who, r, warning(who.heavy_t, calm), t) }
+}
+
+/// The kicking boot glows, with rays round it.
+fn draw_smash_boot(mut p: Pen, who: Player, r: Rig, on: f32, t: f32) {
+    let (x, y) = boots(who, r)[0]
+    let beat = 1.0 + 0.10 * std.f32.sin(t * 9.0)
+    p.oval(x + 3.0, y - 3.0, 46.0, 38.0)
+    p.glow(x + 3.0, y - 3.0, 5.0, 46.0, 0xFFF6B0, 0.95 * on, 0xFF6A1F, 0.0)
+    p.begin()
+    for i in 0..8 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * std.f32.TAU / 8.0 + t * 1.6)
+        let far = (if i % 2 == 0 { 41.0 } else { 33.0 }) * beat
+        p.at(x + 3.0 + c * 24.0, y - 3.0 + s * 20.0)
+        p.line(x + 3.0 + c * far, y - 3.0 + s * far * 0.85)
+    }
+    p.trace(INK, 0.8 * on, 8.0)
+    p.trace(0xFFC21F, on, 4.5)
+}
+
+/// The glow and the rays round a head with a power header in it. Drawn before the player, so that
+/// they come out from behind the head.
+pub fn draw_nod_rays(mut p: Pen, r: Rig, left: f32, time: f32, calm: bool) {
+    let on = warning(left, calm)
+    let t = if calm { 0.0 } else { time }
+    let (x, y) = head_at(r)
+    let beat = 1.0 + 0.06 * std.f32.sin(t * 9.0)
+    p.oval(x, y, 112.0, 112.0)
+    p.glow(x, y, 50.0, 112.0, WHITE, on, 0x2F6BFF, 0.0)
+    p.begin()
+    for i in 0..12 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * std.f32.TAU / 12.0 + t * 0.9)
+        let far = (if i % 2 == 0 { 108.0 } else { 94.0 }) * beat
+        p.at(x + c * 76.0, y + s * 76.0)
+        p.line(x + c * far, y + s * far)
+    }
+    p.trace(INK, 0.85 * on, 11.5)
+    p.trace(0x2F6BFF, on, 6.5)
+}
+
+/// An iron weight chained to the kicking boot, dragging behind it.
+fn draw_weight(mut p: Pen, who: Player, r: Rig, on: f32, t: f32) {
+    let (x, y) = boots(who, r)[0]
+    // It hangs under a boot that is off the ground, and never goes into the grass.
+    let floor: f32 = if who.grounded { 4.0 } else { 46.0 }
+    let sway = std.f32.sin(t * 5.0) * 2.0
+    let wx = x - 46.0 + sway
+    let wy = std.f32.min(y + 34.0, floor)
+    p.begin()
+    p.at(x - 6.0, y - 6.0)
+    p.quad((x + wx) * 0.5, std.f32.max(y, wy - 28.0) + 4.0, wx, wy - 31.0)
+    p.trace(INK, on, 9.0)
+    p.trace(0xC9D2E4, on, 4.5)
+    p.oval(wx, wy - 33.0, 7.0, 7.0)
+    p.trace(INK, on, 9.0)
+    p.trace(0xC9D2E4, on, 4.5)
+    p.begin()
+    p.at(wx - 15.0, wy - 28.0)
+    p.line(wx + 15.0, wy - 28.0)
+    p.line(wx + 24.0, wy)
+    p.line(wx - 24.0, wy)
+    p.close()
+    p.trace(INK, on, 7.0)
+    p.glaze(0x5B6480, on)
+    p.begin()
+    p.at(wx - 12.0, wy - 22.0)
+    p.line(wx - 17.0, wy - 7.0)
+    p.trace(0xAEB8D0, on, 4.0)
+}
+
+/// The puddle under a player in slime, and the drips off them. Drawn before the player.
+pub fn draw_slime(mut p: Pen, left: f32, airborne: bool, time: f32, calm: bool) {
+    let on = warning(left, calm)
+    let t = if calm { 0.0 } else { time }
+    let c = power_colour(.Slime)
+    if !airborne {
+        let lumps: [(f32, f32, f32); 5] = [(-52.0, 3.0, 24.0), (-18.0, 6.0, 38.0), (26.0, 5.0, 36.0), (58.0, 2.0, 20.0), (2.0, 0.0, 46.0)]
+        for i in 0..5 {
+            let (x, y, w) = lumps[i]
+            p.oval(x, y, w + 2.0 * std.f32.sin(t * 3.0 + i.to_f32()), w * 0.27)
+            p.trace(INK, 0.9 * on, 7.0)
+        }
+        for i in 0..5 {
+            let (x, y, w) = lumps[i]
+            p.oval(x, y, w + 2.0 * std.f32.sin(t * 3.0 + i.to_f32()), w * 0.27)
+            p.glaze(lighter(c, 0.12), on)
+        }
+        p.tilted(-22.0, 2.0, 15.0, 2.6, 0.0)
+        p.glaze(0xE6FFC0, 0.9 * on)
+        p.tilted(34.0, 2.0, 9.0, 2.0, 0.0)
+        p.glaze(0xE6FFC0, 0.9 * on)
+    }
+    for i in 0..4 {
+        let run = if calm { 0.35 } else { std.f32.fract(t * 0.9 + i.to_f32() * 0.27) }
+        let x = [-44.0_f32, 40.0, -30.0, 54.0][i]
+        let y = -84.0 + 78.0 * run * run - (i % 2).to_f32() * 12.0
+        let size = 7.5 * std.f32.min(run * 4.0, 1.0)
+        p.begin()
+        p.at(x, y - size * 2.0)
+        p.cubic(x + size * 1.5, y, x + size, y + size, x, y + size)
+        p.cubic(x - size, y + size, x - size * 1.5, y, x, y - size * 2.0)
+        p.close()
+        p.trace(INK, 0.9 * on, 5.0)
+        p.glaze(lighter(c, 0.2), on)
+    }
+}
+
 /// The barrier across a shut goal. `left` is seconds to go.
 pub fn draw_shield(mut p: Pen, side: u32, tall: f32, left: f32, time: f32, calm: bool) {
     if left <= 0.0 { return }
@@ -435,6 +629,22 @@ pub fn draw_timers(mut p: Pen, m: Match) {
         }
         if m.players[i].spring_t > 0.0 {
             draw_timer(mut p, x, 130.0, .HighJump, m.players[i].spring_t / SPRING_SECONDS)
+            x -= s * 62.0
+        }
+        if m.players[i].smash_t > 0.0 {
+            draw_timer(mut p, x, 130.0, .Smash, m.players[i].smash_t / SMASH_SECONDS)
+            x -= s * 62.0
+        }
+        if m.players[i].nod_t > 0.0 {
+            draw_timer(mut p, x, 130.0, .Nod, m.players[i].nod_t / NOD_SECONDS)
+            x -= s * 62.0
+        }
+        if m.players[1 - i].heavy_t > 0.0 {
+            draw_timer(mut p, x, 130.0, .Heavy, m.players[1 - i].heavy_t / HEAVY_SECONDS)
+            x -= s * 62.0
+        }
+        if m.players[1 - i].slime_t > 0.0 {
+            draw_timer(mut p, x, 130.0, .Slime, m.players[1 - i].slime_t / SLIME_SECONDS)
             x -= s * 62.0
         }
         if w.shield_t[i] > 0.0 {

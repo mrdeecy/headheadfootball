@@ -61,6 +61,8 @@ pub enum Happen {
     /// A magnet turned round shoves `who` off, and a comet does. No sounds of their own.
     Repel
     Comet
+    /// The slime takes the feet from under `who`.
+    Slip
 }
 
 @repr(C)

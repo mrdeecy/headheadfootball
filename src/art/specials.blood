@@ -1175,6 +1175,7 @@ pub fn struck_word(k: Power, again: bool) -> str {
         .Dance => "DANCE!",
         .Viking => "EEK!",
         .Gate => "LOCKED OUT!",
+        .Slime => "SLIPPED!",
         _ => "",
     }
 }
@@ -1195,6 +1196,10 @@ pub fn bright_colour(k: Power) -> u32 {
         .Dance => 0x4FE6FF,
         .Viking => 0x8CF07A,
         .Gate => 0xF2A5FF,
+        .Smash => 0xFFB04A,
+        .Heavy => 0xC4D2F0,
+        .Slime => 0xB4F25A,
+        .Nod => 0x8FB8FF,
         _ => lighter(power_colour(k), 0.25),
     }
 }
@@ -1431,6 +1436,19 @@ pub fn Fx.own_event(mut f: Fx, e: Event, stage: u32) {
             f.ring(e.x, e.y, 130.0, 0xD6E4FF)
             f.stars(e.x, e.y, 6, 0xFFF3B0)
             f.jolt(0.4)
+        }
+        .Slip => {
+            // Slime splashes up where the feet went.
+            for _ in 0..12 {
+                let off = f.roll(-1.0, 1.0)
+                let m = Mote {
+                    kind: .Clod, x: e.x + off * 46.0, y: GROUND - 6.0, vx: off * 260.0, vy: -f.roll(160.0, 420.0),
+                    span: f.roll(0.4, 0.7), size: f.roll(6.0, 12.0), spin: f.roll(-5.0, 5.0), rgb: 0x7FDB3A, ..NO_MOTE
+                }
+                f.toss(m)
+            }
+            f.ring(e.x, GROUND - 10.0, 90.0, 0xB4F25A)
+            f.jolt(0.25)
         }
         .Tumble => {
             f.dust(e.x, GROUND, 14, 0.9, 0xFFF0D0)

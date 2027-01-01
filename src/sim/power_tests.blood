@@ -46,8 +46,8 @@ test "switched off, no power-up ever appears" {
 
 test "switched on, bubbles float where a player can reach them" {
     let seen: u32 = 0
-    let kinds: [u32; 8] = [0; 8]
-    for seed in 1..80 {
+    let kinds: [u32; 12] = [0; 12]
+    for seed in 1..120 {
         let m = Match.new(seed, EVEN, EVEN, true)
         m.phase = .Play
         m.t = 0.0
@@ -63,15 +63,15 @@ test "switched on, bubbles float where a player can reach them" {
         assert k.kind != Power.Nothing
         seen += 1
         let slot: u64 = match k.kind {
-            .Nothing => 0, .Giant => 1, .Freeze => 2, .Speed => 3, .BigGoal => 4, .Shrink => 5, .HighJump => 6, .Shield => 7, _ => 0,
+            .Nothing => 0, .Giant => 1, .Freeze => 2, .Speed => 3, .BigGoal => 4, .Shrink => 5, .HighJump => 6, .Shield => 7, .Smash => 8, .Heavy => 9, .Slime => 10, .Nod => 11, _ => 0,
         }
         kinds[slot] += 1
         assert k.x > 400.0 && k.x < 1200.0
         // Below the top of a jump with the head in reach.
         assert k.y < GROUND - HEAD_UP && k.y > GROUND - 190.0 - HEAD_UP - HEAD_R
     }
-    assert seen == 79
-    for i in 1..8 { assert kinds[i] >= 3 }
+    assert seen == 119
+    for i in 1..12 { assert kinds[i] >= 3 }
 }
 
 test "touching a bubble takes it once" {
@@ -388,4 +388,307 @@ test "computer players go for power-ups: second match" {
 test "computer players go for power-ups: third match" {
     let took = takings(3)
     assert took[0] + took[1] >= 2
+}
+
+/// A match in which player `who` has just taken this power from a bubble, with no more to come.
+fn holding(kind: Power, who: u64) -> Match {
+    let m = offered(kind, 0.0, 0.0)
+    m.powers.pickup.x = m.players[who].x
+    m.powers.pickup.y = m.players[who].y - 80.0
+    m.step(0, 0)
+    assert m.powers.taken == kind && m.powers.taken_by == who.to_u32()
+    m.events.clear()
+    m.powers.next_in = 99.0
+    m
+}
+
+/// How fast the ball leaves the foot when this player kicks it off the ground from `gap` away, and how
+/// steeply it rises.
+fn struck_from(from: Match, who: u64, gap: f32) -> (f32, f32) {
+    let m = from
+    let way = m.players[who].face
+    m.players[who].x = MIDDLE - way * 380.0
+    m.players[1 - who].x = MIDDLE + way * 600.0
+    m.ball = Ball.new(m.players[who].x + way * gap, GROUND - BALL_R)
+    for _ in 0..40 {
+        if who == 0 { m.step(BTN_KICK, 0) } else { m.step(0, BTN_KICK) }
+        if count(m.events, .Kick) > 0 { return (m.ball.speed(), -m.ball.vy / (m.ball.vx * way)) }
+        m.events.clear()
+    }
+    (0.0, 0.0)
+}
+
+test "a power shot is at full speed and under the bar however it is timed, at both ends" {
+    for who in 0..2 {
+        let m = holding(.Smash, who)
+        assert m.players[who].smash_t > 5.9 && m.players[1 - who].smash_t == 0.0
+        let plain = holding(.Speed, who)
+        for gap in [40.0_f32, 50.0, 62.0, 75.0] {
+            let (fast, rise) = struck_from(m, who, gap)
+            let (usual, _) = struck_from(plain, who, gap)
+            assert usual > 0.0 && fast > TOP_SPEED * 0.97 && fast <= TOP_SPEED + 1.0
+            assert usual < fast * 0.9 && rise < 0.5
+        }
+        idle(mut m, SMASH_SECONDS + 0.1)
+        assert m.players[who].smash_t == 0.0
+        let (after, _) = struck_from(m, who, 62.0)
+        assert after < TOP_SPEED * 0.9
+    }
+}
+
+test "a slow kick is the rival's, far slower, and wears off" {
+    for who in 0..2 {
+        let m = holding(.Heavy, who)
+        assert m.players[1 - who].heavy_t > 5.9 && m.players[who].heavy_t == 0.0
+        let plain = holding(.Speed, who)
+        let (slow, _) = struck_from(m, 1 - who, 62.0)
+        let (usual, _) = struck_from(plain, 1 - who, 62.0)
+        assert slow > 0.0 && slow < usual * 0.5
+        // The one who took it kicks as always.
+        let (own, _) = struck_from(m, who, 62.0)
+        assert own > usual * 0.9
+        // Another reason for a weak kick does not make it weaker still.
+        let twice = m
+        twice.players[1 - who].bare_t = 3.0
+        let (same, _) = struck_from(twice, 1 - who, 62.0)
+        assert (same - slow).abs() < 1.0
+        idle(mut m, HEAVY_SECONDS + 0.1)
+        let (after, _) = struck_from(m, 1 - who, 62.0)
+        assert (after - usual).abs() < usual * 0.1
+    }
+}
+
+test "of a power shot and a slow kick on one player the newer one counts" {
+    let m = holding(.Smash, 0)
+    m.powers.pickup = Pickup { kind: .Heavy, x: m.players[1].x, y: m.players[1].y - 80.0, t: 1.0 }
+    m.step(0, 0)
+    assert m.players[0].smash_t == 0.0 && m.players[0].heavy_t > 0.0
+    m.powers.pickup = Pickup { kind: .Smash, x: m.players[0].x, y: m.players[0].y - 80.0, t: 1.0 }
+    m.step(0, 0)
+    assert m.players[0].smash_t > 0.0 && m.players[0].heavy_t == 0.0
+}
+
+/// Runs to and fro for the whole of the slime. Returns the slips, and the longest time and all the time without control.
+fn slither(from: Match, every: u64) -> (u32, f32, f32) {
+    let m = from
+    let slips: u32 = 0
+    let run: f32 = 0.0
+    let most: f32 = 0.0
+    let sum: f32 = 0.0
+    for i in 0..760 {
+        m.ball.x = MIDDLE
+        m.ball.y = 100.0
+        m.ball.vy = 0.0
+        m.powers.next_in = 99.0
+        m.step(0, if i / every % 2 == 0 { BTN_LEFT } else { BTN_RIGHT })
+        for j in 0..m.events.count.to_u64() {
+            if m.events.list[j].what == Happen.Slip {
+                assert m.events.list[j].who == 1
+                slips += 1
+            }
+        }
+        m.events.clear()
+        run = if m.players[1].helpless() { run + STEP } else { 0.0 }
+        if run > 0.0 { sum += STEP }
+        most = std.f32.max(most, run)
+    }
+    assert m.players[1].slime_t == 0.0
+    (slips, most, sum)
+}
+
+test "slime makes the rival slip at once and then on fast turns, within the limits" {
+    for every in [30u64, 60, 90, 130] {
+        let (slips, most, sum) = slither(holding(.Slime, 0), every)
+        assert slips >= 1 && slips <= 5
+        assert most <= LOST_RUN + 0.05 && sum <= LOST_SUM + 0.1
+    }
+    let (slips, _, _) = slither(holding(.Slime, 0), 90)
+    assert slips >= 2
+    // Somebody who stands still slips once.
+    let m = holding(.Slime, 0)
+    let n: u32 = 0
+    for _ in 0..700 {
+        m.powers.next_in = 99.0
+        m.step(0, 0)
+        n += count(m.events, .Slip)
+        m.events.clear()
+    }
+    assert n == 1
+}
+
+test "slime on top of a star does not hold the rival longer than the star may" {
+    let m = holding(.Slime, 0)
+    m.players[0].own_t = 3.0
+    m.players[1].lost_sum = LOST_SUM
+    m.powers.pickup = Pickup { kind: .Slime, x: m.players[0].x, y: m.players[0].y - 80.0, t: 1.0 }
+    m.step(0, 0)
+    assert m.players[1].lost_sum >= LOST_SUM && m.players[1].slip_due
+}
+
+test "the next kick-off clears the boots and the grass" {
+    let m = holding(.Slime, 0)
+    m.players[0].smash_t = 5.0
+    m.players[1].nod_t = 5.0
+    m.players[1].heavy_t = 5.0
+    m.phase = .Goal
+    m.t = GOAL_SECONDS
+    m.scorer = 0
+    for _ in 0..4 { m.step(0, 0) }
+    assert m.phase == Phase.Ready
+    for i in 0..2 {
+        let p = m.players[i]
+        assert p.smash_t == 0.0 && p.heavy_t == 0.0 && p.nod_t == 0.0 && p.slime_t == 0.0 && !p.slip_due
+    }
+}
+
+/// How high this player gets in one jump, and whether the springs were heard.
+fn leap(from: Match, who: u64) -> (f32, bool) {
+    let m = from
+    let top = GROUND
+    let sprung = false
+    for _ in 0..90 {
+        m.ball.x = MIDDLE
+        m.ball.y = 100.0
+        m.ball.vy = 0.0
+        m.powers.next_in = 99.0
+        if who == 0 { m.step(BTN_JUMP, 0) } else { m.step(0, BTN_JUMP) }
+        if count(m.events, .Spring) > 0 { sprung = true }
+        m.events.clear()
+        top = std.f32.min(top, m.players[who].y)
+    }
+    (GROUND - top, sprung)
+}
+
+test "the weights of a slow kick hold the jump down, and high jump does not lift them" {
+    for who in 0..2 {
+        let plain = holding(.Speed, 1 - who)
+        let (usual, _) = leap(plain, who)
+        let weighted = holding(.Heavy, 1 - who)
+        let (low, _) = leap(weighted, who)
+        assert low < usual * 0.72 && low > usual * 0.55
+        let sprung = plain
+        sprung.players[who].spring_t = 5.0
+        let (high, heard) = leap(sprung, who)
+        assert high > usual * 1.4 && heard
+        let both = weighted
+        both.players[who].spring_t = 5.0
+        let (held_down, silent) = leap(both, who)
+        assert held_down == low && !silent
+        // The one who took the slow kick jumps as always.
+        let (own, _) = leap(weighted, 1 - who)
+        let (theirs, _) = leap(plain, 1 - who)
+        assert (own - theirs).abs() < 1.0
+    }
+}
+
+test "the time of a high jump runs on under the weights" {
+    let m = holding(.Heavy, 0)
+    m.players[1].spring_t = HEAVY_SECONDS + 1.5
+    idle(mut m, 2.0)
+    assert (m.players[1].spring_t - HEAVY_SECONDS + 0.5).abs() < 0.05
+    idle(mut m, HEAVY_SECONDS - 1.9)
+    assert m.players[1].heavy_t == 0.0 && m.players[1].spring_t > 1.0
+    let (high, heard) = leap(m, 1)
+    idle(mut m, 2.0)
+    let (usual, silent) = leap(m, 1)
+    assert heard && !silent && high > usual * 1.4
+}
+
+/// The ball comes at the front of this player's head, `up` off the grass. Returns how fast and how
+/// steeply it goes forward from there, and how high it is when it gets to the goal.
+fn headed_from(from: Match, who: u64, far: f32, up: f32, pace: f32) -> (f32, f32, f32) {
+    let m = from
+    let way = m.players[who].face
+    let goal = if way > 0.0 { VIEW_W - GOAL_DEPTH } else { GOAL_DEPTH }
+    m.players[who].x = goal - way * far
+    m.players[who].y = GROUND - up
+    m.players[who].grounded = up == 0.0
+    m.players[1 - who].x = goal - way * 1200.0
+    m.ball = Ball.new(m.players[who].x + way * 86.0, m.players[who].head_y() - 12.0)
+    m.ball.vx = -way * pace
+    m.ball.by = 1 - who.to_u32()
+    for _ in 0..30 {
+        m.step(0, 0)
+        if count(m.events, .Header) > 0 {
+            let fast = m.ball.speed() * std.f32.signum(m.ball.vx * way)
+            let rise = -m.ball.vy / (m.ball.vx * way)
+            assert m.ball.by == who.to_u32()
+            for _ in 0..240 {
+                if (goal - m.ball.x) * way < 0.0 || m.ball.vx * way < 0.0 { break }
+                m.step(0, 0)
+            }
+            return (fast, rise, GROUND - m.ball.y)
+        }
+        m.events.clear()
+    }
+    (0.0, 0.0, 0.0)
+}
+
+test "a power header flies forward at full speed and under the bar, standing or in the air, at both ends" {
+    for who in 0..2 {
+        let m = holding(.Nod, who)
+        assert m.players[who].nod_t > 5.9 && m.players[1 - who].nod_t == 0.0
+        let plain = holding(.Speed, who)
+        for far in [300.0_f32, 600.0, 1000.0] {
+            for up in [0.0_f32, 120.0, 260.0] {
+                // A ball that only just touches the head counts as well.
+                for pace in [60.0_f32, 500.0] {
+                    let (fast, rise, high) = headed_from(m, who, far, up, pace)
+                    assert fast > TOP_SPEED * 0.97 && fast <= TOP_SPEED + 1.0
+                    assert rise < 0.1 && high < GOAL_H - BALL_R && high > 0.0
+                }
+                let (usual, _, _) = headed_from(plain, who, far, up, 500.0)
+                assert usual > 0.0 && usual < TOP_SPEED * 0.6
+            }
+        }
+        // It is only in the head of the one who took it.
+        let (theirs, _, _) = headed_from(m, 1 - who, 600.0, 0.0, 500.0)
+        assert theirs > 0.0 && theirs < TOP_SPEED * 0.6
+        idle(mut m, NOD_SECONDS + 0.1)
+        assert m.players[who].nod_t == 0.0
+        let (after, _, _) = headed_from(m, who, 600.0, 0.0, 500.0)
+        assert after < TOP_SPEED * 0.6
+    }
+}
+
+test "the back of the head has no power in it" {
+    let m = holding(.Nod, 0)
+    m.players[0].x = 700.0
+    m.ball = Ball.new(700.0 - 92.0, m.players[0].head_y() - 12.0)
+    m.ball.vx = 500.0
+    for _ in 0..30 {
+        m.step(0, 0)
+        assert m.ball.speed() < TOP_SPEED * 0.6
+    }
+    assert count(m.events, .Header) > 0
+}
+
+test "a player has the power shot or the power header, whichever came last, and weights leave the head alone" {
+    let m = holding(.Smash, 0)
+    for kind in [Power.Nod, Power.Smash, Power.Nod] {
+        m.powers.pickup = Pickup { kind, x: m.players[0].x, y: m.players[0].y - 80.0, t: 1.0 }
+        m.step(0, 0)
+        assert (m.players[0].nod_t > 0.0) == (kind == Power.Nod)
+        assert (m.players[0].smash_t > 0.0) == (kind == Power.Smash)
+    }
+    // The kick is an ordinary one.
+    let (kick, _) = struck_from(m, 0, 62.0)
+    assert kick < TOP_SPEED * 0.9
+    m.powers.pickup = Pickup { kind: .Heavy, x: m.players[1].x, y: m.players[1].y - 80.0, t: 1.0 }
+    m.step(0, 0)
+    assert m.players[0].heavy_t > 0.0 && m.players[0].nod_t > 0.0
+    m.events.clear()
+    let (fast, _, _) = headed_from(m, 0, 600.0, 0.0, 500.0)
+    assert fast > TOP_SPEED * 0.97
+}
+
+test "a cannonball still goes through a power header" {
+    let m = holding(.Nod, 0)
+    m.players[0].x = 700.0
+    m.ball = Ball.new(700.0 + 100.0, m.players[0].head_y() - 12.0)
+    m.ball.vx = -1800.0
+    m.ball.by = 1
+    m.ball.shell_t = 1.0
+    for _ in 0..6 { m.step(0, 0) }
+    assert count(m.events, .Smash) == 1 && m.ball.vx < 0.0
 }

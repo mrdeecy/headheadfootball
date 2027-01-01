@@ -239,18 +239,28 @@ fn Ball.meet_foot(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) {
     if held(p.last, if p.face > 0.0 { BTN_LEFT } else { BTN_RIGHT }) { loft += 0.26 }
     // A cannonball flies low and flat.
     if p.using(.Cannon) { loft = CANNON_LOFT }
+    // The power shot is at full speed however it is timed.
+    let full = p.smash_t > 0.0 && !p.feeble()
     // Harder kicks that still go under the bar.
-    if p.using(.MixUp) || p.using(.HotBall) || p.using(.Kaboom) || (p.using(.Stomp) && !p.grounded) { loft *= FLAT }
+    if p.using(.MixUp) || p.using(.HotBall) || p.using(.Kaboom) || (p.using(.Stomp) && !p.grounded) || (full && !p.using(.Cannon)) { loft *= FLAT }
     // Small legs kick less hard.
     let force = SHOT * p.stats.power * (0.72 + 0.4 * clean) * (1.0 - 0.4 * (1.0 - p.size)) * p.might()
+    if full { force = std.f32.max(force, TOP_SPEED) }
     if p.using(.Moon) && !p.grounded { loft = p.dive(ball, force) }
     let (s, c) = std.f32.sin_cos(loft)
     ball.vx = p.face * c * force + ball.vx * 0.12 + p.vx * 0.25
     ball.vy = -s * force + std.f32.min(ball.vy, 0.0) * 0.15
     ball.spin = p.face * (6.0 - loft * 20.0)
     ball.load(mut p, who, mut ev)
+    if full {
+        let more = TOP_SPEED / std.f32.max(ball.speed(), 1.0)
+        if more > 1.0 {
+            ball.vx *= more
+            ball.vy *= more
+        }
+    }
     ball.cap()
-    ev.add(.Kick, who, ball.x, ball.y, 0.35 + 0.65 * clean)
+    ev.add(.Kick, who, ball.x, ball.y, if full { 1.0 } else { 0.35 + 0.65 * clean })
 }
 
 fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f32 {
@@ -259,6 +269,8 @@ fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f3
     let d = std.f32.hypot(dx, dy)
     let reach = ball.r + p.head_r()
     if d >= reach { return 0.0 }
+    // A power header leaves through the head it came from, even when it is aimed down past it.
+    if p.head_rest > 0.0 && ball.by == who && ball.is_shot(.Nod) { return 0.0 }
     let nx: f32 = if d > 0.001 { dx / d } else { 0.0 }
     let ny: f32 = if d > 0.001 { dy / d } else { -1.0 }
     ball.x += nx * (reach - d)
@@ -268,7 +280,8 @@ fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f3
         ball.vx -= 1.55 * into * nx
         ball.vy -= 1.55 * into * ny
         ball.spin = ball.spin * 0.5 + nx * 5.0
-        if into < -140.0 && p.head_rest <= 0.0 {
+        let nods = p.nods(ball, who) && nx * p.face > -0.2
+        if (nods || into < -140.0) && p.head_rest <= 0.0 {
             p.head_rest = 0.16
             p.body_rest = BODY_REST
             // Meeting it in the air on the way forward is a proper header.
@@ -276,7 +289,9 @@ fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f3
             let forward = std.f32.clamp(nx * p.face + 0.45, 0.0, 1.0)
             ball.vx += p.face * 330.0 * drive * forward
             ball.vy -= 120.0 * drive * std.f32.clamp(-ny, 0.0, 1.0)
-            ev.add(.Header, who, p.x + nx * p.head_r(), p.head_y() + ny * p.head_r(), -into / 1300.0 + 0.25 * drive)
+            ev.add(.Header, who, p.x + nx * p.head_r(), p.head_y() + ny * p.head_r(), if nods { 1.0 } else { -into / 1300.0 + 0.25 * drive })
+            // Horns and cannons keep their own look, and take the speed of a power header.
+            let own = p.using(.Cannon) || (p.using(.Viking) && !p.waits)
             // A cannon fires from the head as well as from the foot.
             if p.using(.Cannon) && nx * p.face > -0.2 {
                 ball.vx = p.face * CANNON_HEAD
@@ -289,6 +304,12 @@ fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f3
                 ball.vy = std.f32.min(ball.vy, -HORN_LIFT)
                 ball.sign(.Viking, who)
             }
+            if nods {
+                ball.nod(p.face)
+                if !own { ball.sign(.Nod, who) }
+                ball.cap()
+                return nx
+            }
         }
     }
     // It never settles on top of a head.
@@ -296,6 +317,22 @@ fn Ball.meet_head(mut ball: Ball, mut p: Player, who: u32, mut ev: Events) -> f3
     ball.cap()
     nx
 }
+
+/// Sends the ball off a head at full speed: almost flat, or down from high up, just as steeply as it
+/// takes to go in under the bar of the goal ahead.
+fn Ball.nod(mut ball: Ball, face: f32) {
+    let goal = if face > 0.0 { VIEW_W - GOAL_DEPTH } else { GOAL_DEPTH }
+    let time = std.f32.max((goal - ball.x) * face, 60.0) / TOP_SPEED
+    let under = GROUND - GOAL_H + BAR_R + ball.r + NOD_ROOM
+    let down = (under - ball.y) / time - 0.5 * BALL_GRAVITY * time
+    ball.vx = face * std.f32.max(ball.vx * face, TOP_SPEED)
+    ball.vy = std.f32.clamp(down, -NOD_LIFT, NOD_DIVE)
+}
+
+/// How fast a power header may rise and dive, and the room it leaves under the bar.
+const NOD_LIFT: f32 = 120.0
+const NOD_DIVE: f32 = 1500.0
+const NOD_ROOM: f32 = 25.0
 
 /// After a kick, a header or a hit on the body, the body makes no sound for this long, so that a
 /// ball pushed along does not rattle.

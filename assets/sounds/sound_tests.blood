@@ -28,7 +28,7 @@ test "the six tracks have different energies and sensible lengths" {
 }
 
 test "the power and party effects are short and listed in order" {
-    assert(sound_from(24) == Sound.Shrink && sound_from(32) == Sound.Horn && SOUND_COUNT == 59)
+    assert(sound_from(24) == Sound.Shrink && sound_from(32) == Sound.Horn && SOUND_COUNT == 60)
     for i in 24..SOUND_COUNT { assert(sound_ms(sound_from(i)) <= 1500.0) }
 }
 
@@ -84,6 +84,8 @@ test "the loud powers sound short and clean" { well_made(44, 46) }
 test "what the powers do sounds short and clean" { well_made(46, 53) }
 
 test "what a held rival does sounds short and clean" { well_made(54, 58) }
+
+test "the slime sounds short and clean" { well_made(59, 60) }
 
 test "each power of a player's own is won with a sound of its own" {
     let all: [Power; 13] = [.Steam, .Tangle, .Cannon, .Blink, .MixUp, .Stomp, .Magnet, .Kaboom, .HotBall, .Moon, .Dance, .Viking, .Gate]

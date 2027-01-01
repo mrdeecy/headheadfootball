@@ -12,23 +12,23 @@ Contents: 1 Start here · 2 Rules and decisions · 3 How it fits together · 4 F
 
 HeadHeadFootball is a one-on-one, big-head football game for the browser. Two characters with huge heads and small bodies play 60-second matches on a side-view pitch. The owner loved this kind of game as a child, found the old ones outdated in graphics and movement, and asked for the same kind of game with better motion, graphics, animation and characters.
 
-- Written in **Blood** (a young programming language, https://github.com/anomalyco/blood), compiled to WebAssembly. About 20,000 lines of Blood, tests and Blood's own two packages included.
+- Written in **Blood** (a young programming language, https://github.com/anomalyco/blood), compiled to WebAssembly. About 22,000 lines of Blood with the tests, and 20,000 more in Blood's own two packages.
 - A small JavaScript page only passes input in and puts drawing and sound out.
 - The finished game is **one file**: `dist/index.html`. No server, no downloads, no image files.
 - Everything you see is drawn by code. The music and most sounds are made by code too. Eight are recordings from the owner's files: the stadium crowd, the groan after a shot on the bar, the goal clip, the winner's cheer at the end of a match, and the ball itself: two kicks, the ball on a head or body, the ball on the grass.
 
-What there is to play: one player against the computer (three levels), two players on one keyboard, and a knockout cup. Thirteen characters, five stadiums, seven shared power-ups, thirteen powers of one character each, six pieces of music, seven goal celebrations, four losing animations, eight ball designs, phone controls.
+What there is to play: one player against the computer (three levels), two players on one keyboard, and a knockout tournament, with a record of wins and losses. Thirteen characters, five stadiums, eleven shared power-ups, thirteen powers of one character each, six pieces of music, seven goal celebrations, four losing animations, eight ball designs, phone controls.
 
 ### Where things stand
 
 | | |
 |---|---|
 | On GitHub (https://github.com/mrdeecy/headheadfootball.git, branch `main`, commit `792bdaa`, pushed on 2026-12-29 at the owner's word) | Phone controls, six pieces of music, the `assets` folder, stands and crowds, five more characters, two more stadiums, dances and fireworks, eight ball designs, bigger phone buttons, the complete white glow, the loading animation, no key note under the main menu, no "P" under pause, the star bubble with thirteen own powers that strike the rival, the three new losing animations, the owner's recordings (goal clip, stadium crowd, groan off the bar, winner's cheer), confetti over the whole pitch, lines that fit the defeat, arrows and Space shown to one player, King Rumble's lockdown that never scores by itself and stops both players, with the royal slam and the royal shot, the signature shots of the other twelve players (section 6), the HeadHead Cup with four bosses who take turns, names of one size on the scoreboard, fans who support one player with signs and faces, ball sounds from the owner's recording, an icon in the browser tab |
-| Finished, not on GitHub yet | Nothing |
+| Finished, not on GitHub yet | Four new shared power-ups (power shot, slow kick, slime, power header), weights that hold the jump down during a slow kick, the record of wins and losses (boxes and win rate on the result screen, a RECORD screen in the menu), TOURNAMENT on the buttons of the cup, the round arrow that spins to a random player, and RANDOM as a stadium |
 | **In progress** | Nothing |
-| **Next step** | The owner plays the game on the hosted page. Correct what they do not like. Push only after their word |
+| **Next step** | The owner plays `dist/index.html` from the working copy: the four new bubbles, the lower jump under the weights, the record, the new button, the random player and the random stadium. Correct what they do not like. Commit and push only after their word |
 
-Everything is committed and pushed (`792bdaa`). Commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
+Everything before that is committed and pushed (`792bdaa`). The work in the second row is only in the working copy, not committed. Commit and push only on the owner's word, never with a Claude co-author line, and do not rewrite history.
 
 ---
 
@@ -58,7 +58,14 @@ These come from the owner. Do not undo any of them, even if it looks like an imp
 | All names on the scoreboard have one size. | King Rumble's was smaller |
 | An own power must weaken the rival, so that a goal becomes possible, and it must be plain to see what hit them. | "It seems to not make any meaning especially for DJ Loop" |
 | Four separate losing animations: the old droop plus disbelief, tantrum and flop. Keep them independent. | Asked for as four, not a mix |
-| All seven shared power-ups stay next to the star bubble with the own power. | Chosen by the owner |
+| All eleven shared power-ups stay next to the star bubble with the own power. | Chosen by the owner |
+| **Power shot** makes every kick of the taker leave with full power. **Slow kick** and **slime** are power downs: they strike the **rival** of whoever takes them, like Shrink and Freeze. | Asked for; "opponent" was the owner's answer about the slow kick |
+| **The weights of a slow kick hold the jump down too:** lower than a normal jump, and High jump cannot lift it. The time of a High jump runs on meanwhile. | "He shouldn't be able to jump higher because of the weights"; "lower than normal" and the running time chosen by the owner |
+| **Power header:** for 6 seconds every header of the taker flies forward at top speed. Any touch with the front of the head counts, standing or in the air. | "We have another bonus to add, power header"; the rest chosen by the owner |
+| **Wins and losses are recorded:** a square box for each match, W or L, and a win rate in percent. The boxes show this session and are empty each time the page opens; the all-time total stays on the device. Playing alone and two players are counted apart, and with two players each has a row. | "I want an extensive detail for wins and losses"; the rest chosen by the owner |
+| **The buttons say TOURNAMENT** (RESUME TOURNAMENT, NEW TOURNAMENT). The trophy and the titles keep the name THE HEADHEAD CUP. | "Change the win the cup to tournament"; "buttons only" |
+| **A round arrow on every player card picks a random player** (both cards and the tournament's): a quick spin through the players that slows down and stops. Another player each time, and never the rival's. | "Make the arrow a circular selector that randomly selects a player"; spin and places chosen by the owner |
+| **RANDOM is a choice in the STADIUM row**, after the five stadiums. It stays a surprise until the match begins, and a rematch draws another one. | "A random text that when selected chooses a random stadium"; the rest chosen by the owner |
 | The ball can win a power-up too, for whoever touched it last. | Asked for |
 | A new ball color **every match**, not during one. | Chosen by the owner |
 | More than one piece of music in a match, and each match different. | One track was boring |
@@ -97,6 +104,7 @@ The exports, all in `src/exports.blood`:
 | `thfc_game_size`, `thfc_game_new(game, seed, prefs)` | Room for the game, and a new game with saved choices |
 | `thfc_frame(game, dt, held1, held2, taps, mouse, out)` | One frame. Returns how many numbers it wrote |
 | `thfc_state(game)` | Saved choices in bits, whether a match is on, and how many fingers the game sees |
+| `thfc_record(game, out)`, `thfc_recall(game, from)` | The all-time record, four whole numbers: wins of the left and of the right side alone, then the same with two players. The page saves the first and gives it back at the start with the second |
 | `thfc_cues(game, out)` | Music, crowd and goal clip levels, then four numbers for each sound: id, gain, pan, rate |
 | `thfc_music(game, out)` | The track now, and the tracks to have ready |
 | `thfc_layer(id, out)` | One still picture, drawn once and kept: a stadium layer (id = stadium × 3 + layer) or a group of fans (id from 100, see below) |
@@ -123,9 +131,9 @@ A **kept part** is a still piece of drawing (scoreboard, bubble, button, letter)
 Numbers stand for things in many places. Add new ones **at the end**.
 
 - Characters 0–12, stadiums 0–4, layers 0–2, sounds, tracks, dances, sulks, ball designs.
-- `Power`: `Nothing`, the seven shared ones (`power_from` numbers them 0–6), `Star`, then the thirteen own powers in character order.
-- Sounds: the powers' own sounds start at `FIRST_OWN` (33) in `assets/sounds/specials.blood`.
-- Bits of the saved choices: muted 1, calm 2, plain (no power-ups) 8, swipe 16, whose turn it was in the cup final 32, 64 and 128 (a number from 0 to 4). `PREFS` in `web/main.js` is their sum, 251. Saved in the browser under `top-heavy-fc`.
+- `Power`: `Nothing`, the first seven shared ones, `Star`, the thirteen own powers in character order, and then the four newer shared ones, `Smash` (power shot), `Heavy` (slow kick), `Slime` and `Nod` (power header). `power_from` numbers the shared ones 0–10.
+- Sounds: the powers' own sounds start at `FIRST_OWN` (33) in `assets/sounds/specials.blood`. The slime's `Squelch` (59) is there too, although it is no own power.
+- Bits of the saved choices: muted 1, calm 2, plain (no power-ups) 8, swipe 16, whose turn it was in the cup final 32, 64 and 128 (a number from 0 to 4). `PREFS` in `web/main.js` is their sum, 251. Saved in the browser under `top-heavy-fc`. The all-time record has a key of its own, `top-heavy-fc-record`: the four numbers of `thfc_record`. A missing or damaged one counts as zero.
 - The rest of `thfc_state` is not saved: 4 a match is on, 256 to 32768 the number of fingers, 65536 (`STATE_COVERED`) the wipe hides everything.
 
 ### The picture
@@ -186,6 +194,7 @@ The rules run 120 steps a second, whatever the screen does. The same seed and th
 | `src/ai.blood` | The computer player: three levels, `Brain`, `Brain.play_own` for own powers |
 | `src/cup.blood` | The cup: draw, rounds, levels, grounds |
 | `src/cup_screens.blood` | Cup screens: choose a player, the draw, the trophy; `powers_row` |
+| `src/record.blood` | Wins and losses: counting (`Tally`, `Record`), the win rate, the boxes, the strip on the result screen, the cards of the RECORD screen |
 | `src/playlist.blood` | Which three pieces of music a match gets |
 | `src/stands.blood` | How excited the crowd is, for the ears, and when it groans |
 | `src/verdict.blood` | The line after a defeat: which kind, which words, how they arrive |
@@ -228,9 +237,9 @@ The rules run 120 steps a second, whatever the screen does. The same seed and th
 | `src/art/font.blood` | Our own alphabet, drawn in strokes |
 | `src/art/hud.blood` | Scoreboard, big shouts, cards, key pictures, corner buttons |
 | `src/art/fingers.blood` | Phone pad, thumbs, pictures of gestures |
-| `src/art/powers.blood` | Bubbles, icons, ice, shield, timers, colors and shouts of powers |
+| `src/art/powers.blood` | Bubbles, icons, ice, shield, timers, colors and shouts of powers; the glowing boot, the weight on the boot, the slime and the rays round the head |
 | `src/art/specials.blood` | How the own powers look, on the winner, on the rival and on the ball; the gate (`draw_gate`), the word over a struck rival (`struck_word`) and the color of a power's letters (`bright_colour`) |
-| `src/art/trails.blood` | The trail behind the ball, ordinary, golden and one for every signature shot (`shot_kind`, `streak`, `Fx.draw_trail`, `Fx.lay`), Nana Boo's thread, Queen Kaboom's charged boot |
+| `src/art/trails.blood` | The trail behind the ball, ordinary, golden, one for the power shot and one for every signature shot (`shot_kind`, `streak`, `Fx.draw_trail`, `Fx.lay`), Nana Boo's thread, Queen Kaboom's charged boot |
 | `src/art/trophy.blood` | Trophy, rays, the draw of the cup |
 | `src/art/gallery.blood` | Picture sheets for checking |
 | `src/art/moods_gallery.blood` | Sheets of the losing animations |
@@ -244,7 +253,7 @@ The rules run 120 steps a second, whatever the screen does. The same seed and th
 |---|---|
 | `assets/sounds/effects.blood` | **The list of all sounds**: ids, lengths, making the general ones |
 | `assets/sounds/toys.blood` | Power-up and party sounds |
-| `assets/sounds/specials.blood` | Sounds of the own powers |
+| `assets/sounds/specials.blood` | Sounds of the own powers, and the squelch of the slime |
 | `assets/sounds/band.blood` | Instruments and mixer for the music |
 | `assets/sounds/music.blood` | The six pieces of music |
 | `assets/sounds/goal-celebration.mp3` | The owner's clip for goals, 5.9 s stereo, 192 kbit/s |
@@ -272,7 +281,7 @@ The rules run 120 steps a second, whatever the screen does. The same seed and th
 
 ### Tests
 
-`src/game_tests.blood` (menus, sounds, screens) · `src/cup_tests.blood` · `src/touch_tests.blood` · `src/stands_tests.blood` · `src/verdict_tests.blood` (the lines after a defeat) · `src/sim/sim_tests.blood` (physics and rules) · `src/sim/power_tests.blood` · `src/sim/special_tests.blood` · `src/sim/shots_tests.blood` (signature shots) · `src/art/specials_tests.blood` · `src/art/fans_tests.blood` · `assets/celebrations/celebration_tests.blood` · `assets/sounds/sound_tests.blood`
+`src/game_tests.blood` (menus, sounds, screens) · `src/cup_tests.blood` · `src/record_tests.blood` · `src/touch_tests.blood` · `src/stands_tests.blood` · `src/verdict_tests.blood` (the lines after a defeat) · `src/sim/sim_tests.blood` (physics and rules) · `src/sim/power_tests.blood` · `src/sim/special_tests.blood` · `src/sim/shots_tests.blood` (signature shots) · `src/art/specials_tests.blood` · `src/art/fans_tests.blood` · `assets/celebrations/celebration_tests.blood` · `assets/sounds/sound_tests.blood`
 
 ### `tools/`
 
@@ -290,6 +299,8 @@ The rules run 120 steps a second, whatever the screen does. The same seed and th
 | What an own power does / looks like / sounds like | `src/sim/special.blood` / `src/art/specials.blood` / `assets/sounds/specials.blood` |
 | An own power's words on the player card / its name and color | `gift` in `src/art/roster.blood` / `src/art/powers.blood` |
 | The words after a defeat | `src/verdict.blood` |
+| What a shared power does / looks like | `src/sim/power.blood` (slipping in `src/sim/player.blood`, kicks in `src/sim/ball.blood`) / `src/art/powers.blood` |
+| The record of wins and losses | `src/record.blood`; when a match counts: `Game.arrive` in `src/game.blood` |
 | What the fans wear, hold and shout | `src/art/fans.blood` |
 | Who waits in the cup final | `BOSSES` in `src/art/roster.blood` |
 | How long an own power lasts | `src/sim/special.blood` (and the text in `README.md`) |
@@ -297,6 +308,7 @@ The rules run 120 steps a second, whatever the screen does. The same seed and th
 | How running, jumping, kicking feel | `src/sim/player.blood` |
 | How the ball behaves | `src/sim/ball.blood` |
 | Which sound plays when, and how loud | `Game.hear` and `Game.levels` in `src/game.blood` |
+| The random player and stadium | `Game.draw_lot` and `Game.arrive` in `src/game.blood`, the arrow's look in `src/art/hud.blood` |
 | A menu or button | `src/game.blood`, cup ones in `src/cup_screens.blood` |
 | Phone buttons | `src/touch.blood` (where they react) and `src/art/fingers.blood` (how they look) |
 
@@ -324,9 +336,11 @@ All in `src/art/roster.blood`. Speed, jump and power multiply the normal values.
 
 Everyone has a spare kit. The player on the right wears it when the two shirts are too alike (`visiting_kit`).
 
-Win rates against all others with own powers on, 2,040 matches for each number, easy / normal / hard, measured on 2026-12-29 with the signature shots. The target is 42 to 58%, and on hard not above about 56 for King Rumble.
+Win rates against all others with own powers on, 1,680 matches for each number, easy / normal / hard, measured on 2027-01-01 with all eleven shared powers. The target is 42 to 58%, and on hard not above about 56 for King Rumble.
 
-Rusty 50.5 / 47.9 / 47.1 · Nana Boo 51.3 / 48.4 / 48.5 · Brine 53.9 / 55.1 / 53.7 · Zuzu 46.0 / 46.6 / 50.9 · Dr Fizz 48.4 / 47.7 / 46.3 · Mo Hawk 49.5 / 46.9 / 49.7 · Mr Clunk 52.3 / 54.8 / 52.7 · Queen Kaboom 52.0 / 51.5 / 53.0 · Chef Bisque 50.3 / 52.4 / 49.8 · Cosmo 47.4 / 43.3 / 45.3 · DJ Loop 48.8 / 50.4 / 49.8 · Helga 51.7 / 52.2 / 52.1 · King Rumble 47.8 / 52.8 / 51.1
+Rusty 49.2 / 48.3 / 46.1 · Nana Boo 51.7 / 49.5 / 45.0 · Brine 53.0 / 54.7 / 55.2 · Zuzu 45.3 / 43.9 / 49.8 · Dr Fizz 48.0 / 45.5 / 47.7 · Mo Hawk 49.9 / 48.0 / 49.6 · Mr Clunk 50.7 / 55.4 / 52.9 · Queen Kaboom 50.5 / 51.2 / 52.4 · Chef Bisque 49.6 / 51.8 / 52.5 · Cosmo 49.3 / 44.9 / 44.8 · DJ Loop 48.9 / 48.8 / 49.9 · Helga 52.1 / 54.9 / 51.1 · King Rumble 51.8 / 53.0 / 53.0
+
+Goals a match: 6.63 / 5.88 / 4.57. With the shared powers only, everybody is between 43.2 (Cosmo, hard) and 55.3% (Mr Clunk, easy), and there are 6.12 / 5.12 / 3.75 goals.
 
 ---
 
@@ -361,8 +375,20 @@ Run 470, jump 1010, gravity 2700 (5600 when jump is let go early). A jump still 
 | 4 | Shrink | 6.5 s | The rival at 0.6 size |
 | 5 | High jump | 8 s | × 1.26 |
 | 6 | Goal shield | 4.5 s | Closes your own goal |
+| 7 | Power shot (`Smash`) | 6 s | Every kick leaves at 1850, the top speed, and flat enough to go under the bar, however it is timed |
+| 8 | Slow kick (`Heavy`) | 6 s | The rival's kicks × 0.35. Their headers stay normal. They jump at 0.8 of the usual speed, about a third less high, and High jump does not change that |
+| 9 | Slime (`Slime`) | 6 s | The rival has 0.22 of their grip, slips once at the start and then on every turn faster than 300 |
+| 10 | Power header (`Nod`) | 6 s | Every touch with the front of the head sends the ball forward at 1850, the top speed, and flat enough to go under the bar |
 
 The first bubble comes after 4 s. The next comes 5 to 8 s after one is taken, 1.5 s after one that nobody took (each stays 9 s), and 3 to 5.5 s after a kick-off. Player or ball can take it. 15% are **star bubbles**, with at most two ordinary ones between stars. A star gives the own power of whoever wins it. A kick-off ends every power.
+
+**How the four newest get on with the rest:** a power shot and a slow kick on the same player cannot both be true, so the newer one ends the older. Kicks × 0.35 count once, however many causes there are: Magnet, Yarn Tangle or slow kick (`Player.feeble`). Such a kick is never a power shot. An own signature shot keeps its own trail during a power shot, and Brine's cannon its own speed.
+
+Power shot and power header also end each other, newest first. A slow kick leaves the power header alone. A ball off the back of the head bounces as usual, and a helpless player heads nothing hard (`Player.nods`). A rival's cannonball or Cosmo's comet still goes through the header. The flight is `Ball.nod`.
+
+The weights only hold down a jump off the ground (`WEIGHT_JUMP`): Moon Flight and Viking Size are as strong as ever. `Player.springs` says whether a High jump works right now, and the springs on the boots are drawn only then. The computer player knows both heights.
+
+**A slip** (`Player.slip`) throws the player on in the direction they were running (330 up, at least 260 along) and they sit for 0.4 s. It counts as holding, so it keeps to the limits below and waits until the player can be held. Taking slime starts that count again (`lost_sum`), but not while the taker's own power is running, or the two would add up. "SLIPPED!" stands over them. The event is `Happen.Slip`. Pictures: sheets 5 and 72.
 
 ### Own powers (`src/sim/special.blood`)
 
@@ -467,6 +493,7 @@ It is called THE HEADHEAD CUP. Eight of the thirteen, you at the top left. Quart
 | 54 / 55 / 56 | Beat / Tumble / Yelp | A beat of the Dance Loop / a thrown rival comes down / a rival runs away from Viking Size |
 | 57 | GateUp | The Castle Gate falls, and its iron lands 0.2 s later, with the slam |
 | 58 | Grass | Ball on the ground. A recording |
+| 59 | Squelch | Slime is taken, and each slip in it |
 
 **The ball** (`Game.hear`): force decides loudness and, a little, pitch: kick 0.3 + 0.7 × force, header 0.28 + 0.6, body 0.2 + 0.6, grass 0.06 + 0.5. The ball on a body is heard only when they meet faster than 200, and then not again for 0.25 s (`BODY_REST`), so dribbling does not rattle. A rolling ball is silent. Measured: from contact to sound 3 to 8 ms; over music and crowd the kicks 16 to 17 dB, head and body 13, grass 8.
 
@@ -565,12 +592,16 @@ Thick dark outline `INK` 2B1A3F, flat bright colors with one lighter and one dar
 
 ## 8. Screens and controls
 
-Title → Setup → Play → Result. Around it: How to Play, Pause, and for the cup Choose Player → the Draw → Play → Result → Trophy. A wipe of colored bands (0.30 s) joins them. A demo match runs behind the title.
+Title → Setup → Play → Result. Around it: How to Play, Record, Pause, and for the cup Choose Player → the Draw → Play → Result → Trophy. A wipe of colored bands (0.30 s) joins them. A demo match runs behind the title.
 
-- **Title:** 1 player, 2 players, win the cup (or resume cup), how to play, sound, motion.
+- **Title:** 1 player, 2 players, tournament (or resume tournament), how to play and record side by side, sound and motion side by side. On a phone the second row is tournament, how to play, record.
 - **Setup:** both players with their three strengths and the gift strip of their own power, level, stadium, power-ups on/off, controls (on a phone), kick off.
+- **Random player** (`Game.player_card`, `Game.draw_lot`, `Game.run_spins`, `Game.shown`): the round arrow (`Pen.spin_arrow`) beside the name, on both cards of Setup and on Choose Player. The pick goes into `picks` at once and only the card shows others for 1.1 s (`spin`), so a match that starts meanwhile has the right player. Left, right or another spin ends it. With less motion it changes at once. The arrow looks at a click before the card does, because the rest of the card means one back or one on. Long names and lines move left to stay clear of it.
+- **Random stadium:** `home == STAGES` means RANDOM. `Game.arrive` draws a stadium that is not the one just shown (`another` in `src/art/props.blood`), and its name stands over the pitch until kick-off. "Start again" keeps the stadium, a rematch draws again, the tournament ignores it. These draws use `Game.chance` and leave `seed` alone, so matches do not change. Like the players, the choice is forgotten when the page closes.
 - **Pause:** keep playing, start again, main menu, sound, motion, controls.
-- **Result:** rematch, change players, main menu. In the cup: next round and main menu after a win; try again, see the draw and main menu after a defeat. Winning the final leads to the trophy screen. Buttons ignore presses for the first 1.5 s, so that a last kick does not choose something.
+- **Result:** rematch, change players, main menu. In the cup: next round and main menu after a win; try again, see the draw and main menu after a defeat. Winning the final leads to the trophy screen. Buttons ignore presses for the first 1.5 s, so that a last kick does not choose something. Along the bottom runs the strip of this session: W, L, the last 20 matches as boxes (green W, red L, the newest on the right pops in) and the win rate, with a row for each of two players. The trophy screen has no room for it.
+- **Record:** one card for playing alone and one for two players, each with matches played, won, lost and the win rate, for this session and all time, and the boxes of this session. There is no button to clear the all-time record.
+- **What counts** (`Game.arrive`): every match that is played to its end, once, tournament matches as playing alone. One that is left or started again from the pause menu does not count. There are no draws, because golden goal decides. With two players the record belongs to the seat (Player 1 left, Player 2 right), whoever they play as. The win rate counts every match, not only the 20 with a box.
 
 | | Move | Jump | Kick |
 |---|---|---|---|
@@ -580,7 +611,7 @@ Title → Setup → Play → Result. Around it: How to Play, Pause, and for the 
 
 Alone, A / D / W and Enter work as well, but no picture shows them: the panel at kick-off (`key_row` in `src/game.blood`) shows one player the arrows and Space only. How to Play shows both panels, and under them four tips on a computer and five on a phone. No tip repeats the keys: the owner had such a line removed because it confuses new players.
 
-P, Esc or the button at the top right pauses. M mutes. Menus: arrows or W / S, Enter, or the mouse. Where buttons stand side by side (sound and motion, the cup screens), left / right or A / D move between them too.
+P, Esc or the button at the top right pauses. M mutes. R (`TAP_RANDOM`) spins the highlighted player card, or puts the stadium row on RANDOM. Menus: arrows or W / S, Enter, or the mouse. Where buttons stand side by side (how to play and record, sound and motion, the cup screens), left / right or A / D move between them too.
 
 Phone, held on its side: **Buttons** (left, up and right at the bottom left; a tap anywhere else kicks) or **Swipe** (swipe left or right and hold, swipe up to jump, tap to kick). Two thumbs work at the same time. The areas that react are bigger than the buttons look. Phones get one player and the cup, because two players need a keyboard.
 
@@ -593,7 +624,7 @@ Smaller touches that are easy to break:
 - **The mouse pointer** hides after 2 s without moving in a match.
 - **Phone held upright:** a note asks the player to turn it.
 - **If the game cannot start,** a readable note appears, not an empty page.
-- **Saved:** sound, motion, power-ups and phone style. Not the cup.
+- **Saved:** sound, motion, power-ups, phone style and the all-time record. Not the cup, and not the record of the session.
 - **Camera:** gentle zoom, closer on the scorer after a goal and on the winner at the end.
 
 ---
@@ -616,10 +647,10 @@ Read Blood's own guide before writing any: `blood guide`, and the skill in `shar
 |---|---|---|
 | `node tools/build.mjs` | Builds `dist/thfc.wasm` and `dist/index.html`. **The `node` tools below work on this build, so build first** | 7 s |
 | `sh tools/b.sh` | Quick type check and debug build. It overwrites `dist/thfc.wasm` and leaves the page old, so run `tools/build.mjs` again before you measure anything | seconds |
-| `blood check .` / `blood lint .` | Types / advice. Accepted advice: only `large_copy_struct` and `manual_for_else` | seconds |
-| `blood test . --engine vm` | All tests | 1 to 2 min |
+| `blood check .` / `blood lint .` | Types / advice. Accepted advice: only `large_copy_struct`, `manual_for_else` and `bool_param_flag` | seconds |
+| `blood test . --engine vm` | All 233 tests. It takes files and folders too (`blood test src/record_tests.blood src/art --engine vm`). Parts only run at the same time when each has a copy of the project in a folder of its own: in one folder they wait for each other. About five at once is right for 12 cores. With ten, 41 tests ran into the limit of 30 s, which is no fault of the game: give them longer with `BLOOD_TEST_TIMEOUT_MS=180000` | 5 min or more |
 | `node tools/guide.mjs` | Does this guide name every file? | at once |
-| `node tools/check.mjs [outDir]` | Plays in a real Chrome: one player at 1080p with speed, two players, a cup match, a phone in all five stadiums. Pictures in `dist/check`. **Run it alone**, or the speed is wrong | minutes |
+| `node tools/check.mjs [outDir]` | Plays in a real Chrome: one player at 1080p with speed, two players and their record after a reload, a cup match, a phone in all five stadiums and a random one, the round arrow with mouse and finger. Pictures in `dist/check`. **Run it alone**, or the speed is wrong | minutes |
 | `node tools/sounds.mjs dist/thfc.wasm [outDir]` | Measures every sound and track, saves them as WAV | a minute |
 | `node tools/listen.mjs [out.json]` | Records what three real matches send to the speakers: the clip on goals, fading, pause, mute, the end of a match, the crowd calm and near a goal, the groan off the bar, distortion. It reaches into the game's memory to put the ball where it wants it (`PUT`): a new field in `Match` before the ball can break that | 40 s |
 | `node tools/fair.mjs dist/thfc.wasm [n] [level 0–2] [off/shared/own/worth]` | Win rate of every character. `worth` also says what a star is worth to each | 1 to 3 min a level |
@@ -629,11 +660,11 @@ Read Blood's own guide before writing any: `blood guide`, and the skill in `shar
 
 `tools/chrome.mjs` starts and steers Chrome without any npm package. Set `CHROME` if Chrome is somewhere unusual.
 
-Speed target: at least 57 frames a second at 1080p, and 95 of 100 frames under 22 ms. Last runs: 89 and 100 frames a second, 14 ms.
+Speed target: at least 57 frames a second at 1080p, and 95 of 100 frames under 22 ms. Last runs: 89 and 100 frames a second, 14 ms. On 2027-01-01 the check failed with 45 to 52 on a laptop running on its battery. The version on GitHub misses the target there too: the same matches in both builds, 14 runs each, gave 37.7 and 41.8 on average for GitHub's, 39.0 and 43.2 for the new one. Measure again with the charger in. To compare two builds, give both the same seed (stub `crypto.getRandomValues`), load them from the same folder and swap the order: with random matches one build can look 10 frames slower by chance.
 
 ### Picture sheets
 
-0 heads · 1 and 9 poses · 2, 3, 4, 7, 8 stadiums 0–4 · 5 power-ups · 6 draw and trophy · 10, 11 celebrations · 12–16 party in each stadium · 17–26 losing animations · 30–34 confetti in each stadium, 35 from close up · 40 icons of own powers · 41 star bubble · 42–47 own powers in action · 48 the same with less motion · 49 winning a star · 50 poses of the five newest characters · 60 every line after a defeat · 61–65 how each kind of line arrives, 0.1 s apart · 70 the fans of character t (0–12) · 71 the whole crowd, t = stadium + 10 × mood + 100 × which pair · 100–125 one own power each, eight moments: 100 + 2 × (its place in the list of own powers) + 1 if the right player has it, and 30 more for less motion · 160 and 161 every signature shot by the left and the right player, 162 and 163 the same with less motion · 164–167 the yank, the bass drop, the magnet's shove and the comet's hit
+0 heads · 1 and 9 poses · 2, 3, 4, 7, 8 stadiums 0–4 · 5 power-ups · 6 draw and trophy · 10, 11 celebrations · 12–16 party in each stadium · 17–26 losing animations · 30–34 confetti in each stadium, 35 from close up · 40 icons of own powers · 41 star bubble · 42–47 own powers in action · 48 the same with less motion · 49 winning a star · 50 poses of the five newest characters · 60 every line after a defeat · 61–65 how each kind of line arrives, 0.1 s apart · 70 the fans of character t (0–12) · 71 the whole crowd, t = stadium + 10 × mood + 100 × which pair · 100–125 one own power each, eight moments: 100 + 2 × (its place in the list of own powers) + 1 if the right player has it, and 30 more for less motion · 160 and 161 every signature shot by the left and the right player, 162 and 163 the same with less motion · 164–167 the yank, the bass drop, the magnet's shove and the comet's hit · 72 power shot, power header, and slow kick with the slime, standing, running, kicking and jumping; the lower row with less motion · 73 a power header in flight by the left and the right player, and a jump with a High jump, without and with the weights
 
 ---
 
@@ -677,10 +708,17 @@ After each: tests, pictures or measurements, this guide, `README.md` if players 
 6. Keep to the limits and the targets in section 6. Measure with `worth`.
 7. Tests in `src/sim/special_tests.blood`, a scene in `src/art/specials_gallery.blood`.
 
+**A shared power-up**
+1. `src/sim/power.blood`: the `Power` list (at the end), `POWERS`, `power_from`, how long, and an arm of its own in `Match.take`, whose last arm starts a player's own power. A timer in `src/sim/player.blood`, which a kick-off clears by itself, because it makes the players anew.
+2. `src/art/powers.blood`: color, name, icon, the clock in `draw_timers`, the look on the player. Call that from `Game.draw_people` in `src/game.blood`.
+3. `Game.help` shows all of them in a grid of four columns, which is full now (twelve): one more needs a fourth row or a smaller grid. Look at it on a phone too: the words are larger there.
+4. If it holds the rival, it keeps to the limits in section 6.
+5. Tests in `src/sim/power_tests.blood`, sheets 5 and 72, then `tools/fair.mjs` with `shared` and `own`.
+
 **A sound**
 1. `assets/sounds/effects.blood`: the `Sound` list (at the end), `sound_from`, `sound_ms`, `SOUND_COUNT`, `render_sound`. For a power's own sound also `own_sound_from` and its neighbours in `assets/sounds/specials.blood`.
 2. Play it from `Game.hear` in `src/game.blood`. At most 24 sounds can start in one frame (`CUES`); any more are dropped.
-3. `assets/sounds/sound_tests.blood` checks the order; `tools/check.mjs` and `tools/listen.mjs` wait for a fixed number of sounds (58): change it there. `CROWD_ID`, `CHEER_ID`, `MISSED_ID` and `CLIP_ID` in `web/main.js`, and the list of recordings in `tools/build.mjs`, must match the ids in `effects.blood`. A short recording is a WAV, cut where the sound starts, and needs nothing in `web/main.js`.
+3. `assets/sounds/sound_tests.blood` checks the order; `tools/check.mjs` and `tools/listen.mjs` wait for a fixed number of sounds (59): change it there. `CROWD_ID`, `CHEER_ID`, `MISSED_ID` and `CLIP_ID` in `web/main.js`, and the list of recordings in `tools/build.mjs`, must match the ids in `effects.blood`. A short recording is a WAV, cut where the sound starts, and needs nothing in `web/main.js`.
 4. `node tools/sounds.mjs dist/thfc.wasm out` for peak and loudness. Ask the owner to listen.
 
 **A piece of music:** `assets/sounds/music.blood` (`TRACKS`, its energy, its notes), then `src/playlist.blood`. It must loop without a gap; `tools/sounds.mjs` measures the seam.
@@ -725,8 +763,11 @@ After each: tests, pictures or measurements, this guide, `README.md` if players 
 
 ## 13. Change log
 
-Newest first. "Local" means not on GitHub yet. The first entry went up in `792bdaa`, the next three in `ab6b025`, those below them in `368a47e` or earlier.
+Newest first. "Local" means not on GitHub yet. The first three entries are Local. The fourth went up in `792bdaa`, the next three in `ab6b025`, those below them in `368a47e` or earlier.
 
+- **2027-01-01, Local:** a round arrow on every player card spins to a random player, and RANDOM is a sixth choice in the STADIUM row, with the name of the stadium shown before kick-off. The R key does both. Fixed on the way: on a phone LANTERN BOWL ran under the arrows of its row. Matches are exactly as before. 5 new tests, 233 in all.
+- **2027-01-01, Local:** a fourth new shared power-up, the power header: every header of the taker flies forward at top speed for 6 seconds, with blue rays round the head and a blue streak behind the ball. The weights of a slow kick now hold the jump down as well (`WEIGHT_JUMP`), stronger than High jump, whose time runs on and whose springs are not drawn meanwhile. New picture sheet 73. Nobody's win rate left the 42 to 58%, and matches without power-ups are exactly as before. 6 new tests, 228 in all.
+- **2027-01-01, Local:** three new shared power-ups: power shot for the taker, slow kick and slime against the rival, with a new sound, `Squelch` (59). A record of wins and losses (`src/record.blood`): boxes and win rate for this session on the result screen, a RECORD screen in the menu, and an all-time total saved on the device. The buttons of the cup say TOURNAMENT. Long words on buttons now shrink to fit everywhere, not only on phones. Nobody's win rate left the 42 to 58%, and matches without power-ups are exactly as before. What a star is worth was not measured again. 15 new tests, 222 in all.
 - **2026-12-29:** signature shots for the other twelve players: Express shot, Thread yank, Smoke trail, Double image, Fizz shot, Sky volley, Reverse polarity, Thunder shot, Flambé shot, Comet shot, Bass drop, Horn header. New file `src/art/trails.blood`. Fixed: Brine could be struck down by their own headed cannonball when the rival had touched the ball last. Everybody now meets the targets; the clearest gains after a star are Nana Boo's (39 / 42 / 37 to 47 / 48 / 46%), Helga's (40 / 42 / 38 to 51 / 51 / 46%) and Brine's. Matches without power-ups are exactly as before. 15 new tests, 207 in all.
 - **2026-12-29:** King Rumble can no longer walk through their own gate. It stopped them only once a ball was behind it; now it stops both players for as long as it is down. The balance did not move, as the computer player always shot from outside.
 - **2026-12-29:** King Rumble's Castle Gate got a royal slam (the landing throws the rival away from their goal) and a royal shot (harder kicks with a golden trail while it is down). Won matches went from 50.4 / 54.0 / 49.4% to 49.6 / 55.1 / 52.9%, scored first after a star from 48 / 51 / 46% to 51 / 59 / 57%. A scene of it in sheets 124 and 125.

@@ -90,6 +90,14 @@ pub struct Player {
     pub wave_x: f32
     /// Seconds left in which a kick still has the swing of the last trade of places.
     pub traded_t: f32
+    /// Seconds left of kicking at full speed, of kicking slowly and of standing in slime, and whether
+    /// the first slip in it is still to come.
+    pub smash_t: f32
+    pub heavy_t: f32
+    pub slime_t: f32
+    pub slip_due: bool
+    /// Seconds left of heading at full speed.
+    pub nod_t: f32
     pub stats: Stats
 }
 
@@ -104,7 +112,17 @@ const GRACE: f32 = 0.09
 const WISH: f32 = 0.12
 const BOOST: f32 = 1.42
 const SPRING: f32 = 1.26
+/// What the weights of a slow kick leave of a jump, whatever else would lift the player.
+const WEIGHT_JUMP: f32 = 0.8
 pub const SMALL: f32 = 0.6
+
+/// What is left of the grip on the ground in slime, how fast a player has to run to slip on turning
+/// round, and the slip itself: its least speed, how fast they rise and how long they sit.
+const SLIME_GRIP: f32 = 0.22
+const SLIP_PACE: f32 = 300.0
+const SLIP_SLIDE: f32 = 260.0
+const SLIP_UP: f32 = 330.0
+const SLIP_SIT: f32 = 0.4
 
 /// The longest a player's own power may take control away in one go and from one star, and how long
 /// after being held nothing can hold the player again.
@@ -133,7 +151,8 @@ pub fn Player.new(x: f32, face: f32, stats: Stats) -> Player {
         own: .Nothing, own_t: 0.0, own_n: 0, tangled_t: 0.0, mixed_t: 0.0, burn_t: 0.0,
         dance_t: 0.0, down_t: 0.0, flee_t: 0.0, drift_t: 0.0, bare_t: 0.0, flung: false,
         lost_run: 0.0, lost_sum: 0.0, safe_t: 0.0, land_t: 0.0, away: 1.0, ice_due: false,
-        tied_t: 0.0, wriggle: 0, waits: false, again_t: 0.0, wave_t: -1.0, wave_x: 0.0, traded_t: 0.0, stats,
+        tied_t: 0.0, wriggle: 0, waits: false, again_t: 0.0, wave_t: -1.0, wave_x: 0.0, traded_t: 0.0,
+        smash_t: 0.0, heavy_t: 0.0, slime_t: 0.0, slip_due: false, nod_t: 0.0, stats,
     }
 }
 
@@ -193,6 +212,9 @@ pub fn Player.dancing(p: Player) -> bool { p.dance_t > 0.0 && p.dance_step() % B
 /// Held by a rival's power: sitting, running away, thrown, or dancing.
 fn Player.caught(p: Player) -> bool { p.down_t > 0.0 || p.flee_t > 0.0 || p.flung || p.dancing() }
 
+/// Jumps with springs: the weights of a slow kick hold them down.
+pub fn Player.springs(p: Player) -> bool { p.spring_t > 0.0 && p.heavy_t <= 0.0 }
+
 /// Has no say in anything just now.
 pub fn Player.helpless(p: Player) -> bool { p.frozen_t > 0.0 || p.caught() }
 
@@ -226,6 +248,16 @@ pub fn Player.thrown(mut p: Player, vx: f32, up: f32, sit: f32) {
     p.grace = 0.0
     p.rising = false
     p.kick_t = -1.0
+}
+
+/// Slime takes the feet away: once at the start, and then on every turn at speed. The player goes on
+/// in the direction they were running. Like every hold it waits until the player can be held.
+fn Player.slip(mut p: Player, way: f32, who: u32, mut ev: Events) {
+    if !p.grounded || !p.ready() || (!p.slip_due && (way * p.vx >= 0.0 || p.vx.abs() < SLIP_PACE)) { return }
+    p.slip_due = false
+    let on = if p.vx != 0.0 { p.vx } else { p.face }
+    ev.add(.Slip, who, p.x, GROUND, 1.0)
+    p.thrown(std.f32.max(p.vx.abs(), SLIP_SLIDE) * (if on > 0.0 { 1.0 } else { -1.0 }), SLIP_UP, SLIP_SIT)
 }
 
 /// Counts the time without control, and lets go when there has been enough of it.
@@ -309,6 +341,10 @@ pub fn Player.advance(mut p: Player, pressed: u32, who: u32, pitch: Pitch, mut e
     let whole: f32 = if p.using(.Viking) { VIKING } else { 1.0 }
     p.boost_t = std.f32.max(p.boost_t - STEP, 0.0)
     p.spring_t = std.f32.max(p.spring_t - STEP, 0.0)
+    p.smash_t = std.f32.max(p.smash_t - STEP, 0.0)
+    p.heavy_t = std.f32.max(p.heavy_t - STEP, 0.0)
+    p.slime_t = std.f32.max(p.slime_t - STEP, 0.0)
+    p.nod_t = std.f32.max(p.nod_t - STEP, 0.0)
     if p.small_t > 0.0 {
         p.small_t -= STEP
         if p.small_t <= 0.0 {
@@ -332,6 +368,7 @@ pub fn Player.advance(mut p: Player, pressed: u32, who: u32, pitch: Pitch, mut e
     let goal = way * RUN * p.stats.speed * quick
     let turning = way == 0.0 || way * p.vx < 0.0
     let rate = if !p.grounded { AIR_ACCEL } else if turning { GROUND_BRAKE } else { GROUND_ACCEL }
+    if p.slime_t > 0.0 && p.grounded { rate *= SLIME_GRIP }
     if caught { p.kick_t = -1.0 }
     if stiff {
         p.vx = approach(p.vx, goal, 700.0 * STEP)
@@ -350,16 +387,19 @@ pub fn Player.advance(mut p: Player, pressed: u32, who: u32, pitch: Pitch, mut e
         p.vx = sway
     } else {
         p.vx = approach(p.vx, goal, rate * quick * STEP)
+        if p.slime_t > 0.0 { p.slip(way, who, mut ev) }
     }
 
-    if !caught && p.jump_wish > 0.0 && p.grace > 0.0 {
-        p.vy = -JUMP * p.stats.jump * (if p.spring_t > 0.0 { SPRING } else { 1.0 })
+    if !caught && !p.flung && p.jump_wish > 0.0 && p.grace > 0.0 {
+        // Springs do nothing under the weights, though their time runs on.
+        let springs = p.springs()
+        p.vy = -JUMP * p.stats.jump * (if p.heavy_t > 0.0 { WEIGHT_JUMP } else if springs { SPRING } else { 1.0 })
         if drifts { p.vy = std.f32.max(p.vy, -DRIFT_JUMP) }
         p.grounded = false
         p.rising = true
         p.grace = 0.0
         p.jump_wish = 0.0
-        ev.add(if p.spring_t > 0.0 { .Spring } else { .Jump }, who, p.x, p.y, 0.6)
+        ev.add(if springs { .Spring } else { .Jump }, who, p.x, p.y, 0.6)
     }
     if p.rising && (!held(bits, BTN_JUMP) || p.vy >= 0.0) { p.rising = false }
 
@@ -367,7 +407,7 @@ pub fn Player.advance(mut p: Player, pressed: u32, who: u32, pitch: Pitch, mut e
         p.kick_t += STEP
         if p.kick_t > KICK_REST { p.kick_t = -1.0 }
     }
-    if !caught && p.kick_wish > 0.0 && (p.kick_t < 0.0 || p.kick_t > KICK_END + 0.06) {
+    if !caught && !p.flung && p.kick_wish > 0.0 && (p.kick_t < 0.0 || p.kick_t > KICK_END + 0.06) {
         p.kick_t = 0.0
         p.kick_spent = false
         p.kick_wish = 0.0

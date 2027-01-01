@@ -77,7 +77,7 @@ async function match() {
   await until(() => p.eval('window.THFC?.frames > 30'), 15)
   await sleep(600)
   await p.click(640, 413); await sleep(1200)      // "2 players"
-  await until(() => p.eval('THFC.sounds() === 58'), 30)
+  await until(() => p.eval('THFC.sounds() === 59'), 30)
   await p.click(640, 565); await sleep(1200)      // "Kick off!"
   const playing = () => p.eval('!!(THFC.state() & 4)')
   const clips = () => p.eval('HEARD.starts.filter(s => s.clip).length')

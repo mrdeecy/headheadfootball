@@ -259,9 +259,9 @@ fn Brain.look(mut ai: Brain, ball: Ball, me: Player, foe: Player, powers: Powers
     ai.jump = false
     if r.unit_f32() < k.jump && me.grounded {
         let rise = me.y - sy
-        // A small player reaches less high, and one with springs higher.
+        // A small player reaches less high, one with weights on as well, and one with springs higher.
         let less = (1.0 - me.size) * 180.0
-        let more: f32 = if me.spring_t > 0.0 { 110.0 } else { 0.0 }
+        let more: f32 = if me.springs() { 110.0 } else if me.heavy_t > 0.0 { -65.0 } else { 0.0 }
         let chance_up = rise > 205.0 - less && rise < 390.0 - less + more && soon > -40.0 && soon < 105.0 && ball.vy > -500.0
         let save = coming > 420.0 && rise > 190.0 - less && rise < 420.0 - less + more && soon > -60.0 && soon < 150.0
         let over = now < 0.0 && now > -95.0 && above < 80.0 && (foe.x - me.x).abs() > 130.0
